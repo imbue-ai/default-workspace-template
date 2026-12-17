@@ -4,7 +4,8 @@ import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewFromWire, type ResourceGaugeView } from "../../model/resourceGauge";
-import { ResourceCard, type ResourceCardAttrs } from "./ResourceCard";
+import { mountMenuRows } from "../../testing/menuRows";
+import { resourceCardRows, type ResourceCardAttrs } from "./ResourceCard";
 import { ResourceGauge, type ResourceGaugeAttrs } from "./ResourceGauge";
 
 const GIB = 1024 ** 3;
@@ -37,8 +38,7 @@ function render(overrides: Partial<ResourceGaugeAttrs> = {}): HTMLElement {
     isStale: false,
     onOpen: vi.fn(),
     onContextMenu: vi.fn(),
-    onHoverStart: vi.fn(),
-    onHoverEnd: vi.fn(),
+    cardTrigger: {},
     ...overrides,
   };
   return mountView(() => m("div", m(ResourceGauge, attrs)));
@@ -46,9 +46,6 @@ function render(overrides: Partial<ResourceGaugeAttrs> = {}): HTMLElement {
 
 function renderCard(overrides: Partial<ResourceCardAttrs> = {}): HTMLElement {
   const attrs: ResourceCardAttrs = {
-    anchor: null,
-    onEnter: vi.fn(),
-    onLeave: vi.fn(),
     view: gaugeView(),
     isStale: false,
     now: new Date("2026-11-12T12:00:00Z"),
@@ -57,7 +54,7 @@ function renderCard(overrides: Partial<ResourceCardAttrs> = {}): HTMLElement {
     onOpenSettings: vi.fn(),
     ...overrides,
   };
-  return mountView(() => m("div", m(ResourceCard, attrs)));
+  return mountMenuRows(() => resourceCardRows(attrs));
 }
 
 function barOf(root: HTMLElement, resource: string): HTMLButtonElement {
@@ -73,7 +70,7 @@ describe("ResourceGauge", () => {
     expect(barOf(root, "cpu").textContent).toBe("CPU");
     expect(barOf(root, "memory").textContent).toBe("RAM");
     expect(barOf(root, "disk").getAttribute("aria-label")).toBe("Disk: 60 GB left");
-    const diskFill = barOf(root, "disk").querySelector("[data-resource-gauge-fill]") as HTMLElement;
+    const diskFill = barOf(root, "disk").querySelector("[data-meter-fill]") as HTMLElement;
     expect(diskFill.style.width).toBe("40%");
     expect(root.querySelector("[data-resource-gauge-alert]")).toBeNull();
     barOf(root, "disk").click();
@@ -138,28 +135,28 @@ describe("ResourceGauge", () => {
     expect(root.querySelector("[data-resource-gauge-alert]")).toBeNull();
     expect(barOf(root, "disk").dataset.level).toBe("unknown");
     expect(barOf(root, "disk").getAttribute("aria-label")).toBe("Disk: not updating");
-    const fill = barOf(root, "disk").querySelector("[data-resource-gauge-fill]") as HTMLElement;
-    expect(fill.style.width).toBe("0%");
+    expect(barOf(root, "disk").querySelector("[data-meter-fill]")).toBeNull();
+    expect(barOf(root, "disk").querySelector("[role='meter']")?.getAttribute("aria-valuetext")).toBe("Unknown");
     const hidden = gaugeView({ settings: { visibility: "when_warning" }, alerts: [DISK_ALERT] });
     expect(render({ view: hidden, isStale: true }).querySelector("[data-resource-gauge]")).toBeNull();
   });
 
   it("opens its card on hover and its menu on a right-click", () => {
     const onContextMenu = vi.fn();
-    const onHoverStart = vi.fn();
-    const onHoverEnd = vi.fn();
-    const root = render({ onContextMenu, onHoverStart, onHoverEnd });
+    const onmouseenter = vi.fn();
+    const onmouseleave = vi.fn();
+    const root = render({ onContextMenu, cardTrigger: { onmouseenter, onmouseleave } });
     const gauge = root.querySelector("[data-resource-gauge]") as HTMLElement;
     gauge.dispatchEvent(new MouseEvent("mouseenter"));
-    expect(onHoverStart).toHaveBeenCalledWith(gauge);
+    expect(onmouseenter).toHaveBeenCalledTimes(1);
     gauge.dispatchEvent(new MouseEvent("mouseleave"));
-    expect(onHoverEnd).toHaveBeenCalledTimes(1);
+    expect(onmouseleave).toHaveBeenCalledTimes(1);
     gauge.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 50 }));
     expect(onContextMenu).toHaveBeenCalledWith(40, 50);
   });
 });
 
-describe("ResourceCard", () => {
+describe("resourceCardRows", () => {
   function rowOf(root: HTMLElement, resource: string): HTMLButtonElement {
     return root.querySelector(`[data-resource-card-row="${resource}"]`) as HTMLButtonElement;
   }
@@ -195,24 +192,26 @@ describe("ResourceCard", () => {
   });
 
   it("lists the programs stopped to free memory, and says nothing of them when there are none", () => {
-    expect(renderCard().querySelector("[data-resource-card-stops]")).toBeNull();
+    expect(renderCard().querySelector('[data-menu-part="section"]')).toBeNull();
     unmountViews();
     const onOpen = vi.fn();
     const view = gaugeView({ recent_stops: [{ at: "2026-11-12T11:48:00.000000Z", what: "a chat's agent" }] });
     const root = renderCard({ view, onOpen });
-    const stops = root.querySelector("[data-resource-card-stops]") as HTMLElement;
-    expect(stops.textContent).toBe("Stopped to free memorya chat's agent12 min ago");
-    (stops.querySelector("button") as HTMLButtonElement).click();
+    expect(root.querySelector('[data-menu-part="section"]')?.textContent).toBe("Stopped to free memory");
+    const stop = root.querySelector("[data-menu-row^='stop:']") as HTMLElement;
+    expect(stop.textContent).toBe("A chat's agent12 min ago");
+    (stop.querySelector("button") as HTMLButtonElement).click();
     expect(onOpen).toHaveBeenCalledWith("memory");
   });
 
   it("offers the settings to the owner alone, and says so when the gauge stopped updating", () => {
     const onOpenSettings = vi.fn();
     const root = renderCard({ onOpenSettings });
-    (root.querySelector("[data-resource-card-settings]") as HTMLButtonElement).click();
+    (root.querySelector('[data-menu-row="settings"]') as HTMLButtonElement).click();
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
     unmountViews();
-    expect(renderCard({ canChangeSettings: false }).querySelector("[data-resource-card-settings]")).toBeNull();
+    expect(renderCard({ canChangeSettings: false }).querySelector('[data-menu-row="settings"]')).toBeNull();
+
     unmountViews();
     const stale = renderCard({ isStale: true, view: gaugeView({ alerts: [DISK_ALERT] }) });
     expect(rowOf(stale, "disk").textContent).toBe("DiskNot updating");

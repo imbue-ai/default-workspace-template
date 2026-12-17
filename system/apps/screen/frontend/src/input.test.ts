@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { InputRelay, XK_CONTROL_L, XK_W, screenPointFromStage, touchPressureOf } from "./input";
 import type { NekoSocket } from "./neko_socket";
+import { IDENTITY_TRANSFORM } from "./view_transform";
 
 const SCREEN = { width: 1920, height: 1080 };
 
@@ -37,6 +38,14 @@ describe("screenPointFromStage", () => {
     expect(screenPointFromStage(10, 120, stage, SCREEN)).toEqual({ x: 0, y: 0 });
     expect(screenPointFromStage(490, 390, stage, SCREEN)).toEqual({ x: 960, y: 540 });
     expect(screenPointFromStage(490, 50, stage, SCREEN)).toBeNull();
+  });
+
+  it("maps through a stage taller than the Screen with the video anchored to its top", () => {
+    // 960x540 of video at the top of 960x740: the 200 px band is all below it.
+    const stage = rect(0, 0, 960, 740);
+    expect(screenPointFromStage(0, 0, stage, SCREEN, IDENTITY_TRANSFORM, "top")).toEqual({ x: 0, y: 0 });
+    expect(screenPointFromStage(480, 270, stage, SCREEN, IDENTITY_TRANSFORM, "top")).toEqual({ x: 960, y: 540 });
+    expect(screenPointFromStage(480, 640, stage, SCREEN, IDENTITY_TRANSFORM, "top")).toBeNull();
   });
 
   it("answers nothing for an unsized stage or Screen", () => {
@@ -187,6 +196,19 @@ describe("InputRelay", () => {
     relay.moveTouchDrag(480, 150, 0.5);
     relay.endTouchDrag(480, 150, 0.5);
     expect(socket.sent.length).toBe(3);
+  });
+
+  it("begins a touch only on the top-anchored video, so a drag from the band below it waits for the finger to reach it", () => {
+    relay.setEnabled(true);
+    relay.isTouchSupported = true;
+    relay.anchor = "top";
+    stage.getBoundingClientRect = () => rect(0, 0, 960, 740);
+    expect(relay.beginTouchDrag(480, 640, 0.5)).toBe(false);
+    expect(socket.sent).toEqual([]);
+    expect(relay.beginTouchDrag(480, 0, 0.5)).toBe(true);
+    expect(socket.sent).toEqual([
+      { event: "control/touchbegin", payload: { touch_id: 0, x: 960, y: 0, pressure: 128 } },
+    ]);
   });
 
   it("ends a held touch where it last was when control is lost, and begins none without the driver", () => {

@@ -11,7 +11,13 @@ vi.mock("mithril", () => ({
 }));
 
 import { catchUpLiveTail, loadSnapshotWithStream } from "./StreamingMessage";
-import { getConversationLoadState, getEventsForChat, getLastEventId, type TranscriptEvent } from "./Response";
+import {
+  getConversationLoadState,
+  getEventsForChat,
+  getLastEventId,
+  isHistoryMissing,
+  type TranscriptEvent,
+} from "./Response";
 import { shownReplyDraft } from "./ReplyDrafts";
 
 interface Deferred<T> {
@@ -136,7 +142,7 @@ describe("snapshot retry after reconnect", () => {
       const chatId = `agent-${agentCounter++}`;
       mockRequest.mockRejectedValueOnce(Object.assign(new Error(String(null)), { code: 503, response: null }));
       await expect(loadSnapshotWithStream(chatId)).rejects.toThrow();
-      expect(getConversationLoadState(chatId).error).toBe("request failed (HTTP 503)");
+      expect(getConversationLoadState(chatId).error?.cause).toBe("not_answered");
 
       mockRequest.mockResolvedValueOnce({ events: [makeEvent("after-recovery", "backend answered")] });
       const deadSource = FakeEventSource.instances[FakeEventSource.instances.length - 1];
@@ -226,6 +232,24 @@ describe("catchUpLiveTail", () => {
     await catchUpLiveTail(chatId);
 
     expect(eventIdsOf(chatId)).toEqual(["turn-1", "reply-1", "turn-2"]);
+  });
+
+  it("drops the deleted-history notice once a catch-up read says the history is back", async () => {
+    // Restored messages can arrive on the stream with no snapshot read after them to say so.
+    const chatId = `agent-${agentCounter++}`;
+    mockRequest.mockResolvedValueOnce({
+      events: [makeEvent("turn-1", "question")],
+      offset: 0,
+      total: 1,
+      history_missing: true,
+    });
+    await loadSnapshotWithStream(chatId);
+    expect(isHistoryMissing(chatId)).toBe(true);
+
+    mockRequest.mockResolvedValueOnce({ events: [], offset: 1, total: 1, history_missing: false });
+    await catchUpLiveTail(chatId);
+
+    expect(isHistoryMissing(chatId)).toBe(false);
   });
 
   it("changes nothing when the page already holds the whole transcript", async () => {

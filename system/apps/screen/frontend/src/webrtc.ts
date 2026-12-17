@@ -2,10 +2,12 @@
  *  the same way, the H.264 track lands in the ``<video>`` (docs/system/specs/screen/spec.md section 5.3). Server
  *  candidates are rewritten to the endpoints ``connect-info`` named; the peer connection carries its ICE servers
  *  and ``iceTransportPolicy: "all"``, so a direct pair wins by priority whenever one connects. The ``IcePolicy``
- *  escalates a connection that does not come up: relay servers and an ICE restart, then the screencast. */
+ *  escalates a connection that does not come up: relay servers and an ICE restart, then the screencast. A picture
+ *  that was shown and then dropped is ``reconnecting``, its last frame kept in view, until a peer connects again;
+ *  a sign-in frame shown again after its phone put it away asks for a fresh peer at once (``resume``). */
 
 import { candidatesToAdd } from "./candidates";
-import { IcePolicy } from "./ice_policy";
+import { CONNECT_DEADLINE_MS, IcePolicy, SCREENCAST_RETRY_DELAYS_MS } from "./ice_policy";
 import type { NekoSocket } from "./neko_socket";
 import { pageStorage, readNeedsRelay, rememberNeedsRelay } from "./relay_memory";
 import { windowScheduler } from "./scheduler";
@@ -13,7 +15,7 @@ import { fetchConnectInfo } from "./service_client";
 import type { ConnectInfo } from "./state";
 import { EMPTY_CONNECT_INFO } from "./state";
 
-export type StreamStatus = "idle" | "connecting" | "connected" | "failed" | "screencast";
+export type StreamStatus = "idle" | "connecting" | "reconnecting" | "connected" | "failed" | "screencast";
 
 /** A ``connect-info`` answer asked for ahead of the first request (the viewer asks at page load, ``startup.ts``). */
 export interface PrefetchedConnectInfo {
@@ -30,6 +32,26 @@ const REREQUEST_MS = 1500;
 // How old a prefetched connect-info may be for the first request to use it rather than ask again: a relay
 // credential in it expires, and a first request that late followed a slow start.
 const PREFETCH_MAX_AGE_MS = 30_000;
+// How many fresh peers a resumed stream asks for on a drop before the usual escalation takes over again: one for
+// the peer the phone's sleep killed, one for a try that fails on a network still waking.
+const RESUME_FRESH_REQUESTS = 2;
+
+/** Whether a rejected ``play()`` is the autoplay policy's refusal to play with sound. A play stays pending until
+ *  frames arrive, and a ``srcObject`` reset meanwhile (a release, the fall to the screencast, a close) rejects it
+ *  with an AbortError, which is the stream's own doing and no refusal. */
+function isPlayRefusal(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "NotAllowedError";
+}
+
+export interface NekoStreamOptions {
+  /** The video element refused to play (a browser that wants a gesture before sound). */
+  readonly onPlayRefused?: () => void;
+  /** How long the screencast waits before each WebRTC retry (``ice_policy.ts``); the default is the workspace's. */
+  readonly screencastRetryDelaysMs?: readonly number[];
+  /** A peer whose picture was shown is about to be given up, or was reported dropped, while the video element may
+   *  still hold its last frame (``frozen_frame.ts`` copies it). */
+  readonly onPictureDropping?: () => void;
+}
 
 export class NekoStream {
   private pc: RTCPeerConnection | null = null;
@@ -44,8 +66,13 @@ export class NekoStream {
   private requestGeneration = 0;
   private status: StreamStatus = "idle";
   private primed: PrefetchedConnectInfo | null = null;
+  /** How many drops a resume still answers with a fresh peer; zero outside a resume. */
+  private resumeFreshRequestsLeft = 0;
+  private resumeDeadlineMs = CONNECT_DEADLINE_MS;
   readonly policy: IcePolicy;
   private readonly onStatus: (status: StreamStatus) => void;
+  private readonly onPlayRefused: () => void;
+  private readonly onPictureDropping: () => void;
 
   constructor(
     private readonly socket: NekoSocket,
@@ -53,11 +80,14 @@ export class NekoStream {
     onStatusChanged: (status: StreamStatus) => void,
     /** The data channel neko opens on every peer (the cursor comes over it, ``remote_cursor.ts``). */
     private readonly onDataChannel: (channel: RTCDataChannel) => void = () => undefined,
+    options: NekoStreamOptions = {},
   ) {
     this.onStatus = (status) => {
       this.status = status;
       onStatusChanged(status);
     };
+    this.onPlayRefused = options.onPlayRefused ?? (() => undefined);
+    this.onPictureDropping = options.onPictureDropping ?? (() => undefined);
     this.policy = new IcePolicy(
       {
         fetchRelayInfo: () => fetchConnectInfo(true),
@@ -67,6 +97,8 @@ export class NekoStream {
         rememberRelay: () => rememberNeedsRelay(pageStorage()),
       },
       windowScheduler,
+      CONNECT_DEADLINE_MS,
+      options.screencastRetryDelaysMs ?? SCREENCAST_RETRY_DELAYS_MS,
     );
     socket.on("signal/provide", (payload) => {
       this.onProvide(payload).catch((error) => console.error("[screen] webrtc setup failed", error));
@@ -90,6 +122,7 @@ export class NekoStream {
       // neko echoes a close the viewer asked for; an unasked one means the server dropped its peer, and a fresh
       // one is asked for with the same endpoints, no escalation.
       if (this.pc === null || this.isReleased) return;
+      this.notePictureDropping();
       this.pc.close();
       this.pc = null;
       this.showConnecting();
@@ -99,8 +132,9 @@ export class NekoStream {
   }
 
   /** Ask for a peer: ``connect-info`` first (with the relay servers up front on a network that needed them last
-   *  time, spec section 5.3), then neko's offer for the announced video profile; audio stays off until unmuted
-   *  (spec section 8.3). The answer to a fetch that a later request or a release superseded asks for nothing, and
+   *  time, spec section 5.3), then neko's offer for the announced video profile, with audio as ``setAudioEnabled``
+   *  last said (off until unmuted in a workspace, on from the start in a sign-in frame; spec section 8.3). The
+   *  answer to a fetch that a later request or a release superseded asks for nothing, and
    *  a failed fetch is tried again after a moment, so a stream asked for once keeps asking until it is released. */
   request(videoId: string): void {
     this.videoId = videoId;
@@ -108,6 +142,8 @@ export class NekoStream {
     window.clearTimeout(this.retryTimer);
     const generation = ++this.requestGeneration;
     const isRelay = readNeedsRelay(pageStorage());
+    // Decided now, not when connect-info answers: a fresh peer spends the resume's budget as it is asked for.
+    const deadlineMs = this.isResuming ? this.resumeDeadlineMs : undefined;
     this.showConnecting();
     (this.takePrimed(isRelay) ?? fetchConnectInfo(isRelay))
       .then((connectInfo) => {
@@ -119,7 +155,7 @@ export class NekoStream {
           video: { selector: { id: videoId, type: "exact" } },
           audio: { disabled: !this.isAudioEnabled },
         });
-        this.policy.attemptStarted(isRelay);
+        this.policy.attemptStarted(isRelay, deadlineMs);
       })
       .catch((error) => {
         if (generation !== this.requestGeneration || this.isReleased) return;
@@ -144,6 +180,34 @@ export class NekoStream {
   /** Whether a peer is up or being set up. */
   get hasPeer(): boolean {
     return this.pc !== null;
+  }
+
+  private get isResuming(): boolean {
+    return this.resumeFreshRequestsLeft > 0;
+  }
+
+  /** The page is shown again (a sign-in frame, after its phone put it away and suspended the transport): until a
+   *  peer connects, a drop the browser reports is answered with a fresh peer at once, with ``deadlineMs`` to
+   *  connect, rather than left to the escalation that a lost connection otherwise goes through, and a peer that is
+   *  not connected now is replaced the same way. One that is connected is left alone, since the browser may yet
+   *  find it dead and report so. */
+  resume(deadlineMs: number): void {
+    if (this.status === "idle" || this.isReleased) return;
+    this.resumeFreshRequestsLeft = RESUME_FRESH_REQUESTS;
+    this.resumeDeadlineMs = deadlineMs;
+    if (this.status !== "connected") this.requestFreshPeer();
+  }
+
+  /** The peer in hand is given up and another asked for, with the endpoints already held, the resume's deadline
+   *  and no escalation; the request comes before the budget is spent, so the last fresh peer is a resume attempt
+   *  too. */
+  private requestFreshPeer(): void {
+    this.notePictureDropping();
+    this.pc?.close();
+    this.pc = null;
+    this.policy.reset();
+    this.request(this.videoId);
+    this.resumeFreshRequestsLeft -= 1;
   }
 
   /** What ``connect-info`` last told this stream, and whether the attempt in flight carries relay servers. */
@@ -181,6 +245,7 @@ export class NekoStream {
    *  one, the encoder; the socket and the session stay. */
   release(): void {
     this.isReleased = true;
+    this.resumeFreshRequestsLeft = 0;
     window.clearTimeout(this.retryTimer);
     this.policy.reset();
     if (this.pc) {
@@ -195,6 +260,7 @@ export class NekoStream {
   close(): void {
     window.clearTimeout(this.retryTimer);
     this.isReleased = true;
+    this.resumeFreshRequestsLeft = 0;
     this.policy.reset();
     this.pc?.close();
     this.pc = null;
@@ -206,11 +272,19 @@ export class NekoStream {
     return { iceServers: this.connectInfo.ice_servers, iceTransportPolicy: "all" };
   }
 
+  /** The picture that was shown is about to go: its last frame is the viewer's to keep. */
+  private notePictureDropping(): void {
+    if (this.status === "connected" || this.status === "reconnecting") this.onPictureDropping();
+  }
+
   /** A peer is being set up or set up again. While the screencast shows the Screen (a retry from it, a re-request
    *  after the server dropped a retry's peer, a late peer that failed) it keeps showing until a peer connects, so
-   *  the status stays; the policy alone decides what is tried next. */
+   *  the status stays; the policy alone decides what is tried next. A picture that was shown is kept in view, its
+   *  last frame standing, and the status says it is coming back rather than that nothing has connected yet. */
   private showConnecting(): void {
-    if (this.status !== "screencast") this.onStatus("connecting");
+    if (this.status === "screencast") return;
+    const isPictureShown = this.status === "connected" || this.status === "reconnecting";
+    this.onStatus(isPictureShown ? "reconnecting" : "connecting");
   }
 
   /** Relay servers arrived: give them to the live peer and have neko restart ICE (``signal/restart`` answers with
@@ -266,7 +340,10 @@ export class NekoStream {
       if ("jitterBufferTarget" in event.receiver)
         (event.receiver as { jitterBufferTarget: number }).jitterBufferTarget = 0;
       this.video.srcObject = event.streams[0];
-      this.video.play().catch(() => undefined);
+      // A browser that will not play with sound before a gesture refuses here; the viewer decides what to do.
+      this.video.play().catch((error: unknown) => {
+        if (isPlayRefusal(error)) this.onPlayRefused();
+      });
     };
     pc.onconnectionstatechange = () => {
       if (this.pc === pc) this.onPeerState(pc.connectionState);
@@ -286,11 +363,23 @@ export class NekoStream {
 
   private onPeerState(state: RTCPeerConnectionState): void {
     if (state === "connected") {
+      this.resumeFreshRequestsLeft = 0;
       this.policy.connected();
       this.onStatus("connected");
     } else if (state === "disconnected") {
-      this.showConnecting();
+      // A drop after a resume is the suspended transport, not a path gone bad: a fresh peer, not a wait for the
+      // browser to call it failed. Elsewhere ICE may yet bring the pair back, so the picture waits for it.
+      if (this.isResuming) this.requestFreshPeer();
+      else {
+        this.notePictureDropping();
+        this.showConnecting();
+      }
     } else if (state === "failed") {
+      if (this.isResuming) {
+        this.requestFreshPeer();
+        return;
+      }
+      this.notePictureDropping();
       this.showConnecting();
       this.policy.failed();
     }

@@ -35,6 +35,9 @@ export const PARTS = [
   "tile",
   "list-row",
   "avatar",
+  "person-avatar",
+  "checkbox",
+  "switch",
 ] as const;
 
 export type Part = (typeof PARTS)[number];
@@ -74,3 +77,5 @@ export const MENU_SEPARATOR_PART = partAttrs("menu-separator");
 export const BADGE_PART = partAttrs("badge");
 export const TILE_PART = partAttrs("tile");
 export const LIST_ROW_PART = partAttrs("list-row");
+export const CHECKBOX_PART = partAttrs("checkbox");
+export const SWITCH_PART = partAttrs("switch");

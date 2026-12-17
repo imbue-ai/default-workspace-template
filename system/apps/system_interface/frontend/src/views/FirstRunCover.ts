@@ -1,4 +1,4 @@
-// The cover over a first-run workspace's desktop: the chat app's "Your own cloud computer, any AI" page,
+// The cover over a first-run workspace's desktop: the chat app's first-run provider page (FirstRunProvidersPage),
 // framed over everything until the owner connects a provider or skips. The page is the chat app's because the
 // sign-ins are; the shell only gives it the whole window, above the windows, the taskbar and the tour card.
 // It is no window of the desktop, so the shell sends it no handshake: what the Imbue Studio chrome can do, which
@@ -18,7 +18,7 @@ export function firstRunCoverView(url: string): m.Children {
     src: url,
     sandbox: PAGE_FRAME_SANDBOX,
     allow: PAGE_FRAME_ALLOW,
-    class: "fixed inset-0 z-(--z-tooltip) h-full w-full border-0",
+    class: "fixed inset-0 z-tooltip h-full w-full border-0",
     onload: (event: Event) => repeatEmbedderCapabilitiesTo(event.target as HTMLIFrameElement),
   });
 }

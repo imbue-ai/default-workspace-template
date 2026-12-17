@@ -8,6 +8,8 @@ name.
 """
 
 import ast
+import fnmatch
+import os
 import re
 import tomllib
 from pathlib import Path
@@ -19,6 +21,9 @@ from app_manifest.manifest import (
     MANIFEST_FILENAME,
     AppManifest,
     ManifestReadMode,
+    TitleBarStyle,
+    WindowOpensAt,
+    WindowSettings,
     load_manifest,
 )
 from app_manifest.primitives import RESERVED_APP_NAMES
@@ -46,6 +51,8 @@ from workspace_profile.manifest import find_off_grammar_default_chords
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _APPS_DIR = _REPO_ROOT / "system" / "apps"
 _SUPERVISORD_CONF = _REPO_ROOT / "system" / "supervisord.conf"
+_MNGR_ASSETS_DIR = _REPO_ROOT / "system" / "vendor" / "mngr-assets"
+_FETCH_MNGR_ASSETS = _REPO_ROOT / "system" / "scripts" / "fetch_mngr_assets.sh"
 
 _MANIFEST_FLAG = re.compile(r"--manifest\s+(\S+)")
 
@@ -91,6 +98,47 @@ def _installed_app_packages(repo_root: Path) -> frozenset[str]:
         for record in load_all_records(repo_root)
         if record.origin is AppOrigin.INSTALLED
     )
+
+
+# Built-in apps the root project does not name, besides the manifest-only ones: Datalib is installed by its
+# skill and runs its own server.
+_UNNAMED_BUILT_IN_APPS = (*_MANIFEST_ONLY_BUILT_IN_APPS, "datalib")
+
+
+_PROGRAM_APP_DIRECTORY_PATTERN = re.compile(r"system/apps/([A-Za-z0-9_.-]+)")
+
+
+def _apps_without_a_record(repo_root: Path) -> list[str]:
+    """The directories under system/apps of the apps the workspace built that have no record: each one no
+    built-in app that holds a manifest or a Python project, which every app the workspace builds or installs
+    has, or that a supervisord program runs from, as an app built before either did."""
+    run_by_a_program = {
+        match.group(1)
+        for line in user_packages.program_commands(repo_root)
+        for match in _PROGRAM_APP_DIRECTORY_PATTERN.finditer(line.command)
+    }
+    built_in = [
+        *user_packages.built_in_members(repo_root),
+        *user_packages.built_in_standalone_projects(repo_root),
+        *(f"system/apps/{package}" for package in _UNNAMED_BUILT_IN_APPS),
+    ]
+    recorded = {record.package for record in load_all_records(repo_root)}
+    apps_directory = repo_root / "system" / "apps"
+    return [
+        directory.name
+        for directory in sorted(apps_directory.iterdir())
+        if directory.is_dir()
+        and (
+            (directory / MANIFEST_FILENAME).is_file()
+            or (directory / "pyproject.toml").is_file()
+            or directory.name in run_by_a_program
+        )
+        and directory.name not in recorded
+        and not any(
+            fnmatch.fnmatchcase(f"system/apps/{directory.name}", member.rstrip("/"))
+            for member in built_in
+        )
+    ]
 
 
 def _manifest_read_mode(manifest_path: Path, repo_root: Path) -> ManifestReadMode:
@@ -359,6 +407,44 @@ def test_a_record_reference_that_no_longer_exists_fails_the_check_of_its_app(
         _check_app_loads(manifest_path, tmp_path)
 
 
+def test_every_app_the_workspace_built_has_a_record() -> None:
+    # An app built before apps had records runs from a hand-written program file the
+    # template no longer maintains; an update converts it before it lands.
+    unrecorded = _apps_without_a_record(_REPO_ROOT)
+
+    assert unrecorded == [], (
+        "apps with no record under system/config/apps; write an app.toml for one that has "
+        "none, then convert each with "
+        f"`uv run --no-sync app-install migrate <package>`: {unrecorded}"
+    )
+
+
+def test_an_app_with_a_manifest_a_project_or_a_program_and_no_record_is_found(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.uv.workspace]\nmembers = ["system/apps/chat"]\n'
+    )
+    for name in ("chat", "notes", "journal"):
+        write_app_manifest(tmp_path, name, _named_manifest(name), is_icon_written=True)
+    _write_app_record(tmp_path, "notes", AppOrigin.LOCAL)
+    ledger = tmp_path / "system" / "apps" / "ledger"
+    ledger.mkdir()
+    (ledger / "pyproject.toml").write_text('[project]\nname = "ledger"\n')
+    board = tmp_path / "system" / "apps" / "board"
+    board.mkdir()
+    (board / "server.js").write_text("")
+    dropins = tmp_path / "system" / "supervisord.conf.d"
+    dropins.mkdir(parents=True)
+    (dropins / "board.conf").write_text(
+        '[program:board]\ncommand=bash -c "cd system/apps/board && exec node server.js"\n'
+    )
+    leftover = tmp_path / "system" / "apps" / "browser" / "src"
+    leftover.mkdir(parents=True)
+
+    assert _apps_without_a_record(tmp_path) == ["board", "journal", "ledger"]
+
+
 def test_a_tree_with_no_app_records_has_no_installed_app(tmp_path: Path) -> None:
     manifest_path = write_app_manifest(
         tmp_path,
@@ -379,8 +465,35 @@ def test_a_tree_with_no_app_records_has_no_installed_app(tmp_path: Path) -> None
 )
 def test_every_convention_doc_the_scope_file_names_exists(convention_path: str) -> None:
     # The scope file points every review pass at these; a renamed doc would otherwise
-    # send them to nothing without a test noticing.
-    assert (_REPO_ROOT / convention_path).is_file(), convention_path
+    # send them to nothing without a test noticing. A doc that links into mngr assets this
+    # checkout never fetched (an npm build or test, or the apply, fetches them) is checked
+    # against what the fetch brings instead.
+    path = _REPO_ROOT / convention_path
+    if path.is_symlink() and not path.exists():
+        target = Path(os.path.normpath(path.parent / os.readlink(path)))
+        if target.is_relative_to(_MNGR_ASSETS_DIR):
+            asset = target.relative_to(_MNGR_ASSETS_DIR).as_posix()
+            fetched = _fetched_mngr_asset_paths()
+            assert any(
+                asset == fetched_path or asset.startswith(f"{fetched_path}/")
+                for fetched_path in fetched
+            ), (
+                f"{convention_path} links to {asset} in the mngr assets, which "
+                f"{_FETCH_MNGR_ASSETS.relative_to(_REPO_ROOT)} does not fetch"
+            )
+            return
+    assert path.is_file(), convention_path
+
+
+def _fetched_mngr_asset_paths() -> tuple[str, ...]:
+    """The mngr-relative paths ``fetch_mngr_assets.sh`` fetches into the assets dir."""
+    match = re.search(
+        r"^ASSET_PATHS=\(\n(.*?)^\)",
+        _FETCH_MNGR_ASSETS.read_text(),
+        re.MULTILINE | re.DOTALL,
+    )
+    assert match is not None, f"{_FETCH_MNGR_ASSETS} names no ASSET_PATHS"
+    return tuple(line.strip() for line in match.group(1).splitlines() if line.strip())
 
 
 @pytest.mark.parametrize(
@@ -769,6 +882,17 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     # The composer's dictation (the workspace-voice-input spec in the mngr repository) is the one built-in that
     # listens, so the chat's frames alone are handed the microphone.
     assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {"chat"}
+    # The onboarding checklist is the one built-in drawn as a small panel.
+    assert {name: manifest.window for name, manifest in by_name.items() if manifest.window != WindowSettings()} == {
+        "onboarding-checklist": WindowSettings(
+            title_bar=TitleBarStyle.COMPACT,
+            can_maximize=False,
+            fits_content_height=True,
+            opens_at=WindowOpensAt.BOTTOM_LEFT,
+            open_width=260,
+            open_height=220,
+        )
+    }
     # Where the minds Share tab lists each built-in: never for an internal one, under its System group for the
     # interfaces the workspace is built out of, and up front for the rest.
     assert {
@@ -807,25 +931,24 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         "getting-started",
         "--no-register",
     )
-    # The Onboarding checklist: one window, in the launcher right after Getting Started, which no desktop is
-    # seeded with a shortcut of; the desktop's tour opens it by the one message type it registers.
+    # The Onboarding checklist: one window, its shortcut seeded and its launcher row listed right after the chat's
+    # (the order below); the desktop's tour opens it by the one message type it registers.
     assert by_name["onboarding-checklist"].critical is False
     assert by_name["onboarding-checklist"].program == "onboarding-checklist"
     assert by_name["onboarding-checklist"].priority == "onboarding-checklist"
     assert by_name["onboarding-checklist"].launch_paths == ()
-    assert by_name["onboarding-checklist"].seeds_shortcuts is False
     assert [
         (shortcut.launch, shortcut.mode)
         for shortcut in by_name["onboarding-checklist"].default_shortcuts
     ] == [("open", "focus")]
     assert [
-        (handler.type, handler.show)
+        (handler.type, handler.show, handler.reload_when_raised)
         for handler in by_name["onboarding-checklist"].message_handlers
-    ] == [("onboarding:show-checklist", "/")]
-    # Every other built-in leaves its shortcuts to be seeded.
-    assert {
+    ] == [("onboarding:show-checklist", "/", True)]
+    # Every built-in leaves its shortcuts to be seeded.
+    assert [
         name for name, manifest in by_name.items() if not manifest.seeds_shortcuts
-    } == {"onboarding-checklist"}
+    ] == []
     # System Monitor: one polling page (its views are paths of it, reached inside the app), focused like Getting
     # Started, with its own band so it is shed after every user service.
     assert by_name["system-monitor"].critical is False
@@ -857,17 +980,17 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         if manifest.launcher_rank is not None
     ) == [
         (10, "chat"),
+        (12, "onboarding-checklist"),
         (15, "getting-started"),
-        (16, "onboarding-checklist"),
         (20, "files"),
         (30, "screen"),
         (40, "terminal"),
         (45, "routines"),
         (50, "system-monitor"),
     ]
-    # Every seeded shortcut opens a new window of its app; the one Screen is focused instead (the Screen spec D2).
+    # The seeded shortcut modes of the Screen spec D2 and window-bound-resources.md section 3.1.
     for name, mode in (
-        ("chat", "new"),
+        ("chat", "focus"),
         ("terminal", "new"),
         ("files", "new"),
         ("screen", "focus"),
@@ -924,6 +1047,7 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     assert [param.name for param in by_name["chat"].launch_paths[6].params] == [
         "app",
         "app_display_name",
+        "message",
     ]
     # The intake's presets (post-launch-paths plan section 3.5): how each launch path chooses the receiving chat.
     assert by_name["chat"].launch_paths[0].presets == {}
@@ -939,7 +1063,8 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         "target": "lounge",
         "is_draft": "true",
     }
-    # A window's "Chat about this app" (the multiplayer spec, section 9.2): the chat about the named app.
+    # A window's "Chat about this app" (the multiplayer spec, section 9.2): the chat about the named app, which a
+    # page's ask (``shell:ask-agent``) sends its text to through the path's text param.
     assert by_name["chat"].launch_paths[6].presets == {"target": "app_chat"}
     app_params = by_name["chat"].launch_paths[6].app_params
     assert app_params is not None
@@ -948,7 +1073,7 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     # launcher's Enter) sends the typed text to the main chat, its ``new`` takes it as a new chat's first message,
     # its ``send`` as a message to an existing chat, and its ``draft`` as text for a composer; the ``lounge`` path
     # declares the mention param alone (the multiplayer spec, section 7.5), the ``app-chat`` path the app params
-    # alone (section 9.2), and nothing else declares a text, draft, mention, or app param.
+    # (section 9.2) with the text param an ask fills, and nothing else declares a text, draft, mention, or app param.
     assert by_name["chat"].launch_paths[0].text_param is None
     assert by_name["chat"].launch_paths[1].text_param == "message"
     assert by_name["chat"].launch_paths[2].text_param == "message"
@@ -964,7 +1089,7 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     assert by_name["chat"].launch_paths[6].mention_param is None
     assert [entry.text_param for entry in by_name["chat"].launch_paths[5:]] == [
         None,
-        None,
+        "message",
     ]
     assert [entry.draft_param for entry in by_name["chat"].launch_paths[5:]] == [
         None,

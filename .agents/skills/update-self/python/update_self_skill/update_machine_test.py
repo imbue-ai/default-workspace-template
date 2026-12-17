@@ -281,10 +281,10 @@ def test_a_run_that_is_put_back_stops_the_update_and_says_what_the_machine_answe
 @pytest.mark.parametrize(
     ("outcome", "reason", "said"),
     [
-        ("FAILED", "VERSION_NOT_FOUND", "FAILED (VERSION_NOT_FOUND). The machine installed nothing"),
-        ("FAILED", "REPOSITORY_NOT_REACHED", "The machine installed nothing"),
-        ("FAILED", "REPOSITORY_REFUSED", "The machine installed nothing"),
-        ("FAILED", "INSTALL_FAILED", "The machine installed nothing"),
+        ("FAILED", "VERSION_NOT_FOUND", "FAILED (VERSION_NOT_FOUND). The machine's software was not changed"),
+        ("FAILED", "REPOSITORY_NOT_REACHED", "The machine's software was not changed"),
+        ("FAILED", "REPOSITORY_REFUSED", "The machine's software was not changed"),
+        ("FAILED", "INSTALL_FAILED", "The machine's software was not changed"),
         ("FAILED", "NO_WAY_BACK", "could not put the version it had back"),
         ("FAILED", None, "its update to that version ended FAILED."),
         # Words of a newer machine: shown, and never taken for an update that took.

@@ -18,7 +18,6 @@ import { partAttrs } from "../themes/parts";
 import m from "mithril";
 import { omitClassAttrs } from "./attrs";
 import { backdropDismissAttrs } from "./modalBackdrop";
-import { TEXT_BODY_SIZE } from "./typography";
 
 /* Modal shell recipe.
  * The dimmed overlay + centered card + header/title + body copy + actions row
@@ -31,24 +30,26 @@ import { TEXT_BODY_SIZE } from "./typography";
 // Exported for the one dialog that owns its own card DOM (the provider
 // chooser's resizing multi-screen panel) but must still scrim and stack like
 // every other modal.
-export const MODAL_OVERLAY_CLASS =
-  "modal-overlay fixed inset-0 z-(--z-overlay) flex items-center justify-center bg-black/40 " +
-  "animate-[modal-overlay-in_150ms_ease-out]";
+const MODAL_OVERLAY_BASE =
+  "modal-overlay fixed inset-0 z-overlay flex items-center justify-center " +
+  "animate-[modal-overlay-in_var(--duration-slow)_var(--ease-out)] " +
+  "transition-[background-color] duration-(--duration-gesture) ease-out";
+export const MODAL_OVERLAY_CLASS = `${MODAL_OVERLAY_BASE} bg-scrim`;
 
 export const MODAL_CARD_CLASS =
-  "modal-card w-[420px] max-w-[90vw] p-6 bg-surface border border-default rounded-lg shadow-overlay " +
-  "animate-[modal-card-in_var(--dur-slow)_cubic-bezier(0.16,1,0.3,1)]";
+  "modal-card w-[420px] max-w-[90vw] px-6 pt-5 pb-6 bg-surface-overlay border border-border rounded-xl shadow-overlay " +
+  "animate-[modal-card-in_var(--duration-slow)_var(--ease-emphasized)]";
 
 export const MODAL_HEADER_CLASS = "modal-header mb-4 flex items-center gap-2";
 
-export const MODAL_TITLE_CLASS = "modal-title m-0 type-heading text-primary";
+export const MODAL_TITLE_CLASS = "modal-title m-0 type-heading text-content";
 
 // Dialog body copy reads at full strength by default -- it is the point of the
 // dialog. A genuinely secondary line (a footnote, a hint) opts into
-// text-secondary / text-faint at its own call site.
-export const MODAL_MESSAGE_CLASS = "modal-message type-body mb-4 text-primary";
+// text-content-subtle / text-content-subtlest at its own call site.
+export const MODAL_MESSAGE_CLASS = "modal-message type-body mb-4 text-content";
 
-export const MODAL_LABEL_CLASS = `modal-label mb-1 block ${TEXT_BODY_SIZE} font-medium text-secondary`;
+export const MODAL_LABEL_CLASS = "modal-label mb-1 block type-label text-content";
 
 export const MODAL_ACTIONS_CLASS = "modal-actions flex flex-wrap justify-end gap-2";
 
@@ -59,6 +60,10 @@ export interface ModalAttrs {
   // listener -- one stable handler added on mount, removed on unmount, redraw
   // after -- so dialogs pass a guard here rather than wiring their own.
   onEscape?: () => void;
+  // What lies between the card and the page: dimmed by default. "clear" leaves the page as it is, for a
+  // dialog whose choices show on the page behind it (a wallpaper, a theme); a press outside the card still
+  // dismisses it. A dialog that changes this while it is up has the dimming fade out or in.
+  scrim?: "dim" | "clear";
   // Card width in px. Defaults to the primitive's 420px when omitted.
   width?: number;
   // Extra attributes merged onto the .modal-card (role, aria-*, an autofocus
@@ -107,7 +112,7 @@ export function Modal(): m.Component<ModalAttrs> {
       document.removeEventListener("keydown", handleKeydown);
     },
     view(vnode) {
-      const { onDismiss, onEscape, width, card, overlay, title, header, actions } = vnode.attrs;
+      const { onDismiss, onEscape, scrim, width, card, overlay, title, header, actions } = vnode.attrs;
       currentOnEscape = onEscape;
       const cardAttrs: Record<string, unknown> = omitClassAttrs(card ?? {});
       if (width !== undefined) {
@@ -118,7 +123,11 @@ export function Modal(): m.Component<ModalAttrs> {
         (title === undefined ? null : m("h3", { class: MODAL_TITLE_CLASS, ...partAttrs("dialog-title") }, title));
       return m(
         "div",
-        { class: MODAL_OVERLAY_CLASS, ...omitClassAttrs(overlay ?? {}), ...backdropDismissAttrs(onDismiss) },
+        {
+          class: scrim === "clear" ? `${MODAL_OVERLAY_BASE} bg-transparent` : MODAL_OVERLAY_CLASS,
+          ...omitClassAttrs(overlay ?? {}),
+          ...backdropDismissAttrs(onDismiss),
+        },
         m("div", { class: MODAL_CARD_CLASS, ...partAttrs("dialog"), ...cardAttrs }, [
           headerContent === null || headerContent === undefined
             ? null

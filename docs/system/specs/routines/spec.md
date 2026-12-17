@@ -9,7 +9,7 @@ This spec replaces the hand-written cron entries, the `run_job.sh` runner, the `
 - **Part A: the library.** Typed routine definitions, one scheduler, one runner for command runs and skill runs, one state store, and one run ledger.
 - **Part B: the command.** `routines`, the only way an agent creates, changes, or runs a routine.
 - **Part C: the app.** Routines, a built-in app listing every routine with its health, next run, and history, with run-now, on/off, reschedule, and fix controls.
-- **Part D: the Caretaker.** An ordinary routine, off by default, whose check reads the ledger.
+- **Part D: the Caretaker.** An ordinary routine, on by default, whose check reads the ledger.
 - **Part E: notifications.** The runner tells the user through the Imbue Studio feed when a routine keeps failing, needs them, or recovers.
 
 ## 1. Background
@@ -26,7 +26,7 @@ Facts this design builds on, as of `main` at `2cf9763de` (2026-10-20).
 - The Caretaker is that pattern with a deterministic gate: `system/services/caretaker/caretaker_check.sh` looks for failing services, fresh error output, a full disk, and memory-guard sheds, and wakes the `caretaker` agent (its own create template, its own skill) only with findings or on its first run.
   It is off by default; the `enable-caretaker` and `disable-caretaker` skills write and remove its cron entry.
 - The `manage-scheduled-tasks` skill is the only instruction agents have for scheduling, and it asks them to hand-write cron lines, choose between the runner and a plain cron line, and keep two copies of each entry.
-- The chat app owns the chats and knows what each is doing: `GET /api/agents` answers every agent with its `chat_id` and `is_busy`, the `ChatSnapshot` status (`working`, `background`, `idle`, `attention`, `stopped`, `error`) is what the chat list draws, and `POST /api/chats/<chat-id>/stop`, `start`, `interrupt`, and `message` act on a chat.
+- The chat app owns the chats and knows what each is doing: `GET /api/agents` answers every agent with its `chat_id` and `is_busy`, the `ChatSnapshot` status (`working`, `background`, `idle`, `attention`, `stopped`, `interrupted`, `error`) is what the chat list draws, and `POST /api/chats/<chat-id>/stop`, `start`, `interrupt`, and `message` act on a chat.
   `system/scripts/message_chat.py` sends to a chat by id and revives a stopped agent on send; `system/scripts/message_chat.py --create` makes a chat the way the launcher does.
 - A chat agent notifies the user through `POST /api/v1/agents/<agent-id>/notifications` on the Imbue Studio app, via the latchkey gateway, with `message`, an optional `title`, and `watched_by` (`.agents/skills/notify-user/scripts/notify_user.py`).
   The feed resolves the entry's destination from the agent's chat: a click lands in that chat.
@@ -48,12 +48,12 @@ Facts this design builds on, as of `main` at `2cf9763de` (2026-10-20).
 3. **One runner, one state store, one ledger.** Scheduled runs and manual runs take the same code path; the trigger is a field.
    The runner records every run, so history needs no cooperation from the routine.
 4. **Two ways to say what runs, one path.** A routine runs a command or a skill.
-   A skill routine is sugar for a command that wakes the routine's chat, waits for the turn to end, and records the chat.
+   A skill routine is sugar for a command that starts a new recurrence of the routine's chat, waits for the turn to end, and records the chat.
 5. **The chat app is the oracle for a skill run.** Whether the agent is done, blocked, or still going is read from the chat app, which already knows; the runner never guesses from transcripts or sleeps.
 6. **Failure has two layers.** The runner notifies the user through the feed with no judgement of its own beyond counting; the Caretaker is the agent that investigates, on a schedule, when it is on.
 7. **The Caretaker is a routine.** It has no create template, no cron entry, and no enabling skill of its own.
 8. **The on/off switch is state, not a file edit.** The definition carries the default; the user's choice lives under `data/.state`, like stopping a supervised program.
-9. **Nothing moves into mngr.** The library imports nothing from mngr and runs `mngr` only to create a chat's agent, as the automation script does today.
+9. **Nothing moves into mngr.** The library imports nothing from mngr, and runs `mngr` only to find the chat a routine had before routines ran on recurring chats (section 6.4); the chat app creates every agent of a routine's chat.
 10. **No cron expressions.** An interval, a time of day, a set of weekdays, a day of the month, or a single moment covers every schedule the template documents today.
 
 ## 3. Vocabulary
@@ -62,9 +62,10 @@ Facts this design builds on, as of `main` at `2cf9763de` (2026-10-20).
   Its **id** is the file's stem.
 - **Definition**: `system/routines/<id>.toml`, or `system/apps/<package>/routines/<id>.toml` for a routine an app owns, the tracked record of what the routine is and when it runs.
 - **Schedule**: the part of the definition that says when.
-- **Run**: one execution of the routine, with a **run id**, a **trigger** (`scheduled` or `manual`), an **outcome**, a log, and optionally a chat.
+- **Run**: one execution of the routine, with a **run id**, a **trigger** (`scheduled` or `manual`), an **outcome**, a log, and optionally a chat; a manual run a chat's agent started also names that **requesting chat**.
 - **Command run**: a run that executes a process.
-  **Skill run**: a run that wakes the routine's chat with a slash command and waits for the turn.
+  **Skill run**: a run that starts a new recurrence of the routine's chat with a slash command and waits for the turn.
+- **Recurrence**: one run's part of a routine's chat: a new agent in the same chat, holding none of the earlier runs' context; every run after the first begins below a divider that carries its number and the time it began (the chat app's recurring chats, `system/apps/chat/README.md`).
 - **State**: `data/.state/routines/<id>/state.json`, what the runner knows about the routine on this machine.
 - **Ledger**: the run events under `data/.state/routines/events/runs/events.jsonl`.
 - **Health**: the one word the app and the CLI say about a routine, derived from its state and schedule (section 7.4).
@@ -122,7 +123,8 @@ The library never rewrites or deletes a file inside an app's directory, since th
 - **A reschedule is state.** The schedule the user picks is written to the routine's state as `schedule_override`, with no write to the definition and no commit.
   The routine runs on the override while there is one and on its definition's schedule otherwise; every reader of a schedule (the due computation, the words the rows show, the tick, the schedule editor) takes it through `effective_routine` in `schedule.py`.
   Rescheduling the routine back to exactly its definition's schedule clears the override, so the routine follows its app again.
-  The override applies only to a routine an app owns; a routine under `system/routines` runs on its file whatever its state holds.
+  A routine under `system/routines` is rescheduled by rewriting and committing its file, which drops any override its state holds.
+  A program may still move one of the workspace's routines without a commit, through the service's `keep_schedule_in_state`, which sets the override for any routine; adding a routine drops an override an earlier routine of its id left.
 - **Any other change is a change to the app.** `routines edit` of a field that is not part of the schedule, and `routines remove`, are refused with `AppOwnedRoutineError`, which names the app's directory and the file to change there.
 - **The switch is state for every routine** (decision 8), so turning an app's routine off needs nothing more.
 - **A row says whose the routine is.** `RoutineRow` carries four fields, built in `build_row` from the routine as its file has it and its state, so the command's JSON and the app's API both have them:
@@ -141,12 +143,13 @@ The library never rewrites or deletes a file inside an app's directory, since th
 Time inside the library is UTC-aware everywhere.
 A definition's `at`, `once`, and `days` are in the container's local time zone, which the bootstrap sets to the user's; the library converts at the boundary.
 All arithmetic is in `schedule.py` as pure functions of the definition, the state, and `now`.
-The definition these functions are given is the routine as it runs: for a routine an app owns, its definition with the user's `schedule_override` in place of the file's schedule when the state has one (section 4.1).
+The definition these functions are given is the routine as it runs: its definition with the `schedule_override` in place of the file's schedule when the state has one (section 4.1).
 
 ### 5.1 The next due moment
 
 `next_due(definition, state, now)` answers the earliest moment at or after which a scheduled run may start, or `None` for a routine that is done.
 Rules 1 and 2 give the due moment outright and rules 3 to 5 compose it, in order; rule 6 then floors whichever of them answered, so a routine that has never succeeded, or a `once` routine, is retried after `retry_after` too, not on every tick.
+Before all of them, a routine whose state keeps a run the update's pause stopped (`paused_run`, section 6.6) is due now.
 
 1. A routine with `once` is due at that moment while it has never succeeded, and done once it has.
 2. A routine that has never succeeded is due now.
@@ -195,11 +198,12 @@ The first line is the boot's own `MNGR_HOST_DIR`, which cron would otherwise scr
 2. Reaps: for every state whose `current_run` names a pid that is gone, or whose start time (`/proc/<pid>/stat`, recorded beside the pid as `chat_background_tasks` records it for its markers, so a reused pid never passes) is not the one recorded, first stops the command's process group if the state recorded one and it still runs (a dead runner's command must not run beside the next run), then writes a `run_finished` event with outcome `interrupted` and closes the books as for a failed attempt: the streak grows and the notification rules of section 8 apply (section 7.2).
 3. Reads every definition.
    For each that is enabled, not running, and due, spawns `routines run <id> --trigger scheduled` detached (its own session, the run's log as stdout and stderr) and moves on.
+   While routines are paused for the workspace's update (section 6.6) it spawns none.
 4. Once a day, by the stamp in `data/.state/routines/housekeeping.json`, rotates the ledger and prunes old run directories (section 7.2).
 5. Exits.
    A tick never waits on a run.
 
-The tick's own output is a line per spawned run and a line per reaped run, nothing while idle.
+The tick's own output is a line per spawned run, a line per reaped run, and a line saying so while routines are paused for the update (section 6.6); nothing while idle.
 
 ### 6.2 A run
 
@@ -209,19 +213,20 @@ The tick's own output is a line per spawned run and a line per reaped run, nothi
    Held past the tries means a run is in flight: a scheduled run exits silently, a manual run exits 1 saying so.
    Nothing else ever takes the lock to ask whether it is free: whether a run is going is read from the state (a `current_run` whose process is alive), since a probe would refuse a run starting at that instant.
    The switch gates scheduled runs only; a manual run of a routine that is off runs, since the user asked for exactly that.
+   While routines are paused for the update (section 6.6) no run starts: a scheduled run exits silently and a manual one exits 1 saying why.
 2. Takes the run id the tick or the app minted (or mints one), creates the run directory `data/.state/routines/<id>/runs/<run_id>/`, records the run as `current_run` in the state with this process's pid and start time, and then writes `run_started` to the ledger (the state first, so a runner that dies between the two leaves a run the tick can close off); a command run adds its process group to `current_run` once the command starts.
 3. Runs the routine (6.3 or 6.4), streaming output to `<run_dir>/log` as it arrives.
 4. Reads `<run_dir>/result.json` if the routine wrote one (6.5).
 5. Writes `run_finished` with the outcome, updates the state, and applies the notification rules (section 8).
 6. Exits with 0 for a success and 1 otherwise, so a caller with `--wait` can read it.
 
-The run directory is passed to the routine as `ROUTINES_RUN_DIR`, with `ROUTINES_ROUTINE_ID`, `ROUTINES_RUN_ID` and `ROUTINES_TRIGGER` (`scheduled` or `manual`) beside it.
+The run directory is passed to the routine as `ROUTINES_RUN_DIR`, with `ROUTINES_ROUTINE_ID`, `ROUTINES_RUN_ID` and `ROUTINES_TRIGGER` (`scheduled` or `manual`) beside it, and `ROUTINES_RESUMES_RUN_ID` for a run that takes over one the update's pause stopped.
 
 ### 6.3 A command run
 
 The argv runs from the repo root with the agent environment, in its own process group, stdout and stderr to the log.
 A run past `timeout` has its process group killed and the outcome `timed_out`.
-Exit 0 is `succeeded`; anything else is `failed`.
+Exit 0 is `succeeded` unless the result file reports the work failed (6.5); anything else is `failed`.
 
 ### 6.4 A skill run
 
@@ -229,32 +234,70 @@ Exit 0 is `succeeded`; anything else is `failed`.
 Inside a run (`ROUTINES_RUN_ID` set) the wake attaches the chat to that run and records an agent that waits on the user on it exactly as a skill run does (`run_blocked`, the state, the notification); outside one it is a plain wake that only keeps the chat, with its own exit code.
 The agent in the chat is handed none of the run's environment, so a skill that behaves differently for a run started by hand reads the trigger from the ledger: the newest record of `routines runs <id> --limit 1 --format json` is the run in flight (`outcome` null, `trigger` `SCHEDULED` or `MANUAL`).
 
-1. **Find the chat.** The routine's chat id is in its state.
-   With none, or one the chat app no longer knows, take up an agent that still carries the routine (`mngr list --include 'labels.routine == "<id>" || labels.automation == "<id>"'`, the second being the retired runner's label) when the chat app lists it: a migrated automation's agent, or the chat of a routine removed and added again, is named after the routine, and `mngr create` refuses a name an agent already has.
-   Failing that, create the agent as the automation script did: `uv run --no-sync mngr create <id> --template automation --no-connect --format jsonl --label routine=<id> --label display_name=<title> [--label workspace=<workspace>] --message /<skill>`, record the chat id, and go to step 4, where any agent message counts as the answer, since the chat starts empty.
-   The create needs a signed-in provider account; a refusal is a `failed` run whose summary is the refusal's text.
-2. **Make sure it is free.** Read the chat's snapshot from `GET /api/chats`.
-   A chat that is `working`, `background`, or `attention` is the previous run still going (or, rarely, the user talking to it, which this cuts short): stop it (`POST /api/chats/<id>/stop`), start it (`POST .../start`), wait until its status is `idle`, and note `restarted_previous_run` on this run.
-   That note is a warning in the row and the run page, since it means the routine's timeout or cadence is wrong.
-3. **Start fresh.** Send `/clear` through the chat app's message route, then `/<skill>` with a message id the wake minted.
-   The send route answers only once the harness has accepted the text, so a returned send is the acknowledgement; nothing sleeps.
-   A send the chat app answers with 202 is held for the agent the chat is moving to, which the handoff delivers later: a held `/clear` is waited out (the chat listed and idle again, within two minutes) before the cursor is read, so the cursor sits after the clear; a held `/<skill>` gets the same two minutes, rather than one, before the agent counts as never started.
-4. **Wait for the turn.** Poll the chat's snapshot every second.
-   The turn is over when the status is `idle` and the transcript (`GET /api/chats/<id>/events`) holds an agent message after the sent one; that is `succeeded`.
-   `stopped` or `error` is `failed`.
-   `attention` writes a `run_blocked` event once (the user must answer the agent) and keeps waiting, so a run the user unblocks can still end well.
-   A chat that is still `idle` with no answer a minute after the send never started; that is `failed` with the summary saying so.
-   Past `timeout`, interrupt the chat (`POST .../interrupt`) and end the run `timed_out`.
-5. **Summarize.** The run's summary is the first line of that last agent message, cut at 200 characters.
+A routine's chat is a recurring chat of the chat app, under the key `routine:<id>`: one chat for the routine's whole life, in which each run is a new recurrence, a new agent that holds none of the earlier runs' context; every run after the first begins below a divider, with the earlier runs readable above it.
+The chat app creates the chat, replaces its agent at each run, and raises its window; the wake makes one call and reads the answer.
 
-The chat shows in the chat list like any chat, named after the routine, and the run page links to it.
+1. **Start the recurrence.** `POST /api/recurring-chats/routine:<id>/recurrences` on the chat app, with:
+   - the recipe: the routine's title, the `automation` create template, and the labels `routine=<id>` and `workspace=<workspace>`, the services agent's `workspace` label or else the host's name (no `workspace` label when neither is known);
+   - `/<skill>` as the opening message;
+   - `interrupt` true, so a run that finds the previous one still going replaces it;
+   - no account, so the chat stays on the account it is on, and a chat the call creates gets the account any new chat gets;
+   - a request id that every attempt of the call carries: a skill run's own run id, and for `routines wake` an id each process mints once, so that two wakes inside one command run start two recurrences;
+   - `adopt_chat_id`, the chat the routine had before it had a key (below).
+
+   The call answers once the new agent has taken the opening message.
+2. **Read the answer.**
+
+   | Answer | The run |
+   |---|---|
+   | `started` | Goes on to step 3. When the answer says a busy recurrence was replaced, the run notes `restarted_previous_run`, a warning in the row and the run page, since it means the routine's timeout or cadence is wrong. |
+   | `refused`, reason `converging` | The chat is in the middle of a change: a switch of provider, or another call. The wake asks again every five seconds. |
+   | `refused`, reason `not_adoptable` | The chat offered to take up may not be taken up. The wake asks again without it: the routine gets a new chat, and the old one stays as it is. |
+   | `refused` for any other reason, or `failed` | `failed`, and the summary is the chat app's `detail`. |
+   | No answer: the chat app cannot be reached, says it is not ready for 30 seconds, or has no such route (an older chat app, still running while an update replaces its files) | The wake asks again with the same request id, which gets the first attempt's answer when that one started. |
+
+   Asking again stops at the run's deadline, and the run is then `timed_out`, its summary what held the recurrence up.
+   When that was a route the chat app does not have, the run is `failed` instead, and its summary names the route: a route still missing at the deadline was never coming.
+3. **Wait for the turn.** Poll the chat's snapshot (`GET /api/chats`) every second.
+   The turn is over when the status is `idle` and the transcript (`GET /api/chats/<id>/events`) holds an agent message after the event that opens the recurrence (the answer's `opening_event_id`; when it names none, as in a chat the call created, anywhere from the transcript's start); that is `succeeded`.
+   `stopped`, `interrupted` (the agent's process died mid-turn) or `error`, or a chat the list does not show, is `failed`; but until the chat has read anything else, a chat the list does not show or reads `stopped` gets a minute, created or replaced alike, since it runs on a new agent that may still be starting.
+   `attention` writes a `run_blocked` event once (the user must answer the agent) and keeps waiting, so a run the user unblocks can still end well.
+   An agent still `idle` with no answer a minute after the call answered never started, and one that worked and then sat `idle` for a minute with no answer finished without answering; both are `failed` with the summary saying so.
+   A chat app that cannot be reached for more than two minutes fails the run.
+   Past `timeout`, interrupt the chat (`POST .../interrupt`) and end the run `timed_out`.
+4. **Summarize.** The run's summary is the first line of that last agent message, cut at 200 characters.
+   An agent whose work failed reports it before that message with `routines report-failure "<why>"`, which finds the routine whose chat it is in (`MINDS_CHAT_ID` against each routine's state) and leaves `failure-report.json` in that routine's state directory.
+   The wake clears any such report before it starts the turn, and one there once the agent has answered ends the run `failed`, with the report's line as the summary.
+
+**The chat to take up.** A routine that ran before recurring chats has a chat already, and its first call takes that chat up under the key rather than leaving it behind.
+Each call offers the chat the routine's state names, when the chat app lists it, else the chat of an agent that still carries the routine (`mngr list --include 'labels.routine == "<id>" || labels.automation == "<id>"'`, the second being the retired runner's label), else nothing.
+The chat app ignores the offer once the key has a chat, and the call then starts that chat's next recurrence; it ignores it too when it names no chat the chat app knows, and the call then creates a new chat.
+A chat taken up keeps its title, and its earlier runs, which read as its recurrence 1, stay above the divider of its next run, recurrence 2.
+The lookup is marked `CLEANUP:` for removal once the oldest release the desktop app updates in place carries recurring chats.
+
+The chat shows in the chat list like any chat, under its title, and the run page links to it.
 
 ### 6.5 The result file
 
 A command may write `$ROUTINES_RUN_DIR/result.json` before it exits: `{"summary": "<one line>", "links": [{"label": "...", "url": "..."}]}`.
 The summary is the line the row and the history show for the run ("Nothing new", "3 messages summarized"); without it the row shows the outcome alone.
 Links are shown on the run page.
-A skill run has no result file; its summary is the agent's last message (6.4), which is what the agent would have written anyway.
+A command whose work failed although it exits 0 (it carried on past the failure) adds `"outcome": "FAILED"`, which `routines report-failure "<why>"` merges in with the summary; the run is then `failed`. No other outcome is read after an exit of 0, and none turns a non-zero exit into a success.
+A skill run has no result file; its summary is the agent's last message (6.4), which is what the agent would have written anyway, and its failure report is the one 6.4 describes.
+
+### 6.6 The pause around an update's apply
+
+Every apply restarts the workspace's services, which stops every process carrying the services agent's id, and every routine run carries it (the env wrapper restores that agent's environment).
+So routines do not run while an update applies.
+`routines pause-for-update`, which update-self's `run-status stop-chats` runs before it stops the chats, writes `data/.state/routines/update-pause.json` naming the update run under way (its run record's lead and start), then, holding the tick lock so that no tick reaps a run it is stopping, stops every run in flight: its runner first, so the run records no ending of its own, then whatever of its command's process group is left, as the reaper does.
+Each such run is closed `paused`: it counts toward no streak, tells the feed nothing, and is kept in the state as `paused_run`, with the chat's turn it was waiting on (`current_run.wake`, which a wake records when its recurrence starts).
+`routines resume-after-update`, which `run-status resume-chats` runs after it brings the chats back, removes the file.
+A pause is in force only while the update run it names is under way: its record still names it, with no verdict, and its lead is still there (`workspace_update_control.dispatcher.is_run_in_flight`); the tick removes one that is not, so a lead that dies leaves no routine paused for good.
+
+The run after a pause is due at once (section 5.1) and takes the paused run over: its `current_run.resumes` holds it, `run_started` names it as `resumes_run_id`, and a command run gets its id as `ROUTINES_RESUMES_RUN_ID`.
+A wake in that run, for the same routine's chat, waits on the turn the paused run was waiting on while the chat is still at it or has answered it since, instead of starting a new recurrence that would interrupt the agent the update brought back; a chat that is neither gets a new recurrence.
+A wake that waits on such a turn keeps the failure report the turn has left (6.4), which it clears only before a recurrence it starts.
+A command that keeps progress of its own can pick up from the run it takes over (the Caretaker goes on with that run's wait for the update); any other starts over, which is why a routine is written to be safe to run again (the `manage-routines` skill).
 
 ## 7. State and run records
 
@@ -278,8 +321,8 @@ A skill run has no result file; its summary is the agent's last message (6.4), w
 ```
 
 `is_enabled` is null until the user flips the switch; the definition's `enabled` applies while it is.
-`schedule_override` is null unless the user has rescheduled a routine an app owns, when it holds the schedule fields (`every`, `at`, `days`, `day_of_month`, `once`) the routine runs on in place of its definition's (section 4.1); a state file written before the field existed reads as null.
-`current_run` carries the run id, the pid, the trigger, and when it started.
+`schedule_override` is null unless the user has rescheduled a routine an app owns, or a program kept a schedule for a routine through `keep_schedule_in_state`, when it holds the schedule fields (`every`, `at`, `days`, `day_of_month`, `once`) the routine runs on in place of its definition's (section 4.1); a state file written before the field existed reads as null.
+`current_run` carries the run id, the pid, the trigger, the requesting chat, and when it started, with the chat's turn it waits on (`wake`) and the paused run it takes over (`resumes`); `last_run` keeps the requesting chat too; `paused_run` is the run the update's pause stopped, until the next run takes it over (section 6.6).
 Every write to the file, the switch included, goes through the library under the routine's lock, so the app and a run never race on it.
 Deleting a routine's state directory resets it; deleting `last_succeeded_at` makes it due.
 
@@ -287,9 +330,9 @@ Deleting a routine's state directory resets it; deleting `last_succeeded_at` mak
 
 `data/.state/routines/events/runs/events.jsonl`, append-only, one event per line under the `imbue_common` `EventEnvelope` (`timestamp`, `type`, `event_id`, `source` = `runs`), every event carrying `routine_id` and `run_id`:
 
-- `run_started`: `trigger` (`SCHEDULED` or `MANUAL`), `kind` (`COMMAND` or `SKILL`), `command`.
+- `run_started`: `trigger` (`SCHEDULED` or `MANUAL`), `requesting_chat_id` (the chat whose agent started a manual run, else null), `kind` (`COMMAND` or `SKILL`), `command`, and `resumes_run_id` for a run that takes over a paused one.
 - `run_blocked`: a skill run's agent is waiting on the user.
-- `run_finished`: `outcome` (`SUCCEEDED`, `FAILED`, `TIMED_OUT`, `INTERRUPTED`), `exit_code`, `duration_seconds`, `summary`, `chat_id`, `warnings`, `output_tail` (the log's last 4 KB).
+- `run_finished`: `outcome` (`SUCCEEDED`, `FAILED`, `TIMED_OUT`, `INTERRUPTED`, `PAUSED`), `exit_code`, `duration_seconds`, `summary`, `chat_id`, `warnings`, `output_tail` (the log's last 4 KB).
 
 Every enum value is written in upper case, as the JSON of the state, the ledger, the command and the API all carry it.
 
@@ -330,11 +373,13 @@ The runner, at the end of every run, applies three rules against the state:
    The flag moves only when the app took the post; a post that did not go out is noted in the run's log and tried again after the next run.
 3. **Blocked.** On `run_blocked`, post ("Morning inbox digest needs you.") once per run.
 
+A run the update's pause stopped (section 6.6) applies none of them: it is neither a failure nor a success.
+
 A notification is `POST /api/v1/agents/<MNGR_AGENT_ID>/notifications` through the latchkey gateway, as `notify_user.py` does (without `watched_by`: the sender is not a chat), from the services agent's environment the env wrapper restores, headed by the routine's title and with a `destination` naming the routine's page (section 14).
 The services agent is not a chat, so the desktop must not treat the entry as a chat's message; section 14 covers that.
 A gateway that is not there, or an app that refuses, is a warning in the run's log and nothing else; a notification never fails a run.
 
-The Caretaker's check (section 11) is the other layer: it reads the listing for routines that are failing, overdue, broken or waiting on the user and wakes its agent with them.
+The Caretaker's check (section 11) is the other layer: it reads the listing for routines that are failing, overdue, broken or waiting on the user, and the command routines whose runs keep succeeding while their logs report failures, and wakes its agent with them.
 
 ## 9. The command
 
@@ -349,12 +394,14 @@ The rows `list` and `show` answer in JSON carry the four fields of section 4.1 t
 | `routines add <id> --title --what (--every \| --once) [--at] [--days] [--day-of-month] (--skill \| -- <command...>) [--app] [--timeout] [--retry-after] [--notify-after-failures] [--disabled]` | Writes the definition after validating it; refuses an id that exists. With `--app` naming a user app, the file goes into that app's `routines/` (section 4.1). |
 | `routines edit <id> [same flags]` | Rewrites the named fields, keeping the rest and the comments. For a routine an app owns, the schedule flags are kept in its state and any other flag is refused (section 4.1). |
 | `routines enable <id>`, `routines disable <id>` | Flips the switch in the state. |
-| `routines run <id> [--wait]` | A manual run; without `--wait` it is detached and the command returns the run id. `--trigger scheduled` is the tick's spelling and nobody else's. |
+| `routines run <id> [--wait]` | A manual run; without `--wait` it is detached and the command returns the run id. Run by a chat's agent (`MINDS_CHAT_ID` set), the run records that chat as its `requesting_chat_id`; a scheduled run never does. `--trigger scheduled` is the tick's spelling and nobody else's. |
 | `routines runs <id> [--limit N]` | The routine's recent runs. |
 | `routines log <id> [<run_id>]` | A run's log, the last run's by default. |
-| `routines remove <id>` | Deletes the definition and the state, keeps the ledger; stops the routine's chat agent if it has one, and never destroys it, since the chat is the user's to read or delete. Refused for a routine an app owns, which is removed by changing the app. |
+| `routines remove <id>` | Deletes the definition and the state, keeps the ledger; stops the routine's chat agent if it has one, and never destroys it, since the chat is the user's to read or delete; removes the routine's key from the chat app (`DELETE /api/recurring-chats/routine:<id>`), so the chat stays as an ordinary chat. Each is tried once, a failure is logged, and the removal goes ahead. Refused for a routine an app owns, which is removed by changing the app. |
 | `routines wake <skill> [--routine <id>] [--title] [--timeout]` | Section 6.4; inside a run, the wait never reaches past what is left of the run's own time, whatever `--timeout` says. |
+| `routines report-failure "<why>"` | Records that the run's work failed although its command exits 0 or its agent answers: in a command run (`ROUTINES_RUN_DIR` set) it merges `"outcome": "FAILED"` and the line into the result file (6.5); in a routine's chat it leaves the report for that chat's wake (6.4). Refused outside both. |
 | `routines tick` | Section 6.1. |
+| `routines pause-for-update`, `routines resume-after-update` | Section 6.6; the update's lead runs them. |
 | `routines migrate-cron` | Section 12. |
 
 `routines add --every 1d --at 07:30 --skill inbox-digest` is the whole of what used to be a skill, a template, a cron line in two copies, and a state directory.
@@ -379,7 +426,7 @@ One document serves every page; the page routes on its path and reports it throu
 - **`/<id>`, the routine.** The definition in plain words, the controls (Run now, On/Off, Change schedule, Fix it, Remove), and the run history: one row per run with when, trigger, outcome, duration and summary, the whole row a link to the run's page as a routine's row on the list is to the routine's (the chat is linked from the run's page).
   Change schedule opens a dialog with the same fields as the CLI (a number and a unit, a time, weekdays, a day of the month) and previews the sentence it will read as.
   A routine an app owns (`is_schedule_only`) names that app and says that only its schedule and its switch can be changed here, and has no Remove; while the user's schedule is in place of the app's (`has_schedule_override`) the page shows the app's (`app_schedule_text`) and offers "Back to the app's schedule".
-- **`/<id>/runs/<run_id>`, the run.** The finished event's fields and the log, rendered as is and scrolled to its end.
+- **`/<id>/runs/<run_id>`, the run.** The finished event's fields and the log, rendered as is and scrolled to its end. A run a chat's agent started says it was started from a chat, not by the user, and links that chat.
 - **`/<id>/runs/<run_id>/log`, the whole log.** The run's entire log under the same navigation header, where the run page shows only the end of a long one.
 - The phone layout stacks the row's cells; the controls wrap into as many rows as the width takes.
 
@@ -394,7 +441,7 @@ Typed routes in the app SDK's route table (`imbue.app_sdk.api_schema`), every mo
 | `GET /api/routines` | `RoutineListing`. |
 | `GET /api/routines/<id>` | `RoutineDetail` with recent runs. |
 | `GET /api/routines/<id>/runs/<run_id>` | `RunDetail` with the log tail; `GET .../runs/<run_id>/log` the whole log as text. |
-| `POST /api/routines/<id>/run` | Starts a manual run; 409 while one is in flight, 400 for a broken definition. |
+| `POST /api/routines/<id>/run` | Starts a manual run; 409 while one is in flight or routines are paused for an update, 400 for a broken definition. |
 | `PUT /api/routines/<id>/enabled` | `{"is_enabled": bool}`. |
 | `PUT /api/routines/<id>/schedule` | The schedule fields; 400 with the validation message. For a routine an app owns the schedule is kept in its state (section 4.1). |
 | `DELETE /api/routines/<id>/schedule` | No body. Goes back to the schedule the routine's app gives it, by rescheduling it to its definition's own schedule, which clears the override (section 4.1); answers the `RoutineRow`, the same when there was no override to drop. 409 for a routine no app owns, 400 for one whose definition does not load, 404 for an id there is no routine of. |
@@ -412,22 +459,23 @@ The page polls the listing every 30 seconds, every 5 while a run is in flight, a
 The template ships one definition, `system/routines/caretaker.toml`:
 
 ```toml
-title = "Weekly check-up"
-what = "Looks over the workspace once a week and opens a chat if something needs attention."
-every = "1w"
-at = "03:00"
-command = ["bash", "system/services/caretaker/caretaker_check.sh"]
-enabled = false
-timeout = "2h"
+title = "Nightly check-up"
+what = "Checks the workspace each night, and opens a chat only when something needs attention."
+every = "1d"
+at = "02:00"
+command = ["uv", "run", "--no-sync", "caretaker", "check"]
+enabled = true
+timeout = "12h"
 ```
 
-The check keeps its four findings and adds a fifth, read with `routines list --format json`: every other routine whose health is failing, overdue, broken, or waiting on the user at the time of the check.
-With findings it ends with `exec uv run --no-sync routines wake caretaker`, so the agent's chat is the run's chat (the wake takes the routine from the run's environment) and the run ends when the agent's turn does.
+The check (`system/services/caretaker/`, whose README has its rules) reads five kinds of finding, one of them through the routines library: every other routine whose health is failing, overdue, broken, or waiting on the user at the time of the check, or whose command runs keep succeeding while their logs report failures (read through `app_error_scan`).
+It also reads which creations no harden pass has covered (`app-manifest harden-status`), and keeps the routine's `at` at the start of the workspace's quiet hours, in the routine's state (`keep_schedule_in_state`) rather than in its file.
+When there is something for the agent to do it wakes the chat as `routines wake caretaker` does, so the agent's chat is the run's chat (the wake takes the routine from the run's environment) and the run ends when the agent's turn does; an agent waiting on a harden worker keeps the run open, which the timeout allows for.
+The agent reports its run failed (`routines report-failure`, 6.4) only when it could not do what the briefing asked for a reason in its own tools (the briefing unreadable, its records unwritable); a repair it could not make is an outcome it records in its own state, not a failed run. A failed wake fails the check, which puts the night's decision back when the chat recorded nothing, so the next night decides it again.
+The runs it starts to reproduce or verify a repair (`routines run <id> --wait`) are recorded as its chat's.
 The `caretaker` create template goes; the role it carried moves into the `caretaker` skill's opening, and the agent is created from the `automation` template like every other.
 The `enable-caretaker` and `disable-caretaker` skills go; the Routines app's switch and `routines enable caretaker` are the switch.
-The Caretaker's own notes and permissions stay under `data/.state/caretaker/`, untouched by the switch, as before.
-
-The daily routines-only check is a second definition later, `caretaker-routines.toml`, running the same script with `--only routines`; the script takes the flag now and nothing else is needed then.
+The Caretaker's own state stays under `data/.state/caretaker/`, untouched by the switch, as before.
 
 ## 12. Migration and compatibility
 
@@ -470,7 +518,7 @@ That change is its own PR on the mngr repo and lands before the template's.
 
 - `schedule_test.py`: every rule of 5.1 as a table, the month clamp, the weekday move, the retry floor, catch-up after a gap, `once` before and after success, and the described sentences by inline snapshot.
 - `runner_test.py`: a command run over a real subprocess (a script that prints and exits as told): the log is streamed, the events are written, the state is updated, a timeout kills the process group, a held lock refuses a second run, a dead `current_run` is reaped as `interrupted`, `result.json` is read.
-- `wake_test.py`: the skill run over a scripted chat app: create on first run, restart when busy with the warning, blocked then succeeded, stopped is failed, timeout interrupts; `chat_app_test.py`: the chat app's routes over a fake HTTP server, and the create over a fake `uv` (which runs `mngr create`) on the PATH.
+- `wake_test.py`: the skill run over a scripted chat app: each answer of the call as 6.4 maps it, a replaced run with the warning, a chat taken up and one that may not be, asking again until the deadline, blocked then succeeded, stopped is failed, timeout interrupts; `chat_app_test.py`: the chat app's routes over a fake HTTP server, and the lookup of a routine's earlier chat over a fake `uv` (which runs `mngr list`) on the PATH.
 - `notifications_test.py`: the three rules over a fake gateway: one notification per streak, recovery, blocked once per run, and a dead gateway logged and ignored.
 - `cli_test.py`: every subcommand over a temporary workspace root, `add` refusing a bad definition with the validator's message; `definitions_test.py`: an edit keeping a comment.
 - `migrate_test.py`: the shapes of 12 and the one left in place.

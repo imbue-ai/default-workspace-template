@@ -8,7 +8,8 @@
 
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
-import { inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
+import { FIELD_ERROR_CLASS, inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { MODAL_LABEL_CLASS, MODAL_MESSAGE_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { SegmentedControl } from "@imbue/workspace-ui/src/components/segmentedControl";
 import {
@@ -24,6 +25,8 @@ import {
 
 export interface ResourceGaugeDialogAttrs {
   readonly settings: ResourceGaugeSettings;
+  /** Tell a save that failed, named by what failed (a sentence stem): the shell toasts it. */
+  readonly onFailure: (whatFailed: string, error: unknown) => void;
   readonly onSave: (settings: ResourceGaugeSettings) => Promise<void>;
   readonly onClose: () => void;
 }
@@ -97,12 +100,15 @@ const RANGE_ERROR =
   `Disk space is ${MIN_DISK_WARNING_FREE_GB} to ${MAX_DISK_WARNING_FREE_GB} GB; ` +
   `memory and CPU are whole numbers from ${MIN_WARNING_PERCENT} to ${MAX_WARNING_PERCENT}.`;
 
+const SETTINGS_NOT_SAVED = "The resource gauge settings couldn't be saved";
+
 export function ResourceGaugeDialog(): m.Component<ResourceGaugeDialogAttrs> {
   let visibility: GaugeVisibility = "when_warning";
   let enabled: Record<GaugeResource, boolean> = { cpu: false, memory: false, disk: false };
   /** The levels as typed, so a half-typed number is not thrown away. */
   let texts: Record<GaugeResource, string> = { cpu: "", memory: "", disk: "" };
-  let error: string | null = null;
+  /** Why the levels as typed cannot be saved, shown under them. */
+  let rangeError: string | null = null;
   let isSaving = false;
 
   function draft(base: ResourceGaugeSettings): ResourceGaugeSettings | null {
@@ -122,16 +128,16 @@ export function ResourceGaugeDialog(): m.Component<ResourceGaugeDialogAttrs> {
   async function save(attrs: ResourceGaugeDialogAttrs): Promise<void> {
     const next = draft(attrs.settings);
     if (next === null) {
-      error = RANGE_ERROR;
+      rangeError = RANGE_ERROR;
       return;
     }
-    error = null;
+    rangeError = null;
     isSaving = true;
     try {
       await attrs.onSave(next);
       attrs.onClose();
     } catch (failure) {
-      error = `Could not save: ${(failure as Error).message}`;
+      attrs.onFailure(SETTINGS_NOT_SAVED, failure);
     } finally {
       isSaving = false;
       m.redraw();
@@ -140,15 +146,15 @@ export function ResourceGaugeDialog(): m.Component<ResourceGaugeDialogAttrs> {
 
   function warningRow(resource: GaugeResource): m.Vnode {
     return m("div", { key: resource, class: "flex items-center gap-2 py-1", "data-gauge-warning": resource }, [
-      m("label", { class: "flex flex-1 cursor-pointer items-center gap-2 text-primary" }, [
-        m("input", {
-          type: "checkbox",
+      m("label", { class: "flex flex-1 cursor-pointer items-center gap-2 text-content" }, [
+        m(Checkbox, {
           "data-gauge-warning-enabled": resource,
           checked: enabled[resource],
           onchange: (event: Event) => {
             enabled = { ...enabled, [resource]: (event.target as HTMLInputElement).checked };
           },
         }),
+
         m("span", WARNING_SENTENCES[resource]),
       ]),
       m("div", { class: "w-16 shrink-0" }, [
@@ -165,7 +171,7 @@ export function ResourceGaugeDialog(): m.Component<ResourceGaugeDialogAttrs> {
           },
         }),
       ]),
-      m("span", { class: "w-6 text-secondary" }, UNITS[resource]),
+      m("span", { class: "w-6 text-content-subtle" }, UNITS[resource]),
     ]);
   }
 
@@ -228,11 +234,13 @@ export function ResourceGaugeDialog(): m.Component<ResourceGaugeDialogAttrs> {
           ),
           m(
             "p",
-            { class: "mt-2 mb-0 text-secondary type-body" },
+            { class: "mt-2 mb-0 text-content-subtle type-body" },
             "A disk or memory warning sends one notification to Imbue Studio; every warning tells the agents " +
               "working here. The disk also warns when it is on course to fill within 15 minutes.",
           ),
-          error === null ? null : m("p", { class: "mt-2 mb-0 text-danger type-body", "data-gauge-error": "" }, error),
+          rangeError === null
+            ? null
+            : m("p", { class: FIELD_ERROR_CLASS, role: "alert", "data-gauge-error": "" }, rangeError),
         ],
       );
     },

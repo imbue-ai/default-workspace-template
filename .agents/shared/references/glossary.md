@@ -16,7 +16,7 @@ reference, lead, worker); words shown to the user follow
 | crystallized skill | A skill the harden pass made from work done in a chat. | |
 | automation | A skill that runs on a schedule. | cron job |
 | routine | Anything that runs on a schedule and exits, made with `manage-routines`. | |
-| template | A published, bootable snapshot of creations that another workspace can adopt. | inspiration |
+| template | A published, bootable snapshot of a whole workspace, which another can be created from or adopt (`publish-template`, `use-template`). One app is shared on its own instead (`publish-app`). | inspiration |
 | harden pass | One background run of the harden worker over a change. Shortened to "pass". | run, flow |
 | operation | What a harden pass does: `crystallize`, `update` or `heal`. | |
 | gate | A point where a worker stops for its lead's answer. | checkpoint |

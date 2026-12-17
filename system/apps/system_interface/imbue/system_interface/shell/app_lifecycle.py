@@ -29,6 +29,7 @@ from typing import Final
 from loguru import logger
 from pydantic import Field
 from pydantic import PrivateAttr
+from supervisord_client.rpc import supervisor_socket_path
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
@@ -50,7 +51,6 @@ from imbue.system_interface.shell.liveness import SupervisorProgramState
 from imbue.system_interface.shell.liveness import fetch_supervisor_programs
 from imbue.system_interface.shell.liveness import start_supervisor_program
 from imbue.system_interface.shell.liveness import stop_supervisor_program
-from imbue.system_interface.shell.liveness import supervisor_socket_path
 from imbue.system_interface.shell.port_parking import ParkedPageKind
 from imbue.system_interface.shell.port_parking import ParkedPort
 from imbue.system_interface.shell.port_parking import ParkingTarget
@@ -517,7 +517,7 @@ class AppLifecycleManager(MutableModel):
 
     def _park(self, entry: AppInventoryEntry, program: str, target: ParkingTarget) -> None:
         app = str(entry.row.name)
-        display_name = str(entry.row.display_name) if entry.row.display_name is not None else app
+        display_name = entry.display_name
         parked = ParkedPort(
             app=app,
             target=target,

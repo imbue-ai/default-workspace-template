@@ -6,6 +6,7 @@ import json
 import threading
 import time
 from collections.abc import Callable
+from collections.abc import Collection
 from collections.abc import Sequence
 from datetime import datetime
 from datetime import timedelta
@@ -33,7 +34,9 @@ from screen.cli_sessions import CliSessionReaper
 from screen.connect_info import ConnectInfoAggregator
 from screen.control import ScreenControl
 from screen.data_types import AcquireStatus
+from screen.data_types import ActiveWindow
 from screen.data_types import AddedMode
+from screen.data_types import BrowserWindowFit
 from screen.data_types import ChromiumView
 from screen.data_types import ControlView
 from screen.data_types import Controller
@@ -43,12 +46,14 @@ from screen.data_types import NekoSecrets
 from screen.data_types import NekoSession
 from screen.data_types import ScreenSize
 from screen.data_types import ScreenState
+from screen.data_types import StopCause
 from screen.data_types import XWindow
 from screen.desktop_files import save_dropped_file
 from screen.errors import DisplayModeError
 from screen.errors import NekoError
 from screen.errors import ScreenError
 from screen.errors import ScreenNotRunningError
+from screen.errors import UnknownBrowserError
 from screen.errors import WindowToolError
 from screen.identity import display_name_for_identity
 from screen.interfaces import AgentMessengerInterface
@@ -56,6 +61,7 @@ from screen.interfaces import DisplayModesInterface
 from screen.interfaces import NekoInterface
 from screen.interfaces import ProcessLauncherInterface
 from screen.interfaces import WindowToolsInterface
+from screen.memory_shed import was_shed_recently
 from screen.neko_client import NekoEventSubscriber
 from screen.primitives import AgentId
 from screen.primitives import BROWSER_TITLE
@@ -76,6 +82,8 @@ from screen.sizing import decide_mode_addition
 from screen.sizing import quantize_screen_size
 from screen.stack import ScreenStack
 from screen.windows import find_file_manager_window
+from screen.windows import is_browser_main_window
+from screen.windows import is_filling_display
 from screen.xclipboard import ClipboardContents
 from screen.xclipboard import ClipboardMonitor
 from screen.xclipboard import XClipboard
@@ -89,6 +97,14 @@ _POLL_SECONDS: Final[float] = 0.2
 # How long a human verb waits for the lease to reach neko before answering, so that "controller: nobody" in its
 # answer means the next session's first input is a request neko grants, not a non-host's input it drops.
 _PROJECTION_WAIT_SECONDS: Final[float] = 5.0
+# How long a member that left waits for the memory guard's shed record before it is called a crash: the record
+# comes from a hook earlyoom spawns after polling (every 100 ms) for the process to be gone, and the watcher's notice
+# arrives under the watcher's own 5-second timeout.
+_SHED_RECORD_GRACE_SECONDS: Final[float] = 3.0
+_SHED_RECORD_POLL_SECONDS: Final[float] = 0.1
+# How long a launch waits for the browser's main window to appear and to fill the Screen (spec section 7.2): Chromium
+# answers its debug port before it has mapped a window, and a cold start under load maps it seconds later.
+BROWSER_FIT_WAIT_SECONDS: Final[float] = 20.0
 
 DEFAULT_SCREENSHOT_QUALITY: Final[int] = 90
 
@@ -120,7 +136,9 @@ def state_document(state: ScreenState) -> dict[str, Any]:
     return {
         "lifecycle": state.lifecycle.value.lower(),
         "install_reason": state.install_reason,
+        "install_failure": state.install_failure,
         "stop_reason": state.stop_reason,
+        "stop_cause": state.stop_cause.value.lower() if state.stop_cause is not None else None,
         "title": state.title,
         "video_id": state.video_id,
         "control": control_document(state.control),
@@ -148,7 +166,7 @@ def is_chromium_window_class(window_class: str) -> bool:
 
 
 @pure
-def title_for_active_window(window: XWindow | None) -> str:
+def title_for_active_window(window: ActiveWindow | None) -> str:
     """What the Screen's window is titled (spec section 4.1): "Browser" for a Chromium window, the window's title
     otherwise, the app's name for an empty desktop."""
     if window is None:
@@ -174,7 +192,9 @@ class ScreenService(MutableModel):
     repo_root: Path = Field(frozen=True, description="The workspace root every program runs from")
     state_dir: Path = Field(frozen=True, description="data/.state/screen")
     neko: NekoInterface = Field(frozen=True, description="neko's REST client")
-    window_tools: WindowToolsInterface = Field(frozen=True, description="wmctrl and xdotool on the display")
+    window_tools: WindowToolsInterface = Field(
+        frozen=True, description="wmctrl, and the active window and the window hints read from the display"
+    )
     display_modes: DisplayModesInterface = Field(frozen=True, description="xrandr on the display")
     clipboard: XClipboard = Field(default_factory=XClipboard, frozen=True, description="xclip on the display")
     desktop_dir: Path = Field(
@@ -200,7 +220,20 @@ class ScreenService(MutableModel):
     is_clipboard_monitor_enabled: bool = Field(
         default=True, frozen=True, description="Whether to watch the X clipboard (off where no display runs)"
     )
+    browser_fit_wait_seconds: float = Field(
+        default=BROWSER_FIT_WAIT_SECONDS,
+        frozen=True,
+        description="How long a launch waits for the browser's main window to appear and to fill the Screen",
+    )
     clock: Callable[[], float] = Field(default=time.monotonic, frozen=True, description="The monotonic clock")
+    was_shed: Callable[[int], bool] = Field(
+        default=was_shed_recently,
+        frozen=True,
+        description="Whether the workspace's memory guard just shed a pid, for a member that left on its own",
+    )
+    sleep: Callable[[float], None] = Field(
+        default=time.sleep, frozen=True, description="Waits between reads of the memory guard's ledger"
+    )
 
     title: str = Field(default=DEFAULT_TITLE, description="The frontmost window's title")
     video_id: str = Field(default=VIDEO_ID_WATCH, description="The profile every viewer selects")
@@ -312,7 +345,9 @@ class ScreenService(MutableModel):
         return ScreenState(
             lifecycle=stack.lifecycle,
             install_reason=stack.install_reason,
+            install_failure=stack.install_failure,
             stop_reason=stack.stop_reason,
+            stop_cause=stack.stop_cause,
             title=self.title,
             video_id=self.video_id,
             control=self.control.view(),
@@ -352,7 +387,9 @@ class ScreenService(MutableModel):
             self._last_input_at = None
             self.screen_size = None
             self.title = DEFAULT_TITLE
-        # The X server is gone, and with it every mode added to it and every program that ran on it.
+        # The X server is gone, and with it the connection the title was read on, every mode added to it and every
+        # program that ran on it.
+        self.window_tools.drop_connection()
         self.modes_ledger.clear()
         if self._fleet is not None:
             self._fleet.on_stack_stopped()
@@ -388,18 +425,43 @@ class ScreenService(MutableModel):
     def ensure_started(self) -> Lifecycle:
         return self.stack.ensure_started()
 
-    def notify_stopped(self, member: str, reason: str) -> bool:
+    def notify_stopped(self, member: str, reason: str, pid: int | None) -> bool:
         """The watcher says a member left and the rest of the group was stopped; believed only when supervisord
-        agrees that the group is down, so a stray notification cannot declare a running stack stopped."""
+        agrees that the group is down, so a stray notification cannot declare a running stack stopped. A member whose
+        ``pid`` the memory guard just shed ended for lack of memory rather than of its own accord."""
         if self.stack.is_any_member_running():
             logger.warning("Ignored a stop notification for {} while the group still runs", member)
             return False
         if self.stack.lifecycle == Lifecycle.STOPPED:
             # The first member to go names the reason; the others leaving afterwards is the group ending as designed.
             return True
-        logger.warning("The Screen stopped: {} ({})", reason, member)
-        self.stack.mark_stopped(reason)
+        generation = self.stack.start_generation()
+        # A member that leaves before the stack reached RUNNING ended the start, not a running Screen.
+        is_running = self.stack.lifecycle == Lifecycle.RUNNING
+        if pid is not None and self._was_shed_by_now(pid):
+            cause = StopCause.OUT_OF_MEMORY
+        elif is_running:
+            cause = StopCause.CRASHED
+        else:
+            cause = StopCause.START_FAILED
+        # A Quit or a failed start recorded during the wait says how the group ended, and a start begun since is not
+        # this notice's to abort.
+        if self.stack.lifecycle == Lifecycle.STOPPED or self.stack.start_generation() != generation:
+            logger.info("Dropped the stop notification for {}: the stack moved on while it waited", member)
+            return True
+        logger.warning("The Screen stopped: {} ({}, {})", reason, member, cause.value.lower())
+        self.stack.mark_stopped(reason, cause)
         self.broadcaster.broadcast({"type": "stopped", "reason": reason, "member": member})
+        return True
+
+    def _was_shed_by_now(self, pid: int) -> bool:
+        """Whether the memory guard shed ``pid``, waiting a moment for its record: earlyoom writes it from a hook it
+        runs only once it has seen the process gone, which can be after supervisord's exit event reached us."""
+        deadline = self.clock() + _SHED_RECORD_GRACE_SECONDS
+        while not self.was_shed(pid):
+            if self.clock() >= deadline:
+                return False
+            self.sleep(_SHED_RECORD_POLL_SECONDS)
         return True
 
     # sessions (spec section 6.3)
@@ -751,7 +813,8 @@ class ScreenService(MutableModel):
 
     def set_screen_size(self, width: int, height: int) -> ScreenSize:
         """Resize the display (spec section 7.2): quantize and clamp, add the RANDR mode when the server lacks it,
-        then have neko select it. Answers the size that stands afterwards."""
+        then have neko select it, and once it is applied have the window manager maximize the browser's main
+        windows (``fit_browser_to_screen``). Answers the size that stands afterwards."""
         self._require_running()
         requested = quantize_screen_size(width, height)
         with self._lock:
@@ -771,6 +834,7 @@ class ScreenService(MutableModel):
         with self._lock:
             self.screen_size = applied
         self.broadcast_state()
+        self.fit_browser_to_screen()
         return applied
 
     def screenshot(self, quality: int, is_png: bool) -> bytes:
@@ -841,9 +905,109 @@ class ScreenService(MutableModel):
         return True
 
     def on_browser_running(self, name: BrowserName) -> None:
-        """A browser came up (the fleet's launch thread): its window comes to the front."""
+        """A browser came up (the fleet's launch thread): its window comes to the front and is made to fill the
+        Screen, the second off that thread, which still has the pages queued for the launch to open."""
         logger.debug("Browser {} is running; raising its window", name)
         self.raise_browser_window()
+        if self.is_browser_fit_enabled:
+            threading.Thread(
+                target=self.fit_launched_browser_to_screen,
+                args=(name,),
+                name=f"screen-browser-fit-{name}",
+                daemon=True,
+            ).start()
+
+    # the browser's window and the Screen's size (spec section 7.2)
+
+    @property
+    def is_browser_fit_enabled(self) -> bool:
+        """Whether the service makes the browser's main windows fill the Screen. Not on a Screen of fixed size: its
+        display is sized for the one window of whoever runs there (an auth sandbox's sign-in window, which
+        latchkey's Playwright sizes), so the service touches no window on it."""
+        return self.display_settings.fixed_size is None
+
+    def fit_launched_browser_to_screen(self, name: BrowserName) -> None:
+        """Make the main windows of a browser that just launched fill the Screen, waiting a bounded time for the
+        first to appear and for every one to be maximized. A pass that finds nothing yet, or whose window tools
+        fail, is tried again until the deadline, and what stood in the way then is logged: nothing here may take
+        the browser or the Screen down."""
+        if not self.is_browser_fit_enabled:
+            return
+        deadline = time.monotonic() + self.browser_fit_wait_seconds
+        while not self._stop.is_set():
+            chromium_pid = self._running_chromium_pid(name)
+            if chromium_pid is None:
+                return
+            try:
+                fit = self._fit_browser_windows_once({chromium_pid})
+            except WindowToolError as e:
+                logger.debug("A pass over browser {}'s windows after its launch failed: {}", name, e)
+                obstacle = f"the window tools failed ({e})"
+            else:
+                if fit.is_settled:
+                    return
+                obstacle = (
+                    f"the window manager has not maximized {', '.join(fit.maximized)}"
+                    if fit.maximized
+                    else "it has shown no main window"
+                )
+            if time.monotonic() >= deadline:
+                logger.warning(
+                    "Browser {} was not seen filling the Screen within {:g}s of its launch: {}",
+                    name,
+                    self.browser_fit_wait_seconds,
+                    obstacle,
+                )
+                return
+            self._stop.wait(_POLL_SECONDS)
+
+    def fit_browser_to_screen(self) -> None:
+        """Make the main windows of every Chromium the fleet runs fill the Screen, in one pass with no wait (what
+        follows an applied size change): a window that is not there yet is its own launch's to size."""
+        if not self.is_browser_fit_enabled or self._fleet is None:
+            return
+        chromium_pids = set(self._fleet.chromium_pids())
+        if not chromium_pids:
+            return
+        try:
+            fit = self._fit_browser_windows_once(chromium_pids)
+        except WindowToolError as e:
+            logger.warning("Could not make the browser's windows fill the resized Screen: {}", e)
+            return
+        if fit.maximized:
+            logger.debug("Maximized the browser's windows {} for the Screen's new size", ", ".join(fit.maximized))
+
+    def _running_chromium_pid(self, name: BrowserName) -> int | None:
+        """The pid of the browser's Chromium while it runs, else None (stopped, crashed or closed since)."""
+        if self._fleet is None:
+            return None
+        try:
+            browser = self._fleet.get(name)
+        except UnknownBrowserError as e:
+            logger.debug("Browser {} was closed while its window was waited for: {}", name, e)
+            return None
+        return browser.chromium_pid if browser.is_running else None
+
+    def _fit_browser_windows_once(self, chromium_pids: Collection[int]) -> BrowserWindowFit:
+        """One pass over the main windows of these Chromiums: each that does not fill the Screen is maximized
+        through the window manager, which then keeps it at the Screen's size through later changes. A main window
+        is a Chromium window of a process the fleet launched whose hints are a tabbed browser window's; a pop-up, a
+        DevTools window, a dialog, another program's window and a Chromium the fleet did not launch are left as
+        they are."""
+        filling: list[XWindowId] = []
+        maximized: list[XWindowId] = []
+        for window in self.window_tools.list_windows():
+            if window.pid not in chromium_pids or not is_chromium_window_class(window.window_class):
+                continue
+            hints = self.window_tools.window_hints(window.id)
+            if not is_browser_main_window(hints):
+                continue
+            if is_filling_display(hints):
+                filling.append(window.id)
+                continue
+            self.window_tools.maximize_window(window.id)
+            maximized.append(window.id)
+        return BrowserWindowFit(filling=tuple(filling), maximized=tuple(maximized))
 
     def wait_until_running(self, timeout_seconds: float) -> bool:
         """Block until the stack runs or the deadline passes (the command's ``run`` waits a little for a start)."""

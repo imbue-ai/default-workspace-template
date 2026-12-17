@@ -12,13 +12,16 @@ from workspace_update_control.protocol import DISPATCHER_CRON_NAME
 from workspace_update_control.protocol import DURABLE_CRON_PATH
 from workspace_update_control.protocol import UPDATE_STATE_DIR
 from workspace_update_control.testing import RecordingFeed
-from workspace_update_control.testing import STAGED_CREATED_CHAT
 from workspace_update_control.testing import STAGED_FEED_BASE_URL
+from workspace_update_control.testing import STAGED_UPDATE_RECURRENCE
 from workspace_update_control.testing import ScriptedToolAnswer
 from workspace_update_control.testing import StagedUpdateWorkspace
+from workspace_update_control.testing import UPDATES_CHAT_IS_A_ROOM
+from workspace_update_control.testing import armed_schedule
 from workspace_update_control.testing import full_state_line
 from workspace_update_control.testing import observed_agent
 from workspace_update_control.testing import observed_services_agent
+from workspace_update_control.testing import recurrence_answer
 from workspace_update_control.testing import stage_checkout_at
 from workspace_update_control.testing import stage_update_workspace
 from workspace_update_control.testing import the_accounts_settings
@@ -133,6 +136,7 @@ def test_the_read_tells_a_run_under_way_from_the_run_record_and_the_observers_li
         "chat_agent_name": "Update-to-v0110",
         "chat_id": "chat-of-the-update",
         "is_chat_gone": False,
+        "recurrence_id": "",
         "started_by": None,
         "target_ref": "",
         "override_ref": "",
@@ -273,15 +277,15 @@ def test_a_start_is_answered_at_once_and_the_state_then_follows_the_chat_it_make
     assert running["activity"] == "RUNNING"
     assert running["start_failure"] is None
     assert (running["run"]["chat_agent_name"], running["run"]["chat_id"], running["run"]["started_by"]) == (
-        STAGED_CREATED_CHAT["name"],
-        STAGED_CREATED_CHAT["chat_id"],
+        "Updates",
+        STAGED_UPDATE_RECURRENCE["chat_id"],
         "IMMEDIATE",
     )
     assert (running["run"]["target_ref"], running["run"]["override_ref"]) == ("minds-v0.10.5", "minds-v0.10.5")
     assert running["allowed_actions"] == []
     last_start = running["last_start"]
     assert (last_start["attempt_id"], last_start["outcome"]) == (attempt_id, "CREATED")
-    assert len(staged_update_workspace.chat_creates()) == 1
+    assert len(staged_update_workspace.recurrence_calls()) == 1
     # The watchdog's cron line is installed by a start too, so a stopped lead is brought back.
     assert (staged_update_workspace.live_cron_dir / DISPATCHER_CRON_NAME).exists()
 
@@ -289,13 +293,40 @@ def test_a_start_is_answered_at_once_and_the_state_then_follows_the_chat_it_make
 
     assert again.status_code == 200
     assert again.get_json()["outcome"] == "ALREADY_RUNNING"
-    assert again.get_json()["state"]["run"]["chat_id"] == STAGED_CREATED_CHAT["chat_id"]
+    assert again.get_json()["state"]["run"]["chat_id"] == STAGED_UPDATE_RECURRENCE["chat_id"]
+
+
+def test_a_start_the_busy_updates_chat_refused_is_told_as_a_chat_busy_start_failure(
+    update_workspace_app: Flask, staged_update_workspace: StagedUpdateWorkspace
+) -> None:
+    client = _client(update_workspace_app)
+    staged_update_workspace.script_update_recurrence([recurrence_answer(reason="busy", detail="The chat is working.")])
+
+    attempt_id = client.post(UPDATE_START_ROUTE, json=_START_REQUEST).get_json()["attempt_id"]
+    failed = _await_the_chat(client)
+
+    assert failed["start_failure"] == {"attempt_id": attempt_id, "code": "CHAT_BUSY", "detail": "The chat is working."}
+
+
+def test_the_update_read_answers_a_skipped_windows_code_beside_the_closed_reason(
+    update_workspace_app: Flask, staged_update_workspace: StagedUpdateWorkspace
+) -> None:
+    """A client from before last_skip_code reads the closed reason, which has no CHAT_BUSY."""
+    staged_update_workspace.write_state(
+        "schedule.json", armed_schedule(time.time(), last_skip_reason="CHAT_BUSY", last_skip_at=time.time())
+    )
+
+    schedule = _state(_client(update_workspace_app))["schedule"]
+
+    assert (schedule["last_skip_code"], schedule["last_skip_reason"]) == ("CHAT_BUSY", None)
 
 
 def test_a_start_that_makes_no_chat_is_told_by_the_state_until_it_is_dismissed(
     update_workspace_app: Flask, staged_update_workspace: StagedUpdateWorkspace
 ) -> None:
     client = _client(update_workspace_app)
+    # The update gets a chat of its own, its Updates chat being a room, and the chat app refuses that create.
+    staged_update_workspace.script_update_recurrence([UPDATES_CHAT_IS_A_ROOM])
     staged_update_workspace.script_tool(
         "system/scripts/message_chat.py", [ScriptedToolAnswer(exit_code=1, stderr="the chat app fell over")]
     )
@@ -332,7 +363,7 @@ def test_a_start_with_no_account_signed_in_is_declined_and_the_state_says_a_sign
     assert declined.status_code == 200
     assert declined.get_json()["outcome"] == "NEEDS_SIGN_IN"
     assert declined.get_json()["state"]["needs_sign_in"] is True
-    assert staged_update_workspace.chat_creates() == []
+    assert staged_update_workspace.update_starts() == []
     assert staged_update_workspace.read_state("last-start.json") is None
     # Every client reads it, not only the one that was refused.
     assert _state(client)["needs_sign_in"] is True
@@ -506,7 +537,7 @@ def test_update_state_that_cannot_be_written_is_answered_with_the_routes_own_err
     assert failed.status_code == 500
     assert failed.get_json()["code"] == "WRITE_FAILED"
     assert "update state could not be changed" in failed.get_json()["detail"]
-    assert staged_update_workspace.chat_creates() == []
+    assert staged_update_workspace.update_starts() == []
 
 
 def test_a_shell_that_does_not_run_from_the_workspaces_root_refuses_to_act_on_its_updates(
@@ -666,7 +697,7 @@ def test_a_schedule_armed_with_nothing_named_takes_the_channels_version_and_the_
         schedule["is_backup_configured"],
         schedule["is_auto_armed"],
     ) == ("minds-v0.12.0", 2 * 60, 3 * 60, False, False)
-    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-web.json"]
+    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-workspace.json"]
     channel_version = client.get(UPDATE_ROUTE).get_json()["channel_version"]
     assert (channel_version["channel"], channel_version["template_ref"], channel_version["error"]) == (
         "stable",
@@ -744,7 +775,7 @@ def test_a_start_with_no_version_named_updates_to_the_channels_version(
     assert started.get_json()["outcome"] == "STARTING"
     run = _await_the_chat(client)["run"]
     assert (run["target_ref"], run["override_ref"]) == ("minds-v0.12.0", "")
-    assert "- Target: minds-v0.12.0" in staged_update_workspace.chat_creates()[0][-1]
+    assert "- Target: minds-v0.12.0" in staged_update_workspace.recurrence_calls()[0][-1]
 
 
 def test_a_start_with_no_version_named_and_none_read_is_declined_and_creates_nothing(
@@ -754,7 +785,7 @@ def test_a_start_with_no_version_named_and_none_read_is_declined_and_creates_not
 
     assert declined.status_code == 200
     assert declined.get_json()["outcome"] == "NO_CHANNEL_VERSION"
-    assert staged_update_workspace.chat_creates() == []
+    assert staged_update_workspace.update_starts() == []
     assert staged_update_workspace.read_state("last-start.json") is None
 
 

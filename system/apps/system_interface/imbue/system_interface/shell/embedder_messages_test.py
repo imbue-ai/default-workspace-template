@@ -2,6 +2,8 @@
 every app whose row registered its type, over real loopback servers standing in for the apps."""
 
 import queue
+import socket
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +12,10 @@ from flask import Flask
 from flask import jsonify
 from flask.testing import FlaskClient
 
+from imbue.mngr.utils.polling import wait_for
+from imbue.system_interface.server import create_application
+from imbue.system_interface.shell.app_lifecycle import WAKE_BUDGET_COUNT
+from imbue.system_interface.shell.liveness import probe_all_app_liveness
 from imbue.system_interface.shell.testing import TEST_FILES_URL
 from imbue.system_interface.shell.testing import build_inventory
 from imbue.system_interface.shell.testing import drain_messages
@@ -19,6 +25,8 @@ from imbue.system_interface.shell.testing import registry_row_toml
 from imbue.system_interface.shell.testing import shell_application
 from imbue.system_interface.shell.testing import write_registry
 from imbue.system_interface.shell.testing import write_two_app_registry
+from imbue.system_interface.testing import FakeSupervisorServer
+from imbue.system_interface.testing import build_test_state
 from imbue.system_interface.testing import find_free_port
 from imbue.system_interface.testing import serve_app
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
@@ -163,7 +171,7 @@ def _viewer_row(is_reloaded_when_raised: bool) -> str:
 def _arrived_client(tmp_path: Path, broadcaster: WebSocketBroadcaster, *rows: str) -> FlaskClient:
     """A relay client over ``rows`` whose client ``_CLIENT_ID`` has arrived, so the shell knows its desktop."""
     client = _relay_client(tmp_path, broadcaster, *rows)
-    assert client.post(f"/api/clients/{_CLIENT_ID}/arrive").status_code == 200
+    assert client.post(f"/api/browsers/{_CLIENT_ID}/arrive").status_code == 200
     return client
 
 
@@ -239,7 +247,7 @@ def test_a_files_link_reloads_the_file_window_it_raises_and_only_raises_a_folder
     ``show`` page) and only raises a folder window (at one of its ``showing`` pages)."""
     registry = write_registry(tmp_path / "apps.toml", files_registry_row(TEST_FILES_URL))
     client = shell_application(tmp_path, build_inventory(registry, broadcaster), broadcaster).test_client()
-    assert client.post(f"/api/clients/{_CLIENT_ID}/arrive").status_code == 200
+    assert client.post(f"/api/browsers/{_CLIENT_ID}/arrive").status_code == 200
     page_queue = broadcaster.register()
     broadcaster.set_client_info(page_queue, _CLIENT_ID, "home")
     opened_folder = client.post(
@@ -367,3 +375,154 @@ def test_an_app_that_refuses_with_a_json_detail_is_reported_in_its_own_words(
         }
     ]
     assert relayed.get_json()["detail"] == "browser did not take it: Chromium is not installed yet"
+
+
+_SHOW_CHECKLIST = "onboarding:show-checklist"
+_CHECKLIST_ROW_NAME = "items"
+
+
+def _shell_over_a_stopped_checklist_app(
+    tmp_path: Path,
+    broadcaster: WebSocketBroadcaster,
+    fake_supervisor: FakeSupervisorServer,
+    port: int,
+    is_lifecycle_enabled: bool,
+) -> Flask:
+    """A shell whose one app shows its page for the checklist's message and is a stoppable program that
+    supervisord says is stopped, registered on ``port``; ``_CLIENT_ID`` has arrived. ``is_lifecycle_enabled`` is
+    whether the shell owns the live workspace's apps, and so may start one."""
+    fake_supervisor.statename_by_program[_CHECKLIST_ROW_NAME] = "STOPPED"
+    registry_path = write_registry(
+        tmp_path / "apps.toml",
+        registry_row_toml(
+            _CHECKLIST_ROW_NAME,
+            f"http://127.0.0.1:{port}",
+            program=_CHECKLIST_ROW_NAME,
+            shown_message_handlers=[(_SHOW_CHECKLIST, "/", ())],
+        ),
+    )
+    state = build_test_state(
+        broadcaster=broadcaster,
+        shell_state_directory=tmp_path / "state",
+        inventory=build_inventory(registry_path, broadcaster, prober=probe_all_app_liveness),
+        repo_root=tmp_path / "repo",
+        static_directory=tmp_path / "static",
+        is_lifecycle_enabled=is_lifecycle_enabled,
+    )
+    application = create_application(state)
+    assert application.test_client().post(f"/api/browsers/{_CLIENT_ID}/arrive").status_code == 200
+    return application
+
+
+def _checklist_windows(client: FlaskClient) -> list[dict[str, Any]]:
+    (desktop,) = client.get("/api/desktops").get_json()["desktops"]
+    return [window for window in desktop["windows"] if window["app"] == _CHECKLIST_ROW_NAME]
+
+
+def _show_checklist_body(is_app_started_first: bool) -> dict[str, Any]:
+    return {
+        "type": _SHOW_CHECKLIST,
+        "client_id": _CLIENT_ID,
+        "payload": {},
+        "sender": "system_interface",
+        "is_app_started_first": is_app_started_first,
+    }
+
+
+def test_a_relay_that_asks_for_it_starts_a_stopped_app_and_shows_its_page_only_once_the_app_answers(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, fake_supervisor: FakeSupervisorServer, closed_port: int
+) -> None:
+    """The window of a page nobody asked for by hand never opens on the loading page a stopped app's parked port
+    answers with: the app is started, and the window opens once the app's port accepts a connection."""
+    application = _shell_over_a_stopped_checklist_app(
+        tmp_path, broadcaster, fake_supervisor, closed_port, is_lifecycle_enabled=True
+    )
+    client = application.test_client()
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        relaying = executor.submit(_relay, application.test_client(), _show_checklist_body(is_app_started_first=True))
+        try:
+            wait_for(
+                lambda: fake_supervisor.statename_by_program[_CHECKLIST_ROW_NAME] == "RUNNING",
+                timeout=5.0,
+                poll_interval=0.02,
+                error_message="the relay did not start the stopped app",
+            )
+            windows_before_the_app_answers = _checklist_windows(client)
+            listener.bind(("127.0.0.1", closed_port))
+            listener.listen(1)
+            answer = relaying.result(timeout=10.0)
+        finally:
+            listener.close()
+
+    assert windows_before_the_app_answers == []
+    (window,) = _checklist_windows(client)
+    assert answer.status_code == 200
+    assert answer.get_json()["deliveries"] == [
+        {
+            "app": _CHECKLIST_ROW_NAME,
+            "status": 200,
+            "detail": "",
+            "shown": "opened",
+            "has_no_desktop_window": False,
+            "window_id": window["id"],
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("is_app_started_first", "is_lifecycle_enabled"),
+    [
+        pytest.param(False, True, id="a-relay-that-does-not-ask"),
+        pytest.param(True, False, id="a-shell-that-does-not-own-the-live-apps"),
+    ],
+)
+def test_a_stopped_apps_page_is_shown_at_once_and_the_app_left_stopped_unless_the_relay_asks_a_shell_that_owns_it(
+    tmp_path: Path,
+    broadcaster: WebSocketBroadcaster,
+    fake_supervisor: FakeSupervisorServer,
+    closed_port: int,
+    is_app_started_first: bool,
+    is_lifecycle_enabled: bool,
+) -> None:
+    """A message a click sent (a link to a file, say) keeps its answer at once: the window opens, and the window's
+    own request is what starts the app."""
+    application = _shell_over_a_stopped_checklist_app(
+        tmp_path, broadcaster, fake_supervisor, closed_port, is_lifecycle_enabled=is_lifecycle_enabled
+    )
+    client = application.test_client()
+
+    answer = _relay(client, _show_checklist_body(is_app_started_first=is_app_started_first))
+
+    assert answer.status_code == 200
+    assert answer.get_json()["deliveries"][0]["shown"] == "opened"
+    assert len(_checklist_windows(client)) == 1
+    assert fake_supervisor.statename_by_program[_CHECKLIST_ROW_NAME] == "STOPPED"
+
+
+def test_a_page_whose_stopped_app_cannot_be_brought_up_is_shown_all_the_same(
+    tmp_path: Path,
+    broadcaster: WebSocketBroadcaster,
+    fake_supervisor: FakeSupervisorServer,
+    closed_port: int,
+    loguru_records: list[str],
+) -> None:
+    """The page is offered once, so a window on the loading (or could-not-start) page beats no window: here the
+    app's wake budget is spent, so the shell does not start it and has nothing to wait for."""
+    application = _shell_over_a_stopped_checklist_app(
+        tmp_path, broadcaster, fake_supervisor, closed_port, is_lifecycle_enabled=True
+    )
+    client = application.test_client()
+    for _ in range(WAKE_BUDGET_COUNT):
+        assert client.post(f"/api/apps/{_CHECKLIST_ROW_NAME}/start").status_code == 200
+        assert client.post(f"/api/apps/{_CHECKLIST_ROW_NAME}/stop").status_code == 200
+
+    answer = _relay(client, _show_checklist_body(is_app_started_first=True))
+
+    assert answer.status_code == 200
+    assert answer.get_json()["deliveries"][0]["shown"] == "opened"
+    assert len(_checklist_windows(client)) == 1
+    assert fake_supervisor.statename_by_program[_CHECKLIST_ROW_NAME] == "STOPPED"
+    assert [record for record in loguru_records if "Gave up waiting for items" in record] != []

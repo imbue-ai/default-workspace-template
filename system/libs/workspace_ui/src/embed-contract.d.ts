@@ -9,6 +9,8 @@ declare module "@minds/embed-contract" {
 
   export const OPEN_REQUEST_MODAL: "minds:open-request-modal";
   export const OPEN_HELP: "minds:open-help";
+  // The longest errorDetails OPEN_HELP takes (contract v22). Probed like PERMISSION_RESOLUTIONS below.
+  export const MAX_HELP_ERROR_DETAILS_LENGTH: number;
   export const OPEN_AI_KEYS_PAGE: "minds:open-ai-keys-page";
   export const BRING_APP_TO_FRONT: "minds:bring-app-to-front";
   export const CLOSE_ACTIVE_TAB: "minds:close-active-tab";
@@ -38,6 +40,8 @@ declare module "@minds/embed-contract" {
   export const EMBEDDER_CAPABILITIES: "minds:embedder-capabilities";
   export const REATTACH_WINDOW: "minds:reattach-window";
   export const TEAR_OUT: "minds:tear-out";
+  // The workspace colour (the design system rollout). Probed like the ones above.
+  export const WORKSPACE_COLOR: "minds:workspace-color";
   // The provider sign-in set (contract v7). Probed like the ones above.
   export const PROVIDER_SIGN_IN: "minds:provider-sign-in";
   export const PROVIDER_SIGN_IN_ACK: "minds:provider-sign-in-ack";
@@ -51,12 +55,19 @@ declare module "@minds/embed-contract" {
   export const IMMERSIVE_REQUEST: "minds:immersive-request";
   export const IMMERSIVE_CHANGED: "minds:immersive-changed";
   export const MAX_IMMERSIVE_ERROR_LENGTH: number;
+  // The title-bar-wanted report (contract v25). Probed like the ones above.
+  export const TITLEBAR_WANTED: "minds:titlebar-wanted";
   // The chrome ring a workspace's tour asks for (contract v9). Probed like the ones above.
   export const HIGHLIGHT_CHROME: "minds:highlight-chrome";
+  // Where one of the chrome's controls is drawn, and the ask for it (contract v21). Probed like the ones above.
+  export const LOCATE_CHROME_ANCHOR: "minds:locate-chrome-anchor";
+  export const CHROME_ANCHOR_BOX: "minds:chrome-anchor-box";
   // Opening the chrome's settings for files shared from the user's computer (contract v11). Probed like the ones above.
   export const OPEN_LOCAL_FILES: "minds:open-local-files";
   // Opening the chrome's workspace settings at a group (contract v18). Probed like the ones above.
   export const OPEN_WORKSPACE_SETTINGS: "minds:open-workspace-settings";
+  // Asking the chrome for the microphone it held back from the frame (contract v24). Probed like the ones above.
+  export const REQUEST_MICROPHONE: "minds:request-microphone";
 
   export const REQUEST_ID_PATTERN: RegExp;
   export const AGENT_ID_PATTERN: RegExp;

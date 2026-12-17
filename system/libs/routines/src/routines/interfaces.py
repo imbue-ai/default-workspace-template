@@ -2,6 +2,7 @@ from abc import ABC
 from abc import abstractmethod
 from collections.abc import Callable
 from datetime import datetime
+from datetime import timedelta
 from datetime import tzinfo
 from pathlib import Path
 
@@ -9,14 +10,17 @@ from pydantic import Field
 
 from imbue.imbue_common.mutable_model import MutableModel
 from routines.data_types import LoadedRoutine
+from routines.data_types import RecurrenceAnswer
 from routines.data_types import RoutineDefinition
 from routines.data_types import RoutineState
 from routines.data_types import RunEvent
+from routines.data_types import UpdatePause
+from routines.data_types import UpdateRunIdentity
 from routines.paths import RoutinesPaths
 from routines.primitives import ChatStatusWord
+from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import RunId
-from routines.primitives import SendVerdict
 
 
 class ClockInterface(MutableModel, ABC):
@@ -88,6 +92,18 @@ class StateStoreInterface(MutableModel, ABC):
     def remove(self, routine_id: RoutineId) -> None:
         """Delete the routine's state directory, runs included."""
 
+    @abstractmethod
+    def read_update_pause(self) -> UpdatePause | None:
+        """The pause the workspace's update took, or None when there is none or it cannot be read."""
+
+    @abstractmethod
+    def write_update_pause(self, pause: UpdatePause) -> None:
+        """Record the pause, replacing any there was."""
+
+    @abstractmethod
+    def clear_update_pause(self) -> None:
+        """Remove the pause; a pause that is not there counts as removed."""
+
 
 class LedgerInterface(MutableModel, ABC):
     """The append-only run events under ``data/.state/routines/events/runs``."""
@@ -133,33 +149,36 @@ class ChatAppInterface(MutableModel, ABC):
         """Stop the chat's agent."""
 
     @abstractmethod
-    def start_chat(self, chat_id: str) -> None:
-        """Start the chat's agent again."""
-
-    @abstractmethod
     def interrupt_chat(self, chat_id: str) -> None:
         """Interrupt the chat's current turn."""
-
-    @abstractmethod
-    def send_message(self, chat_id: str, text: str) -> SendVerdict:
-        """Send a message, returning once the harness has accepted it, or once the chat app has held it for the
-        agent the chat is moving to (a handoff delivers it later); raises ChatAppError on a refusal."""
-
-    @abstractmethod
-    def latest_event_id(self, chat_id: str) -> str | None:
-        """The id of the chat's newest transcript event; None for an empty transcript."""
 
     @abstractmethod
     def assistant_text_after(self, chat_id: str, cursor_event_id: str | None) -> str | None:
         """The text of the newest agent message after the cursor (the whole transcript for None); None if none."""
 
+    # CLEANUP: drop this lookup with the chat a call names to take up, once the oldest release the desktop app
+    # updates in place carries newRecurrence.
     @abstractmethod
     def find_chat(self, routine_id: RoutineId) -> str | None:
-        """The id of an agent already carrying the routine (its label, or the retired runner's); None for none."""
+        """The chat of an agent already carrying the routine (its label, or the retired runner's); None for none."""
 
     @abstractmethod
-    def create_chat(self, name: str, routine_id: RoutineId, first_message: str) -> str:
-        """Create the routine's chat with the message as its first; answers the chat id or raises ChatCreateError."""
+    def new_recurrence(
+        self,
+        routine_id: RoutineId,
+        title: str,
+        opening_message: str,
+        request_id: RecurrenceRequestId,
+        adopt_chat_id: str | None,
+        wait: timedelta,
+    ) -> RecurrenceAnswer:
+        """Call ``newRecurrence`` under the routine's key, replacing a busy recurrence; raises ChatAppNoAnswerError
+        when no answer came (ChatAppNoRouteError when the chat app has no such route), and ChatAppError for an
+        answer that cannot be read."""
+
+    @abstractmethod
+    def remove_recurrence_key(self, routine_id: RoutineId) -> None:
+        """Remove the routine's key, leaving its chat an ordinary chat; a key with no chat counts as removed."""
 
 
 class NotifierInterface(MutableModel, ABC):
@@ -168,3 +187,16 @@ class NotifierInterface(MutableModel, ABC):
     @abstractmethod
     def notify(self, routine_id: RoutineId, title: str, message: str) -> bool:
         """Post one notification headed by the title and landing on the routine's page; answers whether the app took it."""
+
+
+class UpdateWatchInterface(MutableModel, ABC):
+    """The workspace's update, as far as routines pause while it applies."""
+
+    @abstractmethod
+    def in_flight_run(self) -> UpdateRunIdentity | None:
+        """The update run under way, as its run record names it; None when none is."""
+
+    @abstractmethod
+    def is_in_flight(self, update_run: UpdateRunIdentity) -> bool:
+        """Whether that update run is still under way: its record still names it, with no verdict, and its lead is
+        still there."""

@@ -23,6 +23,7 @@ from imbue.chat.harnesses.claude.tool_labels import shell_command
 from imbue.chat.harnesses.claude.tool_labels import tool_labels
 from imbue.chat.harnesses.error_patterns import is_provider_fault
 from imbue.chat.harnesses.events import DisplayKind
+from imbue.chat.harnesses.events import failed_turn_text
 from imbue.chat.harnesses.message_display import stamp_user_message_display
 from imbue.chat.harnesses.tool_output import classify_tool_call_display
 from imbue.chat.harnesses.tool_output import error_snippet
@@ -136,6 +137,21 @@ def _normalize_slash_command(text: str) -> str:
     args_match = _COMMAND_ARGS_PATTERN.search(text)
     args = args_match.group(1).strip() if args_match is not None else ""
     return f"{command} {args}".strip()
+
+
+# Claude Code records a large paste into its input box (how mngr delivers a long message) between a
+# pair of tags that share an id, each on a line of its own, set off from any typed text by a blank
+# line. The tags and those newlines are Claude Code's, not the user's.
+# CLEANUP: mngr_claude's common-transcript converter owns this rule, as it does ``is_progress_update``.
+# Import its ``unwrap_pasted_content`` in place of this copy once the pinned mngr has it.
+_PASTED_CONTENT_PATTERN = re.compile(
+    r'\n{0,2}<pasted_content id="([^"]+)">\n(.*?)\n</pasted_content id="\1">\n{0,2}', re.DOTALL
+)
+
+
+def unwrap_pasted_content(text: str) -> str:
+    """Return a user message as the user entered it, with each paste in place of Claude Code's wrapper around it."""
+    return _PASTED_CONTENT_PATTERN.sub(r"\2", text)
 
 
 _COMPACTION_COMMAND_RE = re.compile(r"^\s*<command-name>\s*/compact\s*</command-name>", re.DOTALL)
@@ -402,8 +418,8 @@ def _parse_assistant_message(
     joined_text = "\n".join(text_parts)
     # A failed turn surfaces as a synthetic assistant message (e.g. "API Error: 529
     # Overloaded", "You've hit your monthly spend limit"). Classify it so the frontend can
-    # style it as an error and, for a provider-side failure (5xx / overloaded), add a "not
-    # Imbue Studio's fault" note. Gated on the synthetic model: only Claude Code's own
+    # style it as an error and, for a provider-side failure (5xx / overloaded), say it is
+    # not an Imbue Studio problem. Gated on the synthetic model: only Claude Code's own
     # framework-generated notices are failures, so a REAL assistant message that quotes
     # "API Error: 500" or an error JSON (routine in a coding chat) is not mistaken for an
     # outage, and an agent helping with a credential does not get its own reply painted as
@@ -426,7 +442,10 @@ def _parse_assistant_message(
         "is_api_error": notice.is_api_error,
         "api_error_kind": notice.api_error_kind,
         "is_provider_fault": is_provider_fault(notice.api_error_kind),
+        **failed_turn_text(joined_text, is_api_error=notice.is_api_error).model_dump(),
     }
+    if notice.limit_resets_at is not None:
+        event["limit_resets_at"] = notice.limit_resets_at.isoformat()
     if session_id is not None:
         event["session_id"] = session_id
     existing_event_ids.add(event_id)
@@ -460,9 +479,13 @@ def _parse_user_message(
     # Emit user text message if there is actual user text
     if not _has_tool_results_only(content):
         raw_text = extract_text_content(content)
-        text = _normalize_slash_command(raw_text)
+        is_meta = bool(raw.get("isMeta"))
+        is_compact_summary = bool(raw.get("isCompactSummary"))
+        # A paste is the user's; what Claude Code injects or summarizes is read as it was written.
+        is_user_input = not is_meta and not is_compact_summary
+        text = _normalize_slash_command(unwrap_pasted_content(raw_text) if is_user_input else raw_text)
 
-        if raw.get("isCompactSummary"):
+        if is_compact_summary:
             event_id = _make_event_id(uuid, "context_compacted")
             if event_id not in existing_event_ids:
                 event = {
@@ -516,7 +539,7 @@ def _parse_user_message(
                         stamp_user_message_display(
                             event,
                             text,
-                            is_meta=bool(raw.get("isMeta")),
+                            is_meta=is_meta,
                         )
                     if session_id is not None:
                         event["session_id"] = session_id
@@ -620,7 +643,7 @@ def _parse_queued_command_attachment(
     # A queued message can itself be a slash command; normalize it the same way
     # a non-queued one is handled in ``_parse_user_message`` so it renders as the
     # typed text and reconciles against its optimistic bubble.
-    prompt = _normalize_slash_command(prompt)
+    prompt = _normalize_slash_command(unwrap_pasted_content(prompt))
 
     event_id = _make_event_id(uuid, "queued")
     if event_id in existing_event_ids:
@@ -821,7 +844,7 @@ def parse_queue_signals(line: str) -> QueueSignal | None:
             kind=QueueSignalKind.ENQUEUE,
             session_id=_record_session_id(raw),
             timestamp=raw.get("timestamp", ""),
-            content=content if isinstance(content, str) else "",
+            content=unwrap_pasted_content(content) if isinstance(content, str) else "",
         )
     if operation in _LEAVE_OPERATIONS:
         return QueueSignal(kind=QueueSignalKind.LEAVE, session_id=_record_session_id(raw))

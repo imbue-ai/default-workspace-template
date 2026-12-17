@@ -5,24 +5,34 @@
  */
 import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
+import { tap } from "@imbue/workspace-ui/src/testing/tap";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
+import { ONLY_DESKTOP_REASON } from "../model/failures";
 import type { Desktop, DesktopShortcut } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
+  AVATAR_FLIGHT_MS,
   SHELL_AGENT_WORKING,
+  SHELL_AVATAR_FLIGHT,
+  SHELL_AVATAR_FLIGHT_TAKEN,
+  SHELL_AVATAR_HOLD,
   SHELL_FIRST_CONVERSATION_STEP,
+  SHELL_START_TOUR,
   SHELL_SHOW_COACH_CARD,
 } from "@imbue/workspace-ui/src/app_contract";
+import { IMBUE_CHARACTER_DESIGN_ID } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 import { FOCUS_WATCH_INTERVAL_MS } from "../pages/livePages";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
-import { DesktopStore } from "../store/DesktopStore";
+import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
-import { FakeDesktopApi, FakeDesktopSocket, offerApps, settle } from "../testing/fakeShell";
+import { FakeDesktopApi, FakeDesktopSocket, launchNotTaken, offerApps, settle } from "../testing/fakeShell";
 import { FakeTourApi } from "../testing/fakeTour";
 import {
   appRecord,
+  chatLikeAppRecord,
   desktopRecord,
   launchPathRecord,
   placementRecord,
@@ -32,9 +42,12 @@ import {
   themeRecord,
   windowRecord,
 } from "../testing/records";
+import { readFailure } from "@imbue/workspace-ui/src/models/failure";
+import { HttpError } from "@imbue/workspace-ui/src/models/http";
 import { AVATAR_DESIGN_PROMPT } from "./AvatarChooserDialog";
 import { THEME_DESIGN_PROMPT } from "./ThemeChooserDialog";
 import { App } from "./App";
+import { FLOATING_CHARACTER_SELECTOR } from "./FloatingEntries";
 import { enableThemingPrompt } from "./WindowMenu";
 
 const CLIENT = "client-1";
@@ -71,13 +84,32 @@ function backdropMenuRow(key: string): HTMLElement | null {
   return document.querySelector(`.backdrop-menu [data-menu-row="${key}"]`);
 }
 
+/** Long enough for a rest on a hover trigger to have opened its menu. */
+async function waitOutTheRest(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  m.redraw.sync();
+}
+
+function menuRowKeys(): string[] {
+  return Array.from(document.body.querySelectorAll('[data-menu-part="menu"] [data-menu-row]')).map(
+    (row) => row.getAttribute("data-menu-row") ?? "",
+  );
+}
+
 /** A fresh fake shell whose home desktop holds win-1 (pulled out when ``isDetached``) and any ``laterWindowIds``
  *  stacked in front of it, a store started over it (opened to show ``soloWindowId`` alone when given), and the
  *  App mounted over the store. */
 async function mountApp(
-  options: { isDetached?: boolean; soloWindowId?: string; laterWindowIds?: readonly string[] } = {},
+  options: {
+    isDetached?: boolean;
+    soloWindowId?: string;
+    laterWindowIds?: readonly string[];
+    /** How many of the store's first theme catalog reads fail. */
+    themeReadFailures?: number;
+  } = {},
 ): Promise<void> {
   api = new FakeDesktopApi();
+  api.themeReadFailures = options.themeReadFailures ?? 0;
   socket = new FakeDesktopSocket();
   openedOutside = [];
   pagesAgentWorking = [];
@@ -130,8 +162,109 @@ beforeEach(async () => {
 
 afterEach(() => {
   unmountViews();
+  vi.unstubAllGlobals();
   resetPresenceForTesting();
   gestureListener = null;
+});
+
+describe("the startup read", () => {
+  /** A store over a fake shell whose startup read is held open (or refused with ``refusal``), with the App mounted
+   *  over it before it answers. */
+  async function mountBeforeTheRead(refusal: Error | null): Promise<() => void> {
+    unmountViews();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    );
+    api = new FakeDesktopApi();
+    socket = new FakeDesktopSocket();
+    api.desktops = [desktopRecord("home")];
+    store = new DesktopStore({
+      clientId: CLIENT,
+      api,
+      socket,
+      metrics: themeMetricsRecord(),
+      modes: { isPhone: false, isTouch: false },
+      redraw: () => m.redraw(),
+      reloadInterface: () => undefined,
+    });
+    const answer = refusal === null ? api.holdReads() : () => undefined;
+    api.refusal = refusal;
+    void store.start(NO_LINK);
+    mountView(() =>
+      m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+    );
+    await settle();
+    m.redraw.sync();
+    return answer;
+  }
+
+  it("shows a spinner in the backdrop until it answers", async () => {
+    const answer = await mountBeforeTheRead(null);
+    expect(document.querySelector("[data-boot-spinner]")).not.toBeNull();
+    expect(document.querySelector("[data-boot-notice]")).toBeNull();
+    // The socket's desktops arriving first land nothing, so the spinner stays.
+    socket.deliver().onDesktopsUpdated(api.desktops);
+    m.redraw.sync();
+    expect(document.querySelector("[data-boot-spinner]")).not.toBeNull();
+    answer();
+    await settle();
+    m.redraw.sync();
+    expect(document.querySelector("[data-boot-spinner]")).toBeNull();
+    expect(store.getState().activeDesktopId).toBe("home");
+  });
+
+  it("shows the spinner over the shared failure state, with no button, while nothing answers it, and lands once a try does", async () => {
+    await mountBeforeTheRead(
+      new HttpError(readFailure({ status: 504, body: null, rawText: "Gateway Timeout", requestKind: "read" })),
+    );
+    const notice = document.querySelector("[data-boot-notice]") as HTMLElement;
+    expect(notice.querySelector("[data-boot-spinner]")).not.toBeNull();
+    expect(notice.querySelector(".failure-state-message")?.textContent).toBe(
+      "The workspace is not responding right now. Trying again\u2026",
+    );
+    expect(notice.querySelector(".see-details pre")?.textContent).toBe("HTTP 504\nGateway Timeout");
+    expect(notice.querySelectorAll("button")).toHaveLength(0);
+
+    // The socket connecting is the workspace answering again: the read is tried at once.
+    api.refusal = null;
+    socket.deliver().onConnected();
+    await settle();
+    m.redraw.sync();
+    expect(document.querySelector("[data-boot-notice]")).toBeNull();
+    expect(store.getState().activeDesktopId).toBe("home");
+  });
+});
+
+describe("an overview thumbnail's Delete", () => {
+  function deleteRow(): HTMLElement {
+    store.openOverview();
+    m.redraw.sync();
+    const thumbnail = document.querySelector('[data-overview-desktop="home"]') as HTMLElement;
+    thumbnail.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 40 }),
+    );
+    m.redraw.sync();
+    return document.body.querySelector('[data-menu-part="menu"] [data-menu-row="delete"]') as HTMLElement;
+  }
+
+  it("is disabled on the only desktop, saying why on hover, and asks nothing when pressed", () => {
+    const row = deleteRow();
+    expect(row.textContent).toBe("Delete desktop...");
+    expect(row.getAttribute("aria-disabled")).toBe("true");
+    expect(row.getAttribute("data-hover-tooltip")).toBe(ONLY_DESKTOP_REASON);
+    row.click();
+    expect(store.getOverviewDeletingId()).toBeNull();
+  });
+
+  it("asks to delete a desktop once there is another", () => {
+    socket.deliver().onDesktopsUpdated([...api.desktops, desktopRecord("work")]);
+    const row = deleteRow();
+    expect(row.getAttribute("aria-disabled")).toBeNull();
+    expect(row.getAttribute("data-hover-tooltip")).toBeNull();
+    row.click();
+    expect(store.getOverviewDeletingId()).toBe("home");
+  });
 });
 
 describe("a floating entry drag", () => {
@@ -527,7 +660,7 @@ describe("Escape", () => {
     expect(stage().contains(host)).toBe(true);
     // The band around the stage is the backdrop's own ground; the floating entries stay outside the stage.
     const backdrop = document.querySelector(".backdrop") as HTMLElement;
-    expect(backdrop.getAttribute("style") ?? "").toMatch(/color-mix\(in srgb, \S+ 12%, var\(--c-bg\)\)/);
+    expect(backdrop.getAttribute("style") ?? "").toMatch(/color-mix\(in srgb, \S+ 12%, var\(--color-surface\)\)/);
     expect(stage().querySelector(".floating-entries, [data-pinned-entry]")).toBeNull();
 
     // Stop viewing: the stage is the whole backdrop again.
@@ -658,6 +791,49 @@ describe("the window menu's Theming submenu", () => {
     expect(api.calls).toContain(
       `launch:home:buddy:draft:${JSON.stringify({ message: enableThemingPrompt("Docs") })}:window:win-9:without-page`,
     );
+  });
+});
+
+describe("a window whose app cannot maximize", () => {
+  function entryMenuRowKeys(): string[] {
+    const entry = document.querySelector('[data-taskbar-entry="win-1"]') as HTMLElement;
+    entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+    m.redraw.sync();
+    const keys = menuRowKeys();
+    pressEscape();
+    return keys;
+  }
+
+  it("offers no Maximize from its taskbar entry, and no Move and resize or Fullscreen from its window menu", () => {
+    socket
+      .deliver()
+      .onAppsUpdated([appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, can_maximize: false } })]);
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("standard");
+
+    expect(entryMenuRowKeys()).toContain("minimize");
+    expect(entryMenuRowKeys()).not.toContain("maximize");
+
+    (document.querySelector('[data-window-id="win-1"] [data-window-control="menu"]') as HTMLElement).click();
+    m.redraw.sync();
+    expect(menuRowKeys()).toContain("close");
+    expect(menuRowKeys()).not.toContain("size");
+    expect(menuRowKeys()).not.toContain("fullscreen");
+  });
+
+  it("offers them all under the compact title bar when the app can maximize, from a long press", () => {
+    socket
+      .deliver()
+      .onAppsUpdated([appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } })]);
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("compact");
+
+    expect(entryMenuRowKeys()).toContain("maximize");
+
+    (gestureListener as GestureListener).onLongPress({ kind: "window-move", windowId: "win-1" }, { x: 100, y: 60 });
+    m.redraw.sync();
+    expect(menuRowKeys()).toContain("size");
+    expect(menuRowKeys()).toContain("fullscreen");
   });
 });
 
@@ -798,12 +974,6 @@ describe("sharing a window's app", () => {
 });
 
 describe("the element menu", () => {
-  function menuRowKeys(): string[] {
-    return Array.from(document.body.querySelectorAll('[data-menu-part="menu"] [data-menu-row]')).map(
-      (row) => row.getAttribute("data-menu-row") ?? "",
-    );
-  }
-
   it("opens over the shell's own chrome on a right-click the views leave alone, with the reference rows", () => {
     const area = document.querySelector("[data-backdrop-area]") as HTMLElement;
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 40 });
@@ -1101,15 +1271,15 @@ describe("the desktop shortcut rows", () => {
     await settle();
     expect(shownApps()).toEqual(["docs"]);
     const toastMessages = (): string[] => store.toasts.current().map((toast) => toast.message);
-    expect(toastMessages()).toEqual(["Could not remove the shortcut: the shell said no"]);
+    expect(toastMessages()).toEqual(["Couldn't remove this shortcut, so it's back."]);
 
     void store.addShortcut("docs", "other", "focus");
     expect(shownApps()).toEqual(["docs", "docs"]);
     await settle();
     expect(shownApps()).toEqual(["docs"]);
     expect(toastMessages()).toEqual([
-      "Could not remove the shortcut: the shell said no",
-      "Could not add the shortcut: the shell said no",
+      "Couldn't remove this shortcut, so it's back.",
+      "Couldn't add this shortcut, so it's been taken off again.",
     ]);
   });
 
@@ -1153,7 +1323,7 @@ describe("the desktop shortcut rows", () => {
     const row = document.querySelector('[data-menu-part="menu"] [data-menu-row="remove-from-desktop"]') as HTMLElement;
     expect(row.textContent?.trim()).toBe("Remove from desktop");
     // Taking an icon off the desktop deletes nothing, so it reads as an ordinary verb: no danger tone, no trash.
-    expect(row.outerHTML).not.toContain("text-danger");
+    expect(row.outerHTML).not.toContain("text-content-danger");
     expect(row.querySelector("svg")).toBeNull();
     chooseRow("remove-from-desktop");
     expect(store.getState().desktops[0].shortcuts).toEqual([]);
@@ -1183,6 +1353,23 @@ describe("the desktop shortcut rows", () => {
     expect(api.desktops[0].shortcuts.map((shortcut) => [shortcut.target.launch, shortcut.mode])).toEqual([
       ["browse", "focus"],
     ]);
+  });
+});
+
+describe("the launcher field", () => {
+  it("lets go of a search once the tour row it found has run", () => {
+    store.openLauncher();
+    m.redraw.sync();
+    const field = (): HTMLTextAreaElement =>
+      document.querySelector("[data-launcher-field] textarea") as HTMLTextAreaElement;
+    field().value = "tour";
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+    m.redraw.sync();
+
+    (document.querySelector("[data-launcher-overlay] [data-tour-row]") as HTMLElement).click();
+    m.redraw.sync();
+
+    expect(field().value).toBe("");
   });
 });
 
@@ -1360,8 +1547,8 @@ describe("a solo shell", () => {
 });
 
 describe("the desktop's wallpaper", () => {
-  function layoutStyle(): string {
-    return (document.querySelector(".app-layout") as HTMLElement).getAttribute("style") ?? "";
+  function backdropAreaStyle(): string {
+    return (document.querySelector(".backdrop-area") as HTMLElement).getAttribute("style") ?? "";
   }
 
   function chooseWallpaper(name: string): void {
@@ -1375,18 +1562,232 @@ describe("the desktop's wallpaper", () => {
   }
 
   it("paints nothing of its own when the desktop has chosen none, leaving the default the class carries", () => {
-    expect(layoutStyle()).not.toContain("background-image");
+    expect(backdropAreaStyle()).not.toContain("background-image");
   });
 
   it("paints a chosen wallpaper over the default, so a reference whose file is gone shows the default", () => {
-    chooseWallpaper("arcs");
-    expect(layoutStyle()).toContain('url("/wallpapers/bundled/arcs")');
-    expect(layoutStyle()).toContain("var(--desk-default-wallpaper)");
+    chooseWallpaper("harbour");
+    expect(backdropAreaStyle()).toContain('url("/wallpapers/bundled/harbour")');
+    expect(backdropAreaStyle()).toContain("var(--desk-default-wallpaper)");
+  });
+});
+
+describe("a chooser whose list could not be read", () => {
+  /** Answer the backdrop menu row ``key`` and let the dialog it opens (``dialog``) settle. */
+  async function openFromBackdrop(key: string, dialog: string): Promise<HTMLElement> {
+    const row = backdropMenuRow(key) as HTMLElement;
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    row.click();
+    await settle();
+    m.redraw.sync();
+    return document.querySelector(dialog) as HTMLElement;
+  }
+
+  function failureState(dialog: HTMLElement, marker: string): HTMLElement | null {
+    return dialog.querySelector(`.${marker}.failure-state`);
+  }
+
+  async function pressTryAgain(state: HTMLElement): Promise<void> {
+    (state.querySelector(".failure-state-action") as HTMLButtonElement).click();
+    await settle();
+    m.redraw.sync();
+  }
+
+  it("shows the wallpapers' failure in the wallpaper chooser, with Try again, which reads them again", async () => {
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    const listings = { wallpapers: [{ kind: "bundled", name: "harbour", url: "/wallpapers/bundled/harbour" }] };
+    const answers = [
+      { ok: false, status: 500, text: async () => "boom" },
+      { ok: true, status: 200, json: async () => listings },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answers.shift()),
+    );
+    const dialog = await openFromBackdrop("change-wallpaper", "[data-wallpaper-chooser]");
+    const state = failureState(dialog, "wallpapers-failure") as HTMLElement;
+    expect(state).not.toBeNull();
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe("The wallpapers couldn't be loaded.");
+    expect(state.querySelector(".see-details pre")?.textContent).toBe("HTTP 500\nboom");
+    expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Try again",
+      "Ask an agent to fix this",
+    ]);
+    expect(dialog.querySelector("[data-wallpaper]")).toBeNull();
+
+    await pressTryAgain(state);
+    expect(failureState(dialog, "wallpapers-failure")).toBeNull();
+    expect(
+      [...dialog.querySelectorAll("[data-wallpaper]")].map((tile) => tile.getAttribute("data-wallpaper")),
+    ).toEqual(["default", "bundled:harbour"]);
+  });
+
+  it("shows the themes' failure in the theme chooser, with Try again, which reads them again", async () => {
+    unmountViews();
+    await mountApp({ themeReadFailures: 1 });
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    const dialog = await openFromBackdrop("change-theme", "[data-theme-chooser]");
+    const state = failureState(dialog, "themes-failure") as HTMLElement;
+    expect(state).not.toBeNull();
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe("The themes couldn't be loaded.");
+    expect(state.querySelector(".see-details pre")?.textContent).toBe("the themes could not be read");
+    expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Try again",
+      "Ask an agent to fix this",
+    ]);
+    expect(dialog.querySelector("[data-themes-loading]")).toBeNull();
+
+    api.themeCatalog = themeCatalog(themeRecord("paper"), themeRecord("ink"));
+    await pressTryAgain(state);
+    expect(failureState(dialog, "themes-failure")).toBeNull();
+    expect(dialog.querySelector('[data-theme="ink"]')).not.toBeNull();
+  });
+});
+
+describe("a toast's Ask an agent to fix this", () => {
+  const FAILED = "The wallpaper couldn't be saved.";
+
+  /** A lasting toast of the shell's own that owes help, with an app an agent can be asked through. */
+  function toastAFailureThatOwesHelp(): void {
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    store.toastChangeFailure(
+      "The wallpaper couldn't be saved",
+      new HttpError(readFailure({ status: 500, body: null, rawText: "boom", requestKind: "change" })),
+    );
+    m.redraw.sync();
+  }
+
+  function toastMessages(): string[] {
+    return [...document.querySelectorAll("[data-toast]")].map(
+      (toast) => toast.querySelector(".toast-head")?.textContent ?? "",
+    );
+  }
+
+  async function pressAsk(): Promise<void> {
+    const toast = [...document.querySelectorAll("[data-toast]")].find((candidate) =>
+      candidate.textContent?.includes(FAILED),
+    ) as HTMLElement;
+    const ask = [...toast.querySelectorAll("button")].find(
+      (button) => button.textContent === "Ask an agent to fix this",
+    ) as HTMLButtonElement;
+    ask.click();
+    await settle();
+    m.redraw.sync();
+  }
+
+  it("goes once its ask is delivered, the agent's chat open", async () => {
+    toastAFailureThatOwesHelp();
+    expect(toastMessages().some((message) => message.includes(FAILED))).toBe(true);
+    await pressAsk();
+    expect(api.calls.some((call) => call.startsWith("launch:home:chat:"))).toBe(true);
+    expect(toastMessages().some((message) => message.includes(FAILED))).toBe(false);
+  });
+
+  it("stays when its ask was refused, beside the toast that tells the refusal", async () => {
+    toastAFailureThatOwesHelp();
+    api.refusal = new HttpError(
+      readFailure({
+        status: 502,
+        body: { detail: "chat answered the launch with 500: boom" },
+        rawText: null,
+        requestKind: "change",
+      }),
+    );
+    await pressAsk();
+    expect(toastMessages().some((message) => message.includes(FAILED))).toBe(true);
+    expect(store.toasts.current().map((toast) => toast.message)).toHaveLength(2);
+  });
+});
+
+describe("a dialog's failed save", () => {
+  /** Answer the backdrop menu row ``key`` and let the dialog it opens settle. */
+  async function openFromBackdrop(key: string): Promise<void> {
+    const row = backdropMenuRow(key) as HTMLElement;
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    row.click();
+    await settle();
+    m.redraw.sync();
+  }
+
+  async function press(selector: string): Promise<void> {
+    (document.querySelector(selector) as HTMLButtonElement).click();
+    await settle();
+    m.redraw.sync();
+  }
+
+  /** A save nothing explained, which owes help, with an app an agent can be asked through. */
+  function refuseTheNextSave(): void {
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    api.nextRefusal = new HttpError(readFailure({ status: 500, body: null, rawText: "boom", requestKind: "change" }));
+  }
+
+  function expectToastedAndNotDrawn(message: string, dialog: string): void {
+    const [toast] = store.toasts.current();
+    expect(toast).toMatchObject({ message, details: "HTTP 500\nboom", isLasting: true });
+    expect(toast.actions.map((action) => action.label)).toEqual(["Ask an agent to fix this"]);
+    const card = document.querySelector(dialog) as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.querySelector(".see-details, [role=alert]")).toBeNull();
+    expect(card.textContent).not.toContain(message);
+    expect(document.querySelector(".toast")?.textContent).toContain("See details");
+  }
+
+  it("toasts a refused wallpaper pick to stay, with See details and the agent and no Try again, drawing nothing in the dialog", async () => {
+    refuseTheNextSave();
+    const harbour = { kind: "bundled", name: "harbour", url: "/wallpapers/bundled/harbour" };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ wallpapers: [harbour] }) })),
+    );
+    await openFromBackdrop("change-wallpaper");
+    // A pick is the desktop's wallpaper at once; the tiles are how it is picked again.
+    await press('[data-wallpaper="bundled:harbour"]');
+    expect(api.calls).toContain("setDesktopWallpaper:home:harbour");
+    expectToastedAndNotDrawn("The wallpaper couldn't be saved.", "[data-wallpaper-chooser]");
+  });
+
+  it("toasts a refused theme save the same way, drawing nothing in the dialog", async () => {
+    api.themeCatalog = themeCatalog(themeRecord("paper"), themeRecord("ink"));
+    socket.deliver().onThemesChanged(api.themeCatalog);
+    refuseTheNextSave();
+    await openFromBackdrop("change-theme");
+    (document.querySelector('[data-theme="ink"]') as HTMLButtonElement).click();
+    m.redraw.sync();
+    await press(".theme-chooser-save");
+    expectToastedAndNotDrawn("The theme couldn't be saved.", "[data-theme-chooser]");
   });
 });
 
 describe("the switch to the phone layout", () => {
   recordResizeObservers();
+
+  // The bar draws the avatar from its first paint, before the workspace's design is read: until then it is the
+  // workspace's own character, a rig that asks the browser about motion, which jsdom cannot answer.
+  beforeEach(() => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined })),
+    );
+  });
+
+  /** A phone's store over the fake shell in hand, which a test fills before it asks for this. */
+  function phoneStore(): DesktopStore {
+    return new DesktopStore({
+      clientId: CLIENT,
+      api,
+      socket,
+      metrics: themeMetricsRecord(),
+      modes: { isPhone: true, isTouch: true },
+      redraw: () => m.redraw(),
+      reloadInterface: () => undefined,
+      soloWindowId: null,
+      outsideLinks: {
+        openInEmbedder: () => undefined,
+        openInBrowser: () => undefined,
+        launchInSystemApp: () => undefined,
+      },
+    });
+  }
 
   it("re-lays the shown page as its host shrinks under a keyboard and turns with the phone", () => {
     store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
@@ -1420,6 +1821,167 @@ describe("the switch to the phone layout", () => {
     expect(rightClick().defaultPrevented).toBe(true);
   });
 
+  it("launches the chat app from the bar's avatar where no chat window is there, and opens the start sheet where there is no chat app", async () => {
+    const tapAvatar = async (): Promise<void> => {
+      (document.querySelector("[data-phone-chat]") as HTMLElement).click();
+      await settle();
+      m.redraw.sync();
+    };
+    // The desktop holds a docs window alone, and docs is the only app: there is no chat to show or to launch.
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+    await tapAvatar();
+    expect(store.getState().phone.sheet).toBe("start");
+    expect(api.calls.filter((call) => call.startsWith("launch:"))).toEqual([]);
+    pressEscape();
+
+    // A chat app with no window: the avatar launches it, as its home tile would.
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    m.redraw.sync();
+    expect(document.querySelector("[data-phone-chat]")?.getAttribute("aria-label")).toBe("Show Chat");
+    await tapAvatar();
+    expect(store.getState().phone.sheet).toBeNull();
+    expect(api.calls.filter((call) => call.startsWith("launch:home:chat:"))).toHaveLength(1);
+  });
+
+  it("toasts a failed start-sheet run, drawing nothing in the sheet, and keeps a text that did not go for its next opening", async () => {
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+    const openStartSheet = (): HTMLTextAreaElement => {
+      (document.querySelector("[data-phone-pill]") as HTMLElement).click();
+      m.redraw.sync();
+      (document.querySelector("[data-phone-open-something]") as HTMLElement).click();
+      m.redraw.sync();
+      return document.querySelector("[data-phone-start-field]") as HTMLTextAreaElement;
+    };
+    openStartSheet();
+    api.refusal = "the shell is restarting";
+    (document.querySelector('[data-launch="docs:new"]') as HTMLElement).click();
+    await settle();
+    m.redraw.sync();
+    expect(store.toasts.current().map((toast) => [toast.message, toast.isLasting])).toEqual([
+      ["Docs couldn't open that.", true],
+    ]);
+
+    const field = openStartSheet();
+    const sheet = field.closest("[role=dialog], .phone-sheet") ?? document.body;
+    expect(sheet.querySelector(".launcher-failure, [role=alert]")).toBeNull();
+    field.value = "hello there";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    m.redraw.sync();
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle();
+    m.redraw.sync();
+    expect(store.toasts.current().map((toast) => toast.message)).toContain("Chat couldn't open that.");
+    expect(openStartSheet().value).toBe("hello there");
+
+    api.refusal = null;
+    const again = document.querySelector("[data-phone-start-field]") as HTMLTextAreaElement;
+    again.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle();
+    m.redraw.sync();
+    expect(openStartSheet().value).toBe("");
+  });
+
+  describe("with a pinned chat, under a chrome", () => {
+    let chrome: { postMessage: ReturnType<typeof vi.fn> };
+
+    /** What the chrome was told about its title bar, in order. */
+    function titlebarWanted(): unknown[] {
+      return chrome.postMessage.mock.calls
+        .map(([message]) => message as { type?: string; isWanted?: unknown })
+        .filter((message) => message.type === "minds:titlebar-wanted")
+        .map((message) => message.isWanted);
+    }
+
+    function tap(selector: string): void {
+      (document.querySelector(selector) as HTMLElement).click();
+      m.redraw.sync();
+    }
+
+    /** A phone over a desktop holding a docs window and the pinned chat, framed by a chrome, once it has landed. */
+    beforeEach(async () => {
+      unmountViews();
+      chrome = { postMessage: vi.fn() };
+      Object.defineProperty(window, "parent", { value: chrome, configurable: true });
+      api = new FakeDesktopApi();
+      socket = new FakeDesktopSocket();
+      api.apps = [appRecord("docs"), chatLikeAppRecord("chat")];
+      api.desktops = [
+        desktopRecord("home", {
+          windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-chat", "chat", "/", { is_pinned: true })],
+        }),
+      ];
+      store = phoneStore();
+      mountView(() =>
+        m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+      );
+      await store.start(NO_LINK);
+      m.redraw.sync();
+    });
+
+    afterEach(() => {
+      Object.defineProperty(window, "parent", { value: window, configurable: true });
+    });
+
+    it("puts the chat on screen from the bar and goes back to what was there before it", () => {
+      // With nothing recorded the phone lands on the chat, so its control is pressed and leads home.
+      expect(store.getState().phone.shown).toEqual({ kind: "window", windowId: "win-chat" });
+      expect(document.querySelector("[data-phone-chat]")?.getAttribute("data-phone-chat")).toBe("shown");
+      tap("[data-phone-chat]");
+      expect(store.getState().phone.shown).toEqual({ kind: "home" });
+      expect(document.querySelector("[data-phone-chat]")?.getAttribute("data-phone-chat")).toBe("hidden");
+
+      // From a window, the chat comes up over it and a second press returns to that window.
+      store.showOnPhone({ kind: "window", windowId: "win-1" });
+      m.redraw.sync();
+      tap("[data-phone-chat]");
+      expect(store.getState().phone.shown).toEqual({ kind: "window", windowId: "win-chat" });
+      tap("[data-phone-chat]");
+      expect(store.getState().phone.shown).toEqual({ kind: "window", windowId: "win-1" });
+
+      // From the home grid, a second press returns to the home grid.
+      tap("[data-phone-home]");
+      tap("[data-phone-chat]");
+      tap("[data-phone-chat]");
+      expect(store.getState().phone.shown).toEqual({ kind: "home" });
+    });
+
+    it("tells the chrome its title bar is wanted on the home grid alone, each change once", () => {
+      // Wanted before the page landed, and not once it landed on the chat.
+      expect(titlebarWanted()).toEqual([true, false]);
+
+      tap("[data-phone-home]");
+      expect(titlebarWanted()).toEqual([true, false, true]);
+      // A redraw that changes nothing says nothing.
+      m.redraw.sync();
+      expect(titlebarWanted()).toEqual([true, false, true]);
+
+      store.showOnPhone({ kind: "window", windowId: "win-1" });
+      m.redraw.sync();
+      expect(titlebarWanted()).toEqual([true, false, true, false]);
+      // From one window to another, the bar stays away.
+      tap("[data-phone-chat]");
+      expect(titlebarWanted()).toEqual([true, false, true, false]);
+
+      // The desktop layout, which takes over on a wider window, keeps the bar.
+      store.setThemeMetrics(themeMetricsRecord(), { isPhone: false, isTouch: false });
+      m.redraw.sync();
+      expect(titlebarWanted()).toEqual([true, false, true, false, true]);
+    });
+
+    it("opens the start sheet from the windows sheet", () => {
+      tap("[data-phone-pill]");
+      expect(document.querySelector("[data-phone-window-row]")).not.toBeNull();
+      tap("[data-phone-open-something]");
+
+      expect(store.getState().phone.sheet).toBe("start");
+      expect(document.querySelector("[data-phone-start-field]")).not.toBeNull();
+      expect(document.querySelector("[data-phone-window-row]")).toBeNull();
+    });
+  });
+
   it("draws no home grid before the phone lands, so the window it lands on is not preceded by home", async () => {
     unmountViews();
     api = new FakeDesktopApi();
@@ -1427,21 +1989,7 @@ describe("the switch to the phone layout", () => {
     api.apps = [appRecord("docs")];
     api.desktops = [desktopRecord("home")];
     const answerReads = api.holdReads();
-    store = new DesktopStore({
-      clientId: CLIENT,
-      api,
-      socket,
-      metrics: themeMetricsRecord(),
-      modes: { isPhone: true, isTouch: true },
-      redraw: () => m.redraw(),
-      reloadInterface: () => undefined,
-      soloWindowId: null,
-      outsideLinks: {
-        openInEmbedder: () => undefined,
-        openInBrowser: () => undefined,
-        launchInSystemApp: () => undefined,
-      },
-    });
+    store = phoneStore();
     const starting = store.start(NO_LINK);
     mountView(() =>
       m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
@@ -1458,32 +2006,20 @@ describe("the switch to the phone layout", () => {
     expect(document.querySelector("[data-phone-home-grid]")).not.toBeNull();
   });
 
-  it("draws home, not a blank page, when the startup read of the desktops fails", async () => {
+  it("tells a phone's startup read nothing answers in place of home, not a blank page", async () => {
     unmountViews();
     api = new FakeDesktopApi();
     socket = new FakeDesktopSocket();
-    api.refusal = "the shell is restarting";
-    store = new DesktopStore({
-      clientId: CLIENT,
-      api,
-      socket,
-      metrics: themeMetricsRecord(),
-      modes: { isPhone: true, isTouch: true },
-      redraw: () => m.redraw(),
-      reloadInterface: () => undefined,
-      soloWindowId: null,
-      outsideLinks: {
-        openInEmbedder: () => undefined,
-        openInBrowser: () => undefined,
-        launchInSystemApp: () => undefined,
-      },
-    });
+    api.refusal = new HttpError(
+      readFailure({ status: 504, body: null, rawText: "Gateway Timeout", requestKind: "read" }),
+    );
+    store = phoneStore();
     await store.start(NO_LINK);
     mountView(() =>
       m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
     );
-    expect(document.querySelector("[data-phone-home-grid]")).not.toBeNull();
-    expect(document.querySelector("[data-phone-pill]")?.getAttribute("data-phone-pill")).toBe("home");
+    expect(document.querySelector("[data-boot-notice]")).not.toBeNull();
+    expect(document.querySelector("[data-phone-home-grid]")).toBeNull();
   });
 
   it("creates no page for a window the phone does not show", () => {
@@ -1521,6 +2057,61 @@ describe("a fullscreen window", () => {
   });
 });
 
+describe("a tray entry's card", () => {
+  it("opens as the desktop's menu while the pointer rests on the entry, and its rows act and close it", async () => {
+    const entry = document.querySelector("[data-tray-agent]") as HTMLElement;
+    entry.dispatchEvent(new MouseEvent("mouseenter"));
+    await waitOutTheRest();
+    const card = document.querySelector('.tray-card-menu[data-menu-part="menu"]') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.querySelector("[data-tray-card-name]")).not.toBeNull();
+    // Opened by the pointer, it lays no sheet: the tray beside it stays hoverable.
+    expect(document.querySelector('[data-menu-part="sheet"]')).toBeNull();
+    (card.querySelector('[data-menu-row="change-avatar"]') as HTMLElement).click();
+    m.redraw.sync();
+    expect(document.querySelector(".tray-card-menu")).toBeNull();
+    expect(document.querySelector("[data-avatar-chooser]") ?? document.querySelector(".modal-card")).not.toBeNull();
+  });
+});
+
+describe("a window's size menu", () => {
+  const SIZE_MENU = '.size-menu[data-menu-part="menu"]';
+
+  function control(name: string): HTMLElement {
+    return document.querySelector(`[data-window-id="win-1"] [data-window-control="${name}"]`) as HTMLElement;
+  }
+
+  beforeEach(() => {
+    store.setBackdropSize({ width: 1000, height: 800 });
+    m.redraw.sync();
+  });
+
+  it("opens while a mouse rests on the maximize control", async () => {
+    control("maximize").dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+    control("maximize").dispatchEvent(new MouseEvent("mouseenter"));
+    await waitOutTheRest();
+    expect(document.querySelector(`${SIZE_MENU} [data-window-zone]`)).not.toBeNull();
+  });
+
+  it("stays away from a tap on the maximize control, which maximizes and nothing more", async () => {
+    tap(control("maximize"));
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-window-state")).toBe("MAXIMIZED");
+    await waitOutTheRest();
+    expect(document.querySelector(SIZE_MENU)).toBeNull();
+  });
+
+  it("stays away from a tap on the restore control, which restores and nothing more", async () => {
+    store.setWindowState("win-1", "MAXIMIZED");
+    m.redraw.sync();
+    tap(control("restore"));
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-window-state")).toBe("NORMAL");
+    await waitOutTheRest();
+    expect(document.querySelector(SIZE_MENU)).toBeNull();
+  });
+});
+
 describe("a page's word that an agent is working in it", () => {
   recordResizeObservers();
   afterEach(resetEmbedderRelayForTesting);
@@ -1542,6 +2133,108 @@ describe("a page's word that an agent is working in it", () => {
   });
 });
 
+describe("the agent's character flown from a page into the floating avatar", () => {
+  const floatingBuddy = appRecord("buddy", {
+    pin: { path: "/", style: "avatar", scope: "linked", default_mode: "floating" },
+  });
+
+  beforeEach(() => {
+    // The character asks whether the user wants less motion as it is drawn, which jsdom cannot answer.
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    );
+    initEmbedderRelay();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    resetEmbedderRelayForTesting();
+    vi.unstubAllGlobals();
+  });
+
+  /** buddy's pinned window floating over the desktop as the agent's character, drawn at (900, 700), 48px across,
+   *  and win-1's page shown over its window; answers the floating entry. */
+  function floatTheCharacter(): HTMLElement {
+    socket.deliver().onAppsUpdated([appRecord("docs"), floatingBuddy]);
+    socket.deliver().onDesktopsUpdated([
+      desktopRecord("home", {
+        windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-9", "buddy", "/", { is_pinned: true })],
+      }),
+    ]);
+    socket.deliver().onAvatarSelectionChanged(IMBUE_CHARACTER_DESIGN_ID);
+    store.setBackdropSize({ width: 1000, height: 800 });
+    m.redraw.sync();
+    // Every box measures as empty under jsdom, and a page over a content box with no area is hidden.
+    const content = document.querySelector('[data-window-id="win-1"] [data-window-content]') as HTMLElement;
+    content.getBoundingClientRect = () => ({ left: 100, top: 60, width: 500, height: 400 }) as DOMRect;
+    m.redraw.sync();
+    const character = document.querySelector(FLOATING_CHARACTER_SELECTOR) as HTMLElement;
+    character.getBoundingClientRect = () => ({ left: 900, top: 700, width: 48, height: 48 }) as DOMRect;
+    return character.closest("[data-pinned-entry]") as HTMLElement;
+  }
+
+  function fromPage(data: Record<string, unknown>): void {
+    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
+    window.dispatchEvent(
+      new MessageEvent("message", { data, source: frame.contentWindow, origin: window.location.origin }),
+    );
+  }
+
+  /** Ask from win-1's page to fly the character it draws in ``box``; answers what the page was told. */
+  function askToFly(box: { left: number; top: number; width: number; height: number }): unknown[] {
+    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
+    const answers: unknown[] = [];
+    (frame.contentWindow as Window).postMessage = ((message: { type?: string; isTaken?: unknown }) => {
+      if (message.type === SHELL_AVATAR_FLIGHT_TAKEN) answers.push(message.isTaken);
+    }) as Window["postMessage"];
+    fromPage({ type: SHELL_AVATAR_FLIGHT, box });
+    return answers;
+  }
+
+  function flier(): HTMLElement | null {
+    return document.querySelector("[data-avatar-flight]");
+  }
+
+  it("keeps the avatar out of sight, where it is, while a page holds it", () => {
+    const entry = floatTheCharacter();
+
+    fromPage({ type: SHELL_AVATAR_HOLD, isHeld: true });
+    m.redraw.sync();
+    expect(entry.classList).toContain("invisible");
+
+    fromPage({ type: SHELL_AVATAR_HOLD, isHeld: false });
+    m.redraw.sync();
+    expect(entry.classList).not.toContain("invisible");
+  });
+
+  it("flies it from where the page drew it, the avatar out of sight until it lands, one flight at a time", () => {
+    const entry = floatTheCharacter();
+
+    expect(askToFly({ left: 300, top: 400, width: 96, height: 96 })).toEqual([true]);
+    expect(flier()?.style.transform).toBe("translate(300px, 400px) scale(2)");
+    expect(entry.classList).toContain("invisible");
+    expect(askToFly({ left: 300, top: 400, width: 96, height: 96 })).toEqual([false]);
+
+    vi.advanceTimersByTime(AVATAR_FLIGHT_MS);
+    m.redraw.sync();
+    expect(flier()).toBeNull();
+    expect(entry.classList).not.toContain("invisible");
+  });
+
+  it("refuses a flight from a box off the screen, and with no floating character to land as", () => {
+    floatTheCharacter();
+    expect(askToFly({ left: -200, top: 400, width: 96, height: 96 })).toEqual([false]);
+    expect(askToFly({ left: 300, top: window.innerHeight, width: 96, height: 96 })).toEqual([false]);
+
+    socket.deliver().onAvatarSelectionChanged("gummy-seal");
+    m.redraw.sync();
+    expect(askToFly({ left: 300, top: 400, width: 96, height: 96 })).toEqual([false]);
+    expect(flier()).toBeNull();
+  });
+});
+
 describe("a page's word that the workspace's first conversation is following its script", () => {
   recordResizeObservers();
   afterEach(resetEmbedderRelayForTesting);
@@ -1550,10 +2243,13 @@ describe("a page's word that the workspace's first conversation is following its
     initEmbedderRelay();
     const heard = vi.spyOn(tour, "noteFirstConversationPending");
     const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
-    for (const isPending of [true, false]) {
+    for (const [isPending, isTourAsked] of [
+      [true, false],
+      [false, true],
+    ]) {
       window.dispatchEvent(
         new MessageEvent("message", {
-          data: { type: SHELL_FIRST_CONVERSATION_STEP, isPending },
+          data: { type: SHELL_FIRST_CONVERSATION_STEP, isPending, isTourAsked },
           source: frame.contentWindow,
           origin: window.location.origin,
         }),
@@ -1561,9 +2257,54 @@ describe("a page's word that the workspace's first conversation is following its
     }
 
     expect(heard.mock.calls).toEqual([
-      [true, true],
-      [false, true],
+      [true, true, false],
+      [false, true, true],
     ]);
+  });
+
+  /** Post win-1's page's ``shell:start-tour`` to the shell. */
+  function askToStartTour(): void {
+    initEmbedderRelay();
+    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: SHELL_START_TOUR },
+        source: frame.contentWindow,
+        origin: window.location.origin,
+      }),
+    );
+  }
+
+  it("starts the tour for a page's shell:start-tour", () => {
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a page's shell:start-tour in a solo shell, which draws no tour", async () => {
+    unmountViews();
+    await mountApp({ isDetached: true, soloWindowId: "win-1" });
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).not.toHaveBeenCalled();
+    expect(tour.getState()).toEqual({ phase: "idle" });
+  });
+
+  it("ignores a page's shell:start-tour in the phone layout, which draws no tour either", () => {
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+    store.showOnPhone({ kind: "window", windowId: "win-1" });
+    m.redraw.sync();
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).not.toHaveBeenCalled();
+    expect(tour.getState()).toEqual({ phase: "idle" });
   });
 });
 
@@ -1627,6 +2368,192 @@ describe("a page's coach card", () => {
 
     expect(document.querySelector("[data-tour-coach]")).toBeNull();
     expect(tour.getState()).toEqual({ phase: "idle" });
+  });
+});
+
+describe("a text sent from the launcher's field", () => {
+  const buddy = appRecord("buddy", {
+    launch_paths: [
+      launchPathRecord({
+        id: "main",
+        label: "Send to buddy",
+        path: "/api/intake",
+        method: "POST",
+        params: ["message"],
+        text_param: "message",
+      }),
+    ],
+  });
+
+  beforeEach(() => {
+    offerApps(api, socket, [appRecord("docs"), buddy]);
+    m.redraw.sync();
+  });
+
+  function field(): HTMLElement {
+    return document.querySelector("[data-launcher-field]") as HTMLElement;
+  }
+
+  function input(): HTMLTextAreaElement {
+    return field().querySelector("textarea") as HTMLTextAreaElement;
+  }
+
+  function type(text: string): void {
+    input().focus();
+    input().value = text;
+    input().dispatchEvent(new InputEvent("input", { bubbles: true }));
+    m.redraw.sync();
+  }
+
+  /** Type ``text`` into the field and press Enter on the row it highlights, the primary text action. */
+  async function send(text: string): Promise<void> {
+    type(text);
+    pressEnter();
+    await settle();
+    m.redraw.sync();
+  }
+
+  function pressEnter(): void {
+    input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    m.redraw.sync();
+  }
+
+  function sends(): string[] {
+    return api.calls.filter((call) => call.startsWith("launch:home:buddy:main"));
+  }
+
+  function toasts(): string[] {
+    return [...document.querySelectorAll("[data-toast] .toast-message")].map((toast) => toast.textContent ?? "");
+  }
+
+  it("clears the field once the shell has taken it", async () => {
+    await send("hello there");
+    expect(sends()).toEqual([`launch:home:buddy:main:{"message":"hello there"}:new`]);
+    expect(input().value).toBe("");
+    expect(field().hasAttribute("data-sending")).toBe(false);
+    expect(store.isLauncherOpen()).toBe(false);
+    expect(toasts()).toEqual([]);
+  });
+
+  it("stays in the field when the send fails, with the user told why", async () => {
+    api.launchFailures.push(new Error("buddy answered the launch with 500 instead of a page path"));
+    await send("hello there");
+    expect(sends()).toHaveLength(1);
+    expect(input().value).toBe("hello there");
+    expect(field().hasAttribute("data-sending")).toBe(false);
+    expect(store.isLauncherOpen()).toBe(false);
+    expect(toasts()).toEqual(["Buddy couldn't open that. Try again."]);
+    // Still there to send again, which goes through.
+    pressEnter();
+    await settle();
+    m.redraw.sync();
+    expect(sends()).toHaveLength(2);
+    expect(input().value).toBe("");
+  });
+
+  it("is cleared, and the toast says the message was sent, when the app took it but its window couldn't be opened", async () => {
+    const sentence = "Your message was sent to Buddy, but its window couldn't be opened.";
+    api.launchFailures.push(
+      new HttpError(
+        readFailure({
+          status: 500,
+          body: {
+            detail: "buddy took the launch, but its window could not be recorded",
+            user_facing_message: sentence,
+            kind: "launched_not_opened",
+          },
+          rawText: null,
+          requestKind: "change",
+        }),
+      ),
+    );
+    await send("hello there");
+    expect(sends()).toHaveLength(1);
+    expect(input().value).toBe("");
+    expect(toasts()).toEqual([sentence]);
+    expect(store.toasts.current()[0].actions.map((action) => action.label)).not.toContain("Open Buddy");
+    // Enter on the cleared field sends nothing a second time.
+    pressEnter();
+    await settle();
+    expect(sends()).toHaveLength(1);
+  });
+
+  describe("while no app has taken it", () => {
+    const NOT_READY = "buddy answered the launch with 503 instead of a page path";
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("is held in the field while it is asked again, where another Enter sends nothing, and cleared once taken", async () => {
+      api.launchFailures.push(launchNotTaken(NOT_READY));
+      await send("hello there");
+      expect(sends()).toHaveLength(1);
+      expect(field().hasAttribute("data-sending")).toBe(true);
+      expect(input().value).toBe("hello there");
+      expect(input().readOnly).toBe(true);
+      expect(store.isLauncherOpen()).toBe(false);
+      pressEnter();
+      input().click();
+      await settle();
+      expect(sends()).toHaveLength(1);
+      expect(store.isLauncherOpen()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      m.redraw.sync();
+      expect(sends()).toHaveLength(2);
+      expect(input().value).toBe("");
+      expect(field().hasAttribute("data-sending")).toBe(false);
+      expect(toasts()).toEqual([]);
+    });
+
+    it("is sent once by keys and presses that land before the field is next drawn", async () => {
+      api.launchFailures.push(launchNotTaken(NOT_READY));
+      const secondary = launchPathRecord({ ...buddy.launch_paths[0], id: "other", label: "Send to another" });
+      offerApps(api, socket, [appRecord("docs"), { ...buddy, launch_paths: [...buddy.launch_paths, secondary] }]);
+      type("docs");
+      // The secondary chord sends the text; the Enter and the press after it reach the field as it was last drawn,
+      // where Enter would run the highlighted launch row and clear the field.
+      const area = input();
+      area.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+      area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      area.click();
+      await settle();
+      m.redraw.sync();
+      expect(api.calls.filter((call) => call.startsWith("launch:"))).toEqual([
+        `launch:home:buddy:other:{"message":"docs"}:new`,
+      ]);
+      expect(store.isLauncherOpen()).toBe(false);
+      expect(input().value).toBe("docs");
+      expect(field().hasAttribute("data-sending")).toBe(true);
+    });
+
+    it("gives up after its time with the text still in the field, and the user told", async () => {
+      api.launchFailures.push(...Array.from({ length: 100 }, () => launchNotTaken(NOT_READY)));
+      await send("hello there");
+      await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+      m.redraw.sync();
+      expect(input().value).toBe("hello there");
+      expect(input().readOnly).toBe(false);
+      expect(field().hasAttribute("data-sending")).toBe(false);
+      expect(toasts()).toEqual(["Buddy couldn't open that. Try again."]);
+    });
+  });
+
+  it("leaves a launch row as it was: the field is cleared at once", async () => {
+    type("docs");
+    api.refusal = "the shell is restarting";
+    pressEnter();
+    await settle();
+    m.redraw.sync();
+    expect(input().value).toBe("");
+    expect(toasts()).toEqual(["Docs couldn't open that."]);
   });
 });
 

@@ -21,8 +21,8 @@ export type PdfViewState =
 export interface PdfSessionOptions {
   path: string;
   send(message: PageMessage, transfer: Transferable[]): void;
-  /** The text of the viewer's code, or of PDF.js's worker. */
-  loadCode(which: "viewer" | "worker"): Promise<string>;
+  /** The text of PDF.js's worker. */
+  loadWorkerCode(): Promise<string>;
   fetch: Fetch;
   /** Follow a link out of the document as a link in the page itself would be. */
   followLink(url: string, isNewWindow: boolean): void;
@@ -41,14 +41,11 @@ export class PdfSession {
 
   async receive(message: FrameMessage): Promise<void> {
     switch (message.type) {
-      case "booted":
-        await this.attempt(async () => this.send({ type: "code", code: await this.options.loadCode("viewer") }));
-        return;
       case "ready":
         await this.attempt(async () => {
           const [opening, worker] = await Promise.all([
             openRanged(this.options.path, this.options.fetch),
-            this.options.loadCode("worker"),
+            this.options.loadWorkerCode(),
           ]);
           this.opening = opening;
           const initial = opening.initial.buffer;
@@ -89,6 +86,11 @@ export class PdfSession {
         this.options.followLink(message.url, message.isNewWindow);
         return;
     }
+  }
+
+  /** The viewer's code could not be loaded, in the server's words. */
+  codeFailed(error: unknown): void {
+    this.update({ status: "failed", reason: "read", message: messageOf(error) });
   }
 
   /** The frame left the document it was given, so nothing it says or is sent can be trusted to be the viewer's. */

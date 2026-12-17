@@ -2,7 +2,10 @@
 
 Read this when you need to change something `scaffold_flask_lib.py` wrote other
 than the app's routes (its dependencies, how its program runs, a credential),
-or when the scaffolder or the app's start fails. `<package>` is the app's name
+or when the scaffolder or the app's start fails. `app_build.py start` runs the
+scaffolder with `--start` and takes its other flags as they are, for a build
+`app_build.py launch` began; a design-first
+ask runs the scaffolder itself, as below. `<package>` is the app's name
 with underscores for hyphens.
 
 ## Contents
@@ -35,8 +38,15 @@ generates its supervisord program file.
 
 Required:
 
-- `--name`: the app's name, to step 2's naming rule in SKILL.md. Registering
-  the app also refuses a name that another app, a program in
+- `--name`: the app's name. Kebab-case: lowercase letters and digits with
+  single hyphens, starting with a letter, at most 32 characters. It seeds the
+  hostname label of the app's origin, so it must not start with `host-` or
+  `agent-` (workspace hostname coordinates) or be `localhost`, `auth` or
+  `machine` (the workspace's machine row), nor the first label of a
+  standalone service (`share`, `app`, `owner`, `vm`, `host`, `env`, `agent`,
+  `github`), which would claim that service as its sidecar, nor a name the
+  template uses (`system-interface`, `terminal`, `bootstrap` and the like).
+  Registering the app also refuses a name that another app, a program in
   `system/supervisord.conf` or any `system/supervisord.conf.d/*.conf`, or a
   console script already holds. And the name must not be another app's name
   with a hyphen and more after it, nor may another app's name be this one
@@ -47,7 +57,7 @@ Required:
 - `--description`: the manifest's `description`; SKILL.md's step 3 says what
   to write. The visiting-agent primer shows it, the app's API document carries
   it, and it becomes the `pyproject.toml` description.
-- `--icon-file`: the icon drawn in step 2 (`.svg` only). It is copied to
+- `--icon-file`: the icon drawn in step 3 (`.svg` only). It is copied to
   `system/apps/<package>/icon.svg`, named by the manifest, and registered on
   every start.
 
@@ -119,9 +129,12 @@ the built-in packages), so the app's dependencies never move the chat's or
 another app's.
 
 - `app.toml` -- the app's manifest: its registered `name`, `display_name`,
-  `description`, `api_schema_path`, `icon`, `priority`, `program` and
-  `stop_when_no_windows`. What each field means and when to change it is in
-  `.agents/shared/references/apps/manifest.md`.
+  `description`, `api_schema_path`, `icon`, `priority`, `program`,
+  `internal` and `stop_when_no_windows`. What each field means and when to
+  change it is in `.agents/shared/references/apps/manifest.md`. `internal =
+  true` keeps the app, a sketch until it goes real, off every launcher,
+  desktop and share surface; leave it to `app_build.py go-real`, which
+  deletes it as the real app takes the sketch's place.
 - `icon.svg` -- the icon passed as `--icon-file`, named by the manifest and
   registered on every start.
 - `pyproject.toml` -- the app is a **standalone uv project**, not a root
@@ -141,9 +154,16 @@ another app's.
 - `.venv` -- the app's own venv, a link to a directory beside the uv cache
   (`system/scripts/workspace_bare_scripts/venv_links.py`).
 - `src/<package>/__init__.py` -- empty.
-- `src/<package>/runner.py` -- the app, a synchronous Flask starter. What it
-  sets up and the rules its code follows are in
-  `.agents/shared/references/apps/code.md`.
+- `src/<package>/runner.py` -- the app, a synchronous Flask starter. It
+  serves the page, the page's files, a health route, and a web app manifest
+  with PNG icons rendered from `icon.svg` (with `resvg-py`), so the app
+  installs to a phone's home screen. What it sets up and the
+  rules its code follows are in `.agents/shared/references/apps/code.md`.
+- `src/<package>/assets/` -- the page's own files: `page.html`, `page.css`
+  and `page.js`, a placeholder to begin with, and the two scripts that make
+  the app a sketch, `sketch.js` and `sketch_routes.js`
+  (`sketch-content.md`, beside this file). The page loads `sketch.js` only
+  while that file exists.
 - `src/<package>/runner_test.py` -- the one test every app starts with: its API
   document at `/api/schema` says what its manifest says and covers every route
   (`.agents/shared/references/apps/api-schema.md`).

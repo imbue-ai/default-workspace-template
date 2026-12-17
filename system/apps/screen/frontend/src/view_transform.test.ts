@@ -68,3 +68,30 @@ describe("the view transform", () => {
     expect(back).toEqual(IDENTITY_TRANSFORM);
   });
 });
+
+describe("the top anchor", () => {
+  it("puts the fitted video at the top of a taller stage, and maps the band below it to nothing", () => {
+    const stage = { width: 1000, height: 1000 };
+    const fitted = fittedVideoRect(stage, SCREEN, "top");
+    expect(fitted).not.toBeNull();
+    expect(fitted!.top).toBe(0);
+    expect(fitted!.left).toBeCloseTo(0);
+    expect(fitted!.height).toBeCloseTo(562.5);
+    expect(screenPointFromStagePoint({ x: 0, y: 0 }, stage, SCREEN, IDENTITY_TRANSFORM, "top")).toEqual({
+      x: 0,
+      y: 0,
+    });
+    expect(screenPointFromStagePoint({ x: 500, y: 281.25 }, stage, SCREEN, IDENTITY_TRANSFORM, "top")).toEqual({
+      x: 960,
+      y: 540,
+    });
+    expect(screenPointFromStagePoint({ x: 500, y: 700 }, stage, SCREEN, IDENTITY_TRANSFORM, "top")).toBeNull();
+    // Centred, the same point is inside the video.
+    expect(screenPointFromStagePoint({ x: 500, y: 700 }, stage, SCREEN)).not.toBeNull();
+  });
+
+  it("changes nothing in a stage the video fills top to bottom", () => {
+    const stage = { width: 1000, height: 400 };
+    expect(fittedVideoRect(stage, SCREEN, "top")).toEqual(fittedVideoRect(stage, SCREEN, "center"));
+  });
+});

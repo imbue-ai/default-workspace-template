@@ -1,6 +1,7 @@
 /**
  * Record factories for the frontend tests: an app as the shell lists it (and one shaped like the
- * chat's manifest), a desktop, a shortcut, a window, a placement, a launch path, a client record, a layout,
+ * chat's manifest), a desktop, a shortcut, a window, a placement, a launch path (and the one about an app), a
+ * client record, a layout,
  * the avatar state, the theme metrics, a connected user, and the update notice as the shell sends it.
  * Each takes overrides so a test spells only what it is about.
  */
@@ -19,6 +20,7 @@ import type {
   UpdateNoticeWire,
   WindowRecord,
 } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { cascadeFrame } from "../geometry/frames";
 import type { ThemeMetrics } from "../theme/metrics";
 import type { AvatarState } from "../reducers/desktopState";
@@ -74,6 +76,7 @@ export function appRecord(name: string, overrides: Partial<AppRecord> = {}): App
     default_shortcuts: [{ launch: "new", mode: "focus" }],
     launcher_rank: null,
     pin: null,
+    window: STANDARD_WINDOW_SETTINGS,
     message_handlers: [],
     is_running: true,
     share_url: null,
@@ -120,6 +123,22 @@ export function chatLikeAppRecord(name: string, overrides: Partial<AppRecord> = 
         draft_param: "message",
       }),
     ],
+    ...overrides,
+  });
+}
+
+/** A POST launch path shaped like the chat manifest's ``app-chat``: about an app, which a window's "Chat about this
+ *  app" runs with no text and a page's ``shell:ask-agent`` runs with the ask's text as ``message``. */
+export function appChatLaunchPathRecord(overrides: Partial<LaunchPath> = {}): LaunchPath {
+  return launchPathRecord({
+    id: "app-chat",
+    label: "Chat about this app",
+    path: "/api/chats/intake",
+    method: "POST",
+    params: ["app", "app_display_name", "message"],
+    presets: { target: "app_chat" },
+    text_param: "message",
+    app_params: { name: "app", display_name: "app_display_name" },
     ...overrides,
   });
 }
@@ -187,6 +206,7 @@ export function themeRecord(id: string, overrides: Partial<ThemeRecord> = {}): T
     problems: [],
     revision: `rev-${id}`,
     chrome: STANDARD_CHROME,
+    workspaceColor: id === "standard",
     icons:
       id === "standard"
         ? null
@@ -207,7 +227,7 @@ export function themeRecord(id: string, overrides: Partial<ThemeRecord> = {}): T
 
 /** A catalog of the standard theme and the named ones, with no workspace default. */
 export function themeCatalog(...records: ThemeRecord[]): ThemeCatalog {
-  return { default: null, themes: [themeRecord("standard"), ...records] };
+  return { default: null, themes: [themeRecord("standard"), ...records], workspaceColor: null };
 }
 
 /** A focus-mode shortcut for an app's ``new`` launch path, in the cell given. */
@@ -299,6 +319,8 @@ export function themeMetricsRecord(overrides: Partial<ThemeMetrics> = {}): Theme
     gridInset: 16,
     windowMinWidth: 320,
     windowMinHeight: 240,
+    compactWindowMinWidth: 200,
+    compactWindowMinHeight: 120,
     titleMinVisible: 120,
     snapThreshold: 16,
     unsnapDistance: 12,

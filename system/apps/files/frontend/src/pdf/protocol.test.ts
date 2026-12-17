@@ -61,8 +61,8 @@ describe("what the PDF frame may ask of the page", () => {
   });
 
   it("reads the document's state and the frame's progress", () => {
-    expect(readFrameMessage({ type: "booted" })).toEqual({ type: "booted" });
     expect(readFrameMessage({ type: "ready" })).toEqual({ type: "ready" });
+    expect(readFrameMessage({ type: "booted" })).toBeNull();
     expect(readFrameMessage({ type: "view", pageCount: 3, page: 2, scale: 1.25 })).toEqual({
       type: "view",
       pageCount: 3,

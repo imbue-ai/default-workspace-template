@@ -35,7 +35,7 @@ from workspace_update_control.protocol import (
     USER_TIMEZONE_FILE_PATH,
 )
 
-# A channel is named in a URL (``<feed>/<channel>-web.json``), so it is held to what a file name's stem can be.
+# A channel is named in a URL (``<feed>/<channel>-workspace.json``), so it is held to what a file name's stem can be.
 _CHANNEL_PATTERN: Final[re.Pattern[str]] = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _FEED_URL_PATTERN: Final[re.Pattern[str]] = re.compile(r"https?://\S+")
 _LAST_HOUR_OF_THE_DAY: Final[int] = 23

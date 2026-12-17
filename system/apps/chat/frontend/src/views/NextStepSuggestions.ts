@@ -35,11 +35,6 @@ export function followNextStepSuggestions(shownChatId: () => string | null): () 
   return () => removeSuggestionsUpdatedListener(rereadOnPush);
 }
 
-/** Whether next-step suggestions are switched off, as far as the page knows: not while the settings still load. */
-export function isNextStepSwitchedOff(): boolean {
-  return isSuggestionSwitchOn(SUGGESTION_SWITCHES.next_step) === false;
-}
-
 /** What the page knows of the chat now, for deciding which of its sets is drawn where. */
 export function nextStepFacts(chatId: string): NextStepFacts {
   return {

@@ -27,6 +27,7 @@ from routines.data_types import RoutineRow
 from routines.data_types import RunRecord
 from routines.data_types import RunResult
 from routines.data_types import RunStartReceipt
+from routines.data_types import WakeInFlight
 from routines.data_types import WakeOutcome
 from routines.definitions import describe_validation_error
 from routines.definitions import once_moment_from_text
@@ -35,6 +36,7 @@ from routines.errors import DefinitionValidationError
 from routines.errors import DuplicateRoutineError
 from routines.errors import RoutineNotFoundError
 from routines.errors import RoutinesError
+from routines.errors import RoutinesPausedError
 from routines.errors import RunInFlightError
 from routines.errors import RunNotFoundError
 from routines.migrate import live_cron_dir_from_environment
@@ -47,9 +49,11 @@ from routines.primitives import RunId
 from routines.primitives import RunOutcome
 from routines.primitives import RunTrigger
 from routines.primitives import Weekday
+from routines.run_results import report_failure
 from routines.runner import ROUTINE_ID_ENV
 from routines.runner import RUN_DIR_ENV
 from routines.runner import RUN_ID_ENV
+from routines.runner import wake_request_id
 from routines.service import DEFAULT_RUN_LIMIT
 from routines.service import RoutinesService
 from routines.service import build_service
@@ -58,6 +62,8 @@ JSON_FORMAT: Final[str] = "json"
 HUMAN_FORMAT: Final[str] = "human"
 # How long a wake outside any defined routine waits for the agent's turn.
 DEFAULT_WAKE_TIMEOUT: Final[str] = "1h"
+# The chat a chat app's agent belongs to, which every agent it creates carries in its environment.
+CHAT_ID_ENV: Final[str] = "MINDS_CHAT_ID"
 # A wake inside a run stops this much before the run's own deadline, so it can interrupt the chat and write
 # its result before the runner stops the run's process group.
 WAKE_MARGIN_BEFORE_RUN_DEADLINE: Final[timedelta] = timedelta(seconds=30)
@@ -109,6 +115,15 @@ def wake_run_result(outcome: WakeOutcome, wanted_id: RoutineId, run_routine_id: 
         outcome=outcome.outcome,
         warnings=outcome.warnings,
     )
+
+
+@pure
+def resumed_wake_of(current: CurrentRun | None, run_id: RunId) -> WakeInFlight | None:
+    """The chat's turn the run a pause stopped was waiting on, when ``run_id`` is the run in flight that took it
+    over and has not yet waited on a turn of that chat itself (which clears it); None otherwise."""
+    if current is None or current.run_id != run_id or current.resumes is None:
+        return None
+    return current.resumes.wake
 
 
 @pure
@@ -165,8 +180,12 @@ def _row_line(row: RoutineRow) -> str:
 
 
 def _run_line(run: RunRecord) -> str:
+    requester = f"  from chat {run.requesting_chat_id}" if run.requesting_chat_id else ""
     summary = f"  {run.summary}" if run.summary else ""
-    return f"{run.run_id}  {run.started_at:%Y-%m-%d %H:%M}  {run.trigger.lower():9} {run.outcome_text:14} {run.duration_text}{summary}"
+    return (
+        f"{run.run_id}  {run.started_at:%Y-%m-%d %H:%M}  {run.trigger.lower():9} {run.outcome_text:14} "
+        f"{run.duration_text}{requester}{summary}"
+    )
 
 
 def _fail(message: str) -> NoReturn:
@@ -419,21 +438,36 @@ def disable_command(routine_id: str) -> None:
     hidden=True,
     help="The run id the tick or the app minted for this run, so its receipt names what they started",
 )
-def run_command(routine_id: str, is_waited: bool, trigger: str, run_id: str | None) -> None:
-    """Run a routine now. Without --wait the run goes on in the background and its id is printed."""
+@click.option(
+    "--requesting-chat-id",
+    envvar=CHAT_ID_ENV,
+    default=None,
+    hidden=True,
+    help="The chat whose agent asked for this manual run; read from the agent's environment",
+)
+def run_command(
+    routine_id: str, is_waited: bool, trigger: str, run_id: str | None, requesting_chat_id: str | None
+) -> None:
+    """Run a routine now. Without --wait the run goes on in the background and its id is printed. Run from a
+    chat's agent, the run is recorded as that chat's."""
     service = _service()
     run_trigger = RunTrigger(trigger.upper())
+    # A scheduled run is the tick's, even when an agent's shell ran the tick; an empty id names no chat.
+    requester = (requesting_chat_id or None) if run_trigger is RunTrigger.MANUAL else None
     if not is_waited and run_trigger is RunTrigger.MANUAL and run_id is None:
         try:
-            receipt = service.start_run_detached(RoutineId(routine_id))
+            receipt = service.start_run_detached(RoutineId(routine_id), requester)
         except RoutinesError as e:
             _fail(str(e))
         click.echo(receipt.model_dump_json())
         return
     try:
-        event = service.runner.run(RoutineId(routine_id), run_trigger, _run_id_of(run_id) if run_id else None)
-    except RunInFlightError as e:
-        # The tick found the lock free a moment ago; a run that started since is the one that counts.
+        event = service.runner.run(
+            RoutineId(routine_id), run_trigger, _run_id_of(run_id) if run_id else None, requester
+        )
+    except (RunInFlightError, RoutinesPausedError) as e:
+        # The tick found the lock free and routines running a moment ago; a run that started since is the one that
+        # counts, and a pause that began since holds the run back until it lifts.
         if run_trigger is RunTrigger.SCHEDULED:
             return
         _fail(str(e))
@@ -492,6 +526,18 @@ def log_command(routine_id: str, run_id: str | None) -> None:
     click.echo(text, nl=False)
 
 
+@routines.command("fix-brief")
+@click.argument("routine_id")
+def fix_brief_command(routine_id: str) -> None:
+    """Print the brief the Routines app's "Fix it" button opens a chat on: the routine, what is wrong, where to
+    look, its recent runs and the last finished run's output."""
+    try:
+        brief = _service().fix_brief(RoutineId(routine_id))
+    except RoutinesError as e:
+        _fail(str(e))
+    click.echo(brief)
+
+
 @routines.command("remove")
 @click.argument("routine_id")
 def remove_command(routine_id: str) -> None:
@@ -523,33 +569,66 @@ def remove_command(routine_id: str) -> None:
     help=f"How long to wait for the agent's turn; the routine's timeout, else {DEFAULT_WAKE_TIMEOUT}",
 )
 def wake_command(skill: str, routine_id: str | None, title: str | None, timeout: str | None) -> None:
-    """Wake the routine's chat with /<skill> and wait for the turn; inside a run, the chat and a waiting agent are
-    recorded on the run and the agent's summary becomes the run's."""
-    service = _service()
-    raw_run_id = os.environ.get(RUN_ID_ENV, "")
+    """Start a new recurrence of the routine's chat with /<skill> and wait for the turn; inside a run, the chat and a
+    waiting agent are recorded on the run and the agent's summary becomes the run's."""
     try:
-        wanted_id = RoutineId(routine_id or os.environ.get(ROUTINE_ID_ENV) or skill)
-        run_id = _run_id_of(raw_run_id) if raw_run_id else None
-        definition = _definition_if_any(service, wanted_id)
-        defaults = wake_defaults(definition, wanted_id, title, timeout)
-        wait = defaults.timeout.timedelta
-        run_routine_id = run_routine_of(run_id, os.environ, wanted_id)
-        if run_id is not None and run_routine_id is not None:
-            # Inside a run the wait never reaches past the run's own time, whatever the flag says.
-            run_definition = _definition_if_any(service, run_routine_id)
-            run_timeout = run_definition.timeout.timedelta if run_definition is not None else wait
-            wait = wait_within_run(
-                service.states.read(run_routine_id).current_run, run_id, run_timeout, wait, service.clock.now()
-            )
-        outcome = service.runner.wake(wanted_id, run_id, run_routine_id, defaults.title, skill, wait)
+        outcome = wake_routine_chat(_service(), skill, routine_id, title, timeout, os.environ)
     except RoutinesError as e:
         _fail(str(e))
-    run_dir = os.environ.get(RUN_DIR_ENV, "")
-    if run_dir:
-        result = wake_run_result(outcome, wanted_id, os.environ.get(ROUTINE_ID_ENV, ""))
-        (Path(run_dir) / RESULT_FILENAME).write_text(result.model_dump_json(), encoding="utf-8")
     click.echo(f"{outcome.outcome.lower()}: {outcome.summary}")
     sys.exit(0 if outcome.outcome is RunOutcome.SUCCEEDED else 1)
+
+
+def wake_routine_chat(
+    service: RoutinesService,
+    skill: str,
+    routine_id: str | None,
+    title: str | None,
+    timeout: str | None,
+    environ: Mapping[str, str],
+) -> WakeOutcome:
+    """Start a new recurrence of a routine's chat with /<skill> and wait for the agent's turn: what ``routines
+    wake`` does, for a command of a routine that decides for itself whether to wake one. The routine is the one
+    named, else the one the run in ``environ`` belongs to, else the one named like the skill. Inside a run the
+    wait stops short of the run's own deadline, and the run's result file is written from the outcome."""
+    raw_run_id = environ.get(RUN_ID_ENV, "")
+    wanted_id = RoutineId(routine_id or environ.get(ROUTINE_ID_ENV) or skill)
+    run_id = _run_id_of(raw_run_id) if raw_run_id else None
+    definition = _definition_if_any(service, wanted_id)
+    defaults = wake_defaults(definition, wanted_id, title, timeout)
+    wait = defaults.timeout.timedelta
+    run_routine_id = run_routine_of(run_id, environ, wanted_id)
+    resumed_wake: WakeInFlight | None = None
+    if run_id is not None and run_routine_id is not None:
+        # Inside a run the wait never reaches past the run's own time, whatever the flag says.
+        run_definition = _definition_if_any(service, run_routine_id)
+        run_timeout = run_definition.timeout.timedelta if run_definition is not None else wait
+        current = service.states.read(run_routine_id).current_run
+        wait = wait_within_run(current, run_id, run_timeout, wait, service.clock.now())
+        resumed_wake = resumed_wake_of(current, run_id)
+    outcome = service.runner.wake(
+        wanted_id, wake_request_id(None), run_id, run_routine_id, defaults.title, skill, wait, resumed_wake
+    )
+    run_dir = environ.get(RUN_DIR_ENV, "")
+    if run_dir:
+        result = wake_run_result(outcome, wanted_id, environ.get(ROUTINE_ID_ENV, ""))
+        (Path(run_dir) / RESULT_FILENAME).write_text(result.model_dump_json(), encoding="utf-8")
+    return outcome
+
+
+@routines.command("report-failure")
+@click.argument("summary")
+def report_failure_command(summary: str) -> None:
+    """Record that this run's work failed although its command exits 0 or its agent answers, with one line saying
+    why: run from a routine's command, or by the agent of a routine's chat before its last message."""
+    service = _service()
+    try:
+        said = report_failure(
+            service.paths, service.states, summary, os.environ.get(RUN_DIR_ENV, ""), os.environ.get(CHAT_ID_ENV, "")
+        )
+    except RoutinesError as e:
+        _fail(str(e))
+    click.echo(said)
 
 
 @routines.command("tick")
@@ -560,6 +639,36 @@ def tick_command() -> None:
         click.echo(f"started {started}")
     for reaped in report.reaped:
         click.echo(f"closed off the dead run of {reaped}")
+    if report.is_paused:
+        click.echo("routines are paused while the workspace's update applies")
+
+
+@routines.command("pause-for-update")
+def pause_for_update_command() -> None:
+    """Pause routines while the workspace's update applies: no run starts until resume-after-update, and every run
+    in flight is stopped, to run again after. The update's own step, run by its lead."""
+    try:
+        report = _service().runner.pause_for_update()
+    except RoutinesError as e:
+        _fail(str(e))
+    for paused in report.paused:
+        click.echo(f"Paused {paused.title} ({paused.routine_id}): its run stopped, and runs again after the update.")
+    for unstopped in report.unstopped:
+        click.echo(f"error: the run {unstopped.run_id} of {unstopped.routine_id} would not stop", err=True)
+    if not report.paused and not report.unstopped:
+        click.echo("Paused routines; none was running.")
+    if report.unstopped:
+        sys.exit(1)
+
+
+@routines.command("resume-after-update")
+def resume_after_update_command() -> None:
+    """Lift the pause the workspace's update took, so what it stopped and what fell due meanwhile runs at the next
+    tick."""
+    if _service().runner.resume_after_update():
+        click.echo("Routines run again.")
+    else:
+        click.echo("Routines were not paused.")
 
 
 @routines.command("migrate-cron")

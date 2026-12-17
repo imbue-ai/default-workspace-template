@@ -8,18 +8,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const verbs = vi.hoisted(() => ({
   stopChat: vi.fn(async (_chatId: string) => undefined),
   startChat: vi.fn(async (_chatId: string) => undefined),
+  restartChat: vi.fn(async (_chatId: string) => undefined),
   renameChat: vi.fn(async (_chatId: string, _title: string) => undefined),
   makeMainChat: vi.fn(async (_chatId: string) => undefined),
   // A delete still under way: it never settles within the test.
   destroyChat: vi.fn((_chatId: string) => new Promise<undefined>(() => undefined)),
 }));
-vi.mock("./verbs", () => verbs);
+vi.mock("./verbs", async (importActual) => ({ ...(await importActual<typeof import("./verbs")>()), ...verbs }));
 
 import m from "mithril";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatHeader } from "./ChatHeader";
 import { chatRailAttrsFixture } from "./chatRailAttrsFixture";
 import { chatRowFixture } from "./chatRowFixture";
+import { RootConfirmView } from "./rootConfirm";
 import type { ChatRow } from "./rows";
 
 // The workspace's only chat, so its main chat too.
@@ -38,14 +40,15 @@ afterEach(() => {
 
 describe("the chat header", () => {
   it("offers the row's verbs, and moves off the only chat as its delete starts", () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     root = document.createElement("div");
     document.body.appendChild(root);
     const onPick = vi.fn<(chatId: string | null) => void>();
     const context = chatRailAttrsFixture({ rows: [ONLY_CHAT], selectedChatId: ONLY_CHAT.chatId, onPick });
     m.mount(root, {
-      view: () =>
+      view: () => [
         m(ChatHeader, { row: ONLY_CHAT, context, isListOpen: false, onOpenList: () => undefined, isTouch: true }),
+        m(RootConfirmView),
+      ],
     });
 
     root.querySelector<HTMLElement>("[data-chat-header-menu]")?.click();
@@ -54,12 +57,16 @@ describe("the chat header", () => {
     const menuRows = [...document.querySelectorAll<HTMLElement>(".chat-header-menu [data-menu-row]")];
     expect(menuRows.map((menuRow) => menuRow.getAttribute("data-menu-row"))).toEqual([
       "rename",
+      "restart",
       "delete",
       "copy-reference",
       "explain-element",
       "modify-element",
     ]);
     document.querySelector<HTMLElement>('.chat-header-menu [data-menu-row="delete"]')?.click();
+    m.redraw.sync();
+    expect(verbs.destroyChat).not.toHaveBeenCalled();
+    document.querySelector<HTMLElement>(".destroy-dialog-btn-destroy")?.click();
     m.redraw.sync();
 
     expect(verbs.destroyChat).toHaveBeenCalledTimes(1);
@@ -124,8 +131,20 @@ describe("the chat header", () => {
   });
 
   it.each([
-    { device: "a touchscreen", isTouch: true, height: "h-11", otherHeight: "h-9", buttonSize: "size-9" },
-    { device: "a mouse", isTouch: false, height: "h-9", otherHeight: "h-11", buttonSize: "size-7" },
+    {
+      device: "a touchscreen",
+      isTouch: true,
+      height: "h-control-touch",
+      otherHeight: "h-control-md",
+      buttonSize: "size-control-touch",
+    },
+    {
+      device: "a mouse",
+      isTouch: false,
+      height: "h-control-md",
+      otherHeight: "h-control-touch",
+      buttonSize: "size-control-sm",
+    },
   ])("is $height with $buttonSize buttons under $device", ({ isTouch, height, otherHeight, buttonSize }) => {
     root = document.createElement("div");
     document.body.appendChild(root);

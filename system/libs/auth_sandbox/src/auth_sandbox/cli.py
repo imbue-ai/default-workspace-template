@@ -25,6 +25,7 @@ from auth_sandbox.latchkey_adapter import (
     LatchkeyAdapter,
     SubprocessLatchkeyRunner,
     SystemClock,
+    XdotoolBrowserWindow,
 )
 from auth_sandbox.primitives import (
     CLAIM_PATH,
@@ -94,6 +95,8 @@ def _build_sign_in_dependencies(
         ),
         runner=SubprocessLatchkeyRunner(),
         environment=environment,
+        browser_window=XdotoolBrowserWindow(environment=environment),
+        clock=SystemClock(),
     )
 
 

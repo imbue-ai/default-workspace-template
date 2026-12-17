@@ -22,15 +22,17 @@
  *
  * Before the agent's turn starts, the row stands for the user's send (contract A1/A2): a send
  * waiting on the agent to come up says "Connecting to <model> on <provider>…" (the backend's
- * ``is_connecting``), and any other send still in flight shows the row's dot at once, captioned
- * "Sending to <harness>…" only if it is still in flight after `SENDING_LABEL_AFTER_MS`. Both
+ * ``is_connecting``), or "Waking up <model> on <provider>…" when the send is starting a stopped
+ * agent (``is_waking_up``, or at once for a send to a chat the snapshot shows stopped), and any
+ * other send still in flight shows the row's dot at once, captioned "Sending to <harness>…" only
+ * if it is still in flight after `SENDING_LABEL_AFTER_MS`. Both
  * are the Sending state drawn on the agent's side; neither resolves anything, and both give way
  * as soon as the backend reports the turn. Once the agent's turn ends the row goes, though its
  * harness may still be closing it (Claude's Stop hooks): the reply is in, so the done mark under
  * it (`TurnDoneMark`) takes over at once.
  *
- * The TOOL_RUNNING caption is read straight off the tool call: the harness's own
- * parser labelled it, so this view needs no notion of which harness is running.
+ * The TOOL_RUNNING caption is the one on the call the backend reports running: the harness's
+ * own parser labelled it, so this view needs no notion of which harness is running.
  * A null ``activity_state`` means the server has no per-agent activity tracking
  * for this chat (provisional chats, remote agents) -- the strip collapses.
  *
@@ -52,11 +54,11 @@ import m from "mithril";
 import { activityDotClass, type ActivityDotTone } from "@imbue/workspace-ui/src/components/activityDot";
 import type { CompactionCause, ToolCall, TranscriptEvent } from "../models/Response";
 import { COMPACTING_STATE, isWorkingActivityState } from "../models/activityState";
-import { getChatById, getQueuedMessagesForChat } from "../models/Chats";
-import { getEventsForChat, hasMoreAfter } from "../models/Response";
+import { getChatById, getQueuedMessagesForChat, type RunningToolCall } from "../models/Chats";
+import { getEventsForChat } from "../models/Response";
 import { getOutgoingMessages, opensTurnWithHeldSends, sentAtOfArrival } from "../models/OutgoingMessages";
 import { BackgroundTasksLine } from "./BackgroundTasksLine";
-import { connectingLabel, isChatConnecting } from "./ConnectingIndicator";
+import { connectingLabel, isChatConnecting, isChatWakingUp } from "./ConnectingIndicator";
 import { harnessLabel } from "./harness-labels";
 import { heldSendsShownElsewhere } from "./HeldSendView";
 import { railNodeAttrs } from "./agent-rail";
@@ -65,44 +67,29 @@ import { resolutionRequestIdOf } from "./message-classification";
 import { hasShellResolutionSince, shellResolutionArrivalFor } from "./permission-card";
 import { formatElapsed, latestTurnSpan, type TurnSpan } from "./turnTiming";
 
-/**
- * Find the most recent assistant tool call whose tool_call_id has no matching
- * tool_result event. Returns null if none. (Harness-agnostic: both parsers emit the
- * same ``assistant_message`` / ``tool_result`` shape.)
- */
-function pendingToolCall(events: TranscriptEvent[]): ToolCall | null {
-  const resolved = new Set<string>();
+/** The call with this id among the held events, or null when none of them made it. */
+function toolCallById(events: readonly TranscriptEvent[], toolCallId: string): ToolCall | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
-    if (e.type === "tool_result" && e.tool_call_id) {
-      resolved.add(e.tool_call_id);
-      continue;
-    }
-    if (e.type === "assistant_message" && e.tool_calls && e.tool_calls.length > 0) {
-      for (let j = e.tool_calls.length - 1; j >= 0; j--) {
-        const tc = e.tool_calls[j];
-        if (!resolved.has(tc.tool_call_id)) {
-          return tc;
-        }
-      }
-    }
+    if (e.type !== "assistant_message" || !e.tool_calls) continue;
+    const call = e.tool_calls.find((tc) => tc.tool_call_id === toolCallId);
+    if (call !== undefined) return call;
   }
   return null;
 }
 
-/** The in-flight tool caption, as labelled by the harness that produced the call. */
-export function labelForToolCall(tc: ToolCall): string {
-  return tc.caption_label || "Running tool…";
+/** The in-flight tool caption, as labelled by the harness that produced the call (a transcript call, or the one the
+ *  backend reports running; null when it names none). */
+export function labelForToolCall(tc: Pick<ToolCall, "caption_label"> | RunningToolCall | null): string {
+  return tc?.caption_label || "Running tool…";
 }
 
-/** The call the agent is running right now: the latest call with no result, while the backend reports a tool
- *  running and the held window reaches the live end (short of it, the running call lies past the held events, whose
- *  last unanswered call only waits on a result the window stops before). Its chip on a stretch's line shows it
- *  running in place of the status row (see `isRunningCallInline`); a chip in a step's opened work leaves it to the
- *  status row. */
+/** The call the agent is running right now, as the backend reports it, when the held events include it. Its chip on a
+ *  stretch's line shows it running in place of the status row (see `isRunningCallInline`); a chip in a step's opened
+ *  work leaves it to the status row. */
 export function runningToolCall(chatId: string): ToolCall | null {
-  if (getChatById(chatId)?.active_agent.activity_state !== "TOOL_RUNNING" || hasMoreAfter(chatId)) return null;
-  return pendingToolCall(getEventsForChat(chatId));
+  const running = getChatById(chatId)?.active_agent.running_tool_call ?? null;
+  return running === null ? null : toolCallById(getEventsForChat(chatId), running.tool_call_id);
 }
 
 /** How long the turn running a tool has run, as the status row would say it, or null before that is worth saying. */
@@ -131,13 +118,13 @@ export function compactingLabel(cause: CompactionCause | null, hasQueuedMessages
 
 /**
  * Pick the user-facing label for a server-derived activity state. For TOOL_RUNNING
- * we consult the transcript for the in-flight tool and use its label; COMPACTING
+ * it is the caption of the call the backend reports running; COMPACTING
  * says who started it and whether a queued message waits on it; every other state is fixed
  * (or null = hide).
  */
 export function labelForActivityState(
   state: string | null | undefined,
-  events: TranscriptEvent[],
+  runningCall: RunningToolCall | null,
   hasQueuedMessages = false,
   compactionCause: CompactionCause | null = null,
 ): string | null {
@@ -145,11 +132,7 @@ export function labelForActivityState(
   if (state === "IDLE") return null;
   if (state === "THINKING") return "Thinking…";
   if (state === COMPACTING_STATE) return compactingLabel(compactionCause, hasQueuedMessages);
-  if (state === "TOOL_RUNNING") {
-    const pending = pendingToolCall(events);
-    if (pending !== null) return labelForToolCall(pending);
-    return "Running tool…";
-  }
+  if (state === "TOOL_RUNNING") return labelForToolCall(runningCall);
   return null;
 }
 
@@ -181,7 +164,7 @@ export const SENDING_LABEL_AFTER_MS = 1_500;
 // Marks the row of a send still on its way to the agent, for styling and tests. Like the wake-up
 // state, not one of the server's activity states: the row stands for the user's send.
 const SENDING_STATE = "SENDING";
-// The row of a send waiting for the agent to come up (``is_connecting``).
+// The row of a send waiting for the agent to come up (``is_connecting``, or a send to a stopped chat).
 const CONNECTING_STATE = "CONNECTING";
 // The row of a turn whose message is in the transcript but which the agent has not reported working on.
 const STARTING_STATE = "STARTING";
@@ -199,7 +182,7 @@ function renderStrip(
     {
       class:
         `agent-activity-indicator ${columnClass} flex min-h-5 items-center gap-1.5 pr-1 ` +
-        "text-(length:--font-size-helper) text-secondary",
+        "type-caption text-content-subtle",
       "data-state": state,
       role: "status",
       "aria-live": "polite",
@@ -208,13 +191,17 @@ function renderStrip(
       // The dot in an icon's box, so it sits on the stretch's line where a chip's icon does.
       m(
         "span",
-        { class: "flex size-[13px] shrink-0 items-center justify-center", ...railNodeAttrs("point") },
+        { class: "flex size-icon shrink-0 items-center justify-center", ...railNodeAttrs("point") },
         m("span", { class: `agent-activity-indicator__dot ${activityDotClass("h-1.5 w-1.5", dotTone)}` }),
       ),
       label === null ? null : m("span", { class: "agent-activity-indicator__label truncate" }, label),
       elapsed === null
         ? null
-        : m("span", { class: "agent-activity-indicator__elapsed shrink-0 tabular-nums text-faint" }, elapsed),
+        : m(
+            "span",
+            { class: "agent-activity-indicator__elapsed shrink-0 tabular-nums text-content-subtlest" },
+            elapsed,
+          ),
     ],
   );
 }
@@ -416,7 +403,7 @@ export function ActivityIndicator(): m.Component<ActivityIndicatorAttrs> {
   /** The row of a send not yet in a turn: waiting on the agent to come up, or still on its way. Null for neither. */
   const sendStrip = (chatId: string, columnClass: string, now: number): m.Vnode | null => {
     const sentAt = oldestSendingAt(chatId);
-    if (isChatConnecting(chatId)) {
+    if (isChatConnecting(chatId) || isChatWakingUp(chatId)) {
       if (sentAt !== null) scheduleTick(sentAt, now);
       // The amber dot: the agent is not up yet, which is a wait of its own rather than work.
       return renderStrip(connectingLabel(chatId), CONNECTING_STATE, columnClass, elapsedSince(sentAt, now), "warning");
@@ -463,7 +450,7 @@ export function ActivityIndicator(): m.Component<ActivityIndicatorAttrs> {
     const state = chat?.active_agent.activity_state ?? null;
     const label = labelForActivityState(
       state,
-      events,
+      chat?.active_agent.running_tool_call ?? null,
       getQueuedMessagesForChat(chatId).length > 0,
       chat?.active_agent.compaction_cause ?? null,
     );

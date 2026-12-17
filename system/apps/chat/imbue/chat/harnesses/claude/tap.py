@@ -281,7 +281,8 @@ def read_raw_tail(session_file: Path, baseline_size: int) -> list[str]:
     if last_newline == -1:
         return []
     complete = tail[: last_newline + 1].decode("utf-8", errors="replace")
-    return [line for line in complete.splitlines() if line.strip()]
+    # Not str.splitlines(): it also breaks a record at a U+2028 that JSON leaves unescaped.
+    return [line for line in complete.split("\n") if line.strip()]
 
 
 def compute_tail_facts(tail_lines: list[str]) -> _TailFacts:
@@ -437,10 +438,7 @@ def execute_claude_shoulder_tap(
     # it through mngr's locked message API, so holding it across ``press_chord`` would deadlock.
     with try_message_lock() as is_lock_held:
         if not is_lock_held:
-            return ClaudeTapResult(
-                status=ClaudeTapStatus.SEND_IN_FLIGHT,
-                detail="A message send to the agent is in flight; try the shoulder tap again.",
-            )
+            return ClaudeTapResult(status=ClaudeTapStatus.SEND_IN_FLIGHT)
         # Drain a queue that already flushed at natural turn end, then read the settled mirror.
         watcher.get_all_events()
         mirror_is_empty = len(watcher.get_queued_messages()) == 0

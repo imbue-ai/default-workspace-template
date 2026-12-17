@@ -223,6 +223,39 @@ describe("hoverTooltipAttrs", () => {
     unhoverTooltip(single);
   });
 
+  it("wears the danger banner's colours for a danger tooltip, and the inverse ones again for the next plain one", () => {
+    vi.useFakeTimers();
+    m.render(
+      root,
+      m(
+        "button",
+        { ...hoverTooltipAttrs("Upload failed", "below", { tone: "danger", detail: "Out of space" }) },
+        "Go",
+      ),
+    );
+    const failed = root.firstElementChild as HTMLElement;
+    hoverTooltip(failed);
+    const bubble = document.querySelector<HTMLElement>(".hover-tooltip")!;
+    expect(bubble.classList).toContain("bg-surface-danger");
+    expect(bubble.classList).not.toContain("bg-surface-inverse");
+    expect(bubble.getAttribute("data-tone")).toBe("danger");
+    expect(bubble.querySelector(".hover-tooltip-detail")?.classList).not.toContain("text-content-inverse-subtle");
+    unhoverTooltip(failed);
+
+    const plain = renderButton("Start");
+    hoverTooltip(plain);
+    expect(bubble.classList).toContain("bg-surface-inverse");
+    expect(bubble.classList).not.toContain("bg-surface-danger");
+    expect(bubble.hasAttribute("data-tone")).toBe(false);
+    unhoverTooltip(plain);
+  });
+
+  it("drops the tone attribute along with the text", () => {
+    expect(hoverTooltipAttrs(null, "below", { tone: "danger" })["data-hover-tooltip-tone"]).toBeNull();
+    expect(hoverTooltipAttrs("Failed", "below", { tone: "danger" })["data-hover-tooltip-tone"]).toBe("danger");
+    expect(hoverTooltipAttrs("Fine")["data-hover-tooltip-tone"]).toBeNull();
+  });
+
   it("follows a change to the second line alone while the bubble is up", async () => {
     vi.useFakeTimers();
     const render = (detail: string): HTMLElement => {
@@ -336,6 +369,27 @@ describe("hoverTooltipAttrs", () => {
     m.render(root, m("button", { ...hoverTooltipAttrs("Plan") }));
     const plain = root.firstElementChild as HTMLElement;
     hoverTooltip(plain);
+    expect(bubble.style.maxWidth).toBe("");
+    unhoverTooltip(plain);
+  });
+
+  it("keeps a bubble on one line for a trigger that asks, and wraps the next one again", () => {
+    vi.useFakeTimers();
+    m.render(
+      root,
+      m("button", { ...hoverTooltipAttrs("CPU 42% at 14:02", "below", { wrap: "nowrap", maxWidth: 120 }) }),
+    );
+    const oneLine = root.firstElementChild as HTMLElement;
+    hoverTooltip(oneLine);
+    const bubble = document.querySelector<HTMLElement>(".hover-tooltip")!;
+    expect(bubble.style.whiteSpace).toBe("nowrap");
+    expect(bubble.style.maxWidth).toBe("none");
+    unhoverTooltip(oneLine);
+
+    m.render(root, m("button", { ...hoverTooltipAttrs("Plan") }));
+    const plain = root.firstElementChild as HTMLElement;
+    hoverTooltip(plain);
+    expect(bubble.style.whiteSpace).toBe("");
     expect(bubble.style.maxWidth).toBe("");
     unhoverTooltip(plain);
   });

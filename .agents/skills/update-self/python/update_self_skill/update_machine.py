@@ -75,8 +75,10 @@ _OUTCOME_ROLLED_BACK = "ROLLED_BACK"
 _OUTCOME_FAILED = "FAILED"
 _REASON_NOT_NEWER = "NOT_NEWER"
 _REASON_NO_WAY_BACK = "NO_WAY_BACK"
-# The reasons of a failed run that ended before the machine installed anything.
-_REASONS_WITH_NOTHING_INSTALLED = frozenset(
+# The reasons of a failed run that ended with the machine's own software as it was. Such a run
+# may have installed or upgraded a package that software depends on, so the words below say
+# nothing of the machine's other packages.
+_REASONS_WITH_SOFTWARE_UNCHANGED = frozenset(
     {
         "REPOSITORY_NOT_REACHED",
         "REPOSITORY_REFUSED",
@@ -357,8 +359,8 @@ def _what_the_machine_was_left_as(run: MachineRun) -> str:
         return ""
     if run.reason == _REASON_NO_WAY_BACK:
         return " The machine could not put the version it had back."
-    if run.reason in _REASONS_WITH_NOTHING_INSTALLED:
-        return " The machine installed nothing and runs the version it had."
+    if run.reason in _REASONS_WITH_SOFTWARE_UNCHANGED:
+        return " The machine's software was not changed, and it runs the version it had."
     return ""
 
 

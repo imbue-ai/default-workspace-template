@@ -34,12 +34,34 @@ def _string_schema(cls: type) -> CoreSchema:
 
 
 class ClientId(NonEmptyStr):
-    """One connected browser context, as its stored id names it: the uuid the browser keeps in local storage
-    (desktop contracts.md section 1)."""
+    """One person's view of the workspace in one browser context (desktop contracts.md section 1)."""
 
     def __new__(cls, value: str) -> Self:
         if not FILENAME_SAFE_PATTERN.fullmatch(value):
             raise InvalidLayoutValueError(f"invalid client id {value!r}")
+        return super().__new__(cls, value)
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return _string_schema(cls)
+
+
+# The ids of the suggestions the chat app offers in a workspace's first conversation. An idea is named by its
+# position in the list the agent gave, never its words. ``start-ideas`` and ``start-features`` are an older
+# welcome's: a welcome an older build seeded still offers them, and the logs it wrote hold them.
+_FIRST_CHAT_SUGGESTION_ID_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"^(start-describe|start-showcase|start-learn|start-ideas|start-features|show-ideas|more-ideas|something-else"
+    r"|idea-[1-9][0-9]?)$"
+)
+
+
+class FirstChatSuggestionId(NonEmptyStr):
+    """The id of a suggestion of a workspace's first conversation (a wire value): one of a fixed set, so it can
+    carry nothing a person or an agent wrote."""
+
+    def __new__(cls, value: str) -> Self:
+        if not _FIRST_CHAT_SUGGESTION_ID_PATTERN.fullmatch(value):
+            raise InvalidLayoutValueError(f"invalid first-chat suggestion id {value!r}")
         return super().__new__(cls, value)
 
     @classmethod
@@ -156,6 +178,38 @@ class ClientActivityKind(LowerCaseStrEnum):
     """What a client-activity report records: a message a client sent to an app's page (a wire value)."""
 
     MESSAGE = auto()
+
+
+class ProviderActivityKind(LowerCaseStrEnum):
+    """What a provider-activity report records (a wire value, and the ``type`` of the event the shell writes): an AI
+    provider's sign-in committed, a connected account removed, or the first run's provider page shown or left."""
+
+    PROVIDER_CONNECTED = auto()
+    PROVIDER_DISCONNECTED = auto()
+    PROVIDER_STEP_SHOWN = auto()
+    PROVIDER_STEP_DONE = auto()
+
+
+class ProviderLane(LowerCaseStrEnum):
+    """The kinds of AI provider account a workspace signs in to (a wire value): the ids of the account types
+    ``ai_integration.account_types`` lists."""
+
+    ANTHROPIC = auto()
+    OPENAI = auto()
+    GOOGLE = auto()
+    GROK = auto()
+    OPENCODE_GO = "opencode-go"
+    OPENROUTER = auto()
+    API_KEY = "api-key"
+
+
+class ProviderCredentialKind(LowerCaseStrEnum):
+    """What kind of credential an AI provider sign-in stored (a wire value): a subscription's sign-in or token, an
+    API key, or one this build cannot tell."""
+
+    SUBSCRIPTION = auto()
+    API_KEY = auto()
+    UNKNOWN = auto()
 
 
 class ChatActivityStatus(LowerCaseStrEnum):

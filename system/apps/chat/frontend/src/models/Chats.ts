@@ -6,7 +6,6 @@
 
 import m from "mithril";
 import { getClientId } from "@imbue/workspace-ui/src/models/ClientIdentity";
-import { postJson } from "@imbue/workspace-ui/src/models/http";
 import { apiUrl, wsUrl } from "@imbue/workspace-ui/src/base-path";
 import { getChatKind, getTerminalOriginLabel } from "../document-meta";
 import { deriveAppOrigin } from "@imbue/workspace-ui/src/origin";
@@ -14,8 +13,26 @@ import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
 import type { ModelChoice, ModelIdentity } from "./ModelSettings";
 import type { CompactionCause, UserMessageEvent } from "./Response";
 import { parseJsonMessage } from "@imbue/workspace-ui/src/models/ws-json";
+import { fetchOrNotAnswered, postJson, readResponseFailure } from "@imbue/workspace-ui/src/models/http";
+import type { RequestKind } from "@imbue/workspace-ui/src/models/failure";
 import { loadAccounts } from "./Providers";
 import { rereadChatSettings } from "./ChatSettings";
+
+/** The tool call a chat's agent is running (the backend's ``RunningToolCall``): the latest call of its current turn
+ *  with no result yet, in its own conversation. */
+export interface RunningToolCall {
+  tool_call_id: string;
+  // The caption its harness's parser gave it, or null for none.
+  caption_label: string | null;
+}
+
+/** A usage-limit retry the user armed (the backend's ``ArmedLimitRetry``): which failure of which agent, and when
+ *  its limit resets (ISO 8601). */
+export interface LimitRetry {
+  agent_id: string;
+  failed_event_id: string;
+  resets_at: string;
+}
 
 /** The agent-level facts about a chat's active agent that the pages render (the backend's
  *  ``ActiveAgentSnapshot``). */
@@ -35,6 +52,8 @@ export interface ActiveAgent {
   // Who started the compaction while ``activity_state`` is COMPACTING; null otherwise, or when the
   // chat app cannot tell.
   compaction_cause: CompactionCause | null;
+  // The tool call the agent is running while ``activity_state`` is TOOL_RUNNING; null otherwise.
+  running_tool_call: RunningToolCall | null;
   // The live model/effort/fast selection plus the catalog option it matched. Null when no
   // model resolution is available.
   model_choice: ModelChoice | null;
@@ -47,13 +66,21 @@ export interface ActiveAgent {
   // A send is in flight and waiting for the agent to come up: the Connecting sub-state of
   // Sending, shown on the status row at the end of the transcript.
   is_connecting: boolean;
+  // The connecting send is starting the agent from stopped (an older chat left idle), not waiting on
+  // one already starting: the status row says "Waking up" rather than "Connecting".
+  is_waking_up: boolean;
   // The account was signed in again and the chat app is restarting the agent to send it the
   // message its sign-in failure refused, if any: the page offers no send of its own meanwhile.
   is_resending_after_sign_in: boolean;
+  // The retry the user armed on this agent's usage-limit failure: the chat app sends the messages the limit
+  // refused once it resets, and keeps reporting the retry until that send is over. Null when none is armed.
+  limit_retry: LimitRetry | null;
   // The agent will resume on its own: a turn is in flight, or a background task is pending.
   is_busy: boolean;
   // The background tasks the chat waits on, oldest first. Rendered as given.
   background_tasks: BackgroundTask[];
+  // The agent's process died mid-turn and nothing has reached it since: the page offers to resume it.
+  is_interrupted: boolean;
 }
 
 /** Who recorded a background task: the workspace's runner (``run_in_background.py``), which outlives the agent and
@@ -89,6 +116,8 @@ export interface DisplayDecision {
   display?: UserMessageEvent["display"] | null;
   display_label?: string | null;
   display_body?: string | null;
+  resolution?: UserMessageEvent["resolution"] | null;
+  display_details?: string | null;
 }
 
 /** Who sent a message not on the transcript yet, joined from the chat's author annotations as its turn's will
@@ -178,9 +207,11 @@ export interface ChatSnapshot {
   // Null while the chat is not converging on a new agent.
   handoff: HandoffState | null;
   active_agent: ActiveAgent;
-  // Epoch seconds of the chat's most recent message; null when it has never been messaged.
-  // The chat root's list orders on it.
+  // Epoch seconds of the chat's most recent message from the UI; null when it has never been messaged.
   last_messaged_at: number | null;
+  // Epoch seconds of the later of that message and its agent's most recent finished turn; null when neither has
+  // happened. The chat root's list orders on it and shows it.
+  last_active_at: number | null;
   // The backend's ``ResentSendSnapshot``s, oldest first (see ResentSends.ts).
   resent_sends?: ResentSend[];
   /** The chats a mention from this room sent to and has not heard back from: the room's row shows a working dot
@@ -240,10 +271,18 @@ type WsEvent =
       chats: ChatSnapshot[];
       main_chat_id: string | null;
       is_first_conversation_pending?: boolean;
+      is_tour_asked_by_first_conversation?: boolean;
     }
   | { type: "mentions_updated" }
   | ({ type: "provisional_chat_created" } & ProvisionalChat)
-  | { type: "provisional_chat_completed"; chat_id: string; success: boolean; error: string | null }
+  | {
+      type: "provisional_chat_completed";
+      chat_id: string;
+      success: boolean;
+      error: string | null;
+      // A discard's: the messages the chat held, dropped with it. Absent from any other completion.
+      held_sends?: HeldSend[];
+    }
   | { type: "accounts_updated" }
   | { type: "settings_updated" }
   | { type: "suggestions_updated"; chat_id: string }
@@ -255,6 +294,10 @@ export type HeldSendFailedListener = (chatId: string, messageId: string, detail:
 
 /** Notified when the chat app says a chat's stored next-step suggestions were replaced or removed. */
 export type SuggestionsUpdatedListener = (chatId: string) => void;
+
+/** A send refused because its chat never became an agent (its create failed, or it was closed first): there is no
+ *  agent behind it to retry or restart. */
+export class ChatNotStartedError extends Error {}
 
 export type ChatsUpdatedListener = (chats: ChatSnapshot[]) => void;
 /**
@@ -269,6 +312,17 @@ export type ChatActivityListener = (chatId: string, previous: string | null, cur
  */
 export type ChatActiveAgentListener = (chatId: string, previousAgentId: string, currentAgentId: string) => void;
 
+/** A chat deleted before its agent landed, with the messages the chat app was holding for it, dropped with it, in the
+ *  order they were held. */
+export interface DiscardedChat {
+  chat_id: string;
+  held_sends: readonly HeldSend[];
+}
+
+/** Told when a chat that was not yet an agent is discarded: by the chat app's discard (live, or replayed to a page that
+ *  connects after it), or, for a record a reconnect's replay no longer carries at all, from that record. */
+export type ProvisionalChatDiscardedListener = (discarded: DiscardedChat) => void;
+
 let chats: ChatSnapshot[] = [];
 // The workspace's main chat (the backend's ``main_chat.py``): listed first, and where a text with no chat of its
 // own goes. It can be a chat that is still provisional. Null while the workspace has no chat to take it.
@@ -276,6 +330,8 @@ let mainChatId: string | null = null;
 // Whether a first-run chat among them is still following its tree (the backend's ``first_run_tree.py``), which the
 // chat root passes on to the shell.
 let firstConversationPending = false;
+// Whether that conversation ended asking to see what Studio can do, which the root passes on beside it.
+let firstConversationTourAsked = false;
 // The JSON of the last chats_updated payload, to skip redundant identical pushes.
 let lastChatsSerialized = "";
 let provisionalChats: ProvisionalChat[] = [];
@@ -298,6 +354,7 @@ const heldSendFailedListeners: HeldSendFailedListener[] = [];
 let suggestionsUpdatedListeners: SuggestionsUpdatedListener[] = [];
 let chatActivityListeners: ChatActivityListener[] = [];
 let chatActiveAgentListeners: ChatActiveAgentListener[] = [];
+const provisionalChatDiscardedListeners: ProvisionalChatDiscardedListener[] = [];
 let ws: WebSocket | null = null;
 // Whether the socket has opened before, so an open is a reconnect.
 let hasConnectedBefore = false;
@@ -404,11 +461,13 @@ function handleEvent(event: WsEvent): void {
       // The backend can broadcast the same snapshot many times during a turn (transcript
       // churn), and a redraw on each identical push makes the model bar visibly flicker.
       const isFirstConversationPending = event.is_first_conversation_pending === true;
-      const serialized = JSON.stringify([event.chats, event.main_chat_id, isFirstConversationPending]);
+      const isTourAsked = event.is_tour_asked_by_first_conversation === true;
+      const serialized = JSON.stringify([event.chats, event.main_chat_id, isFirstConversationPending, isTourAsked]);
       if (serialized === lastChatsSerialized) break;
       lastChatsSerialized = serialized;
       mainChatId = event.main_chat_id;
       firstConversationPending = isFirstConversationPending;
+      firstConversationTourAsked = isTourAsked;
       // Diff against the outgoing snapshot (still in `chats` here) so per-chat activity
       // transitions can be reported before replacing it.
       const previousActivityById = new Map(chats.map((c) => [c.chat_id, c.active_agent.activity_state]));
@@ -419,14 +478,21 @@ function handleEvent(event: WsEvent): void {
       provisionalChats = provisionalChats.filter((p) => !registeredIds.has(p.chat_id));
       for (const chatId of registeredIds) settleRegistration(chatId, null);
       if (replayedProvisionalIds !== null) {
-        // The list ends a (re)connect's replay. A record the app did not replay is one it no
-        // longer holds (it restarted while the create ran), so no push is coming for it: the
-        // record goes, and a send held for it proceeds to report the backend's refusal.
+        // The list ends a (re)connect's replay. A record the app neither replayed nor replayed a
+        // discard of is one it forgot (it restarted while the create ran), so no push is coming for
+        // it: the record goes as a discarded one, its own held list standing in for the one the app
+        // no longer has, and a send waiting on it proceeds to report the backend's refusal.
         const replayed = replayedProvisionalIds;
         replayedProvisionalIds = null;
+        const vanished = provisionalChats.filter((p) => !replayed.has(p.chat_id));
         provisionalChats = provisionalChats.filter((p) => replayed.has(p.chat_id));
         for (const chatId of [...registrationWaiters.keys()]) {
           if (getProvisionalChat(chatId) === undefined) settleRegistration(chatId, null);
+        }
+        for (const discarded of vanished) {
+          for (const listener of provisionalChatDiscardedListeners) {
+            listener({ chat_id: discarded.chat_id, held_sends: discarded.held_sends });
+          }
         }
       }
       for (const listener of chatsUpdatedListeners) {
@@ -459,7 +525,10 @@ function handleEvent(event: WsEvent): void {
       replayedProvisionalIds?.add(provisional.chat_id);
       if (provisional.phase !== "awaiting_first_send") launchesInFlight.delete(provisional.chat_id);
       if (provisional.phase === "failed") {
-        settleRegistration(provisional.chat_id, new Error(provisional.error ?? "The chat could not be started"));
+        settleRegistration(
+          provisional.chat_id,
+          new ChatNotStartedError(provisional.error ?? "The chat could not be started"),
+        );
       }
       break;
     }
@@ -471,13 +540,18 @@ function handleEvent(event: WsEvent): void {
       } else if (event.error === null) {
         // Discarded before it launched: gone, with nothing to show.
         provisionalChats = provisionalChats.filter((p) => p.chat_id !== event.chat_id);
-        settleRegistration(event.chat_id, new Error("The chat was closed before it started"));
+        settleRegistration(event.chat_id, new ChatNotStartedError("The chat was closed before it started"));
+        const heldSends = event.held_sends;
+        if (heldSends !== undefined) {
+          for (const listener of provisionalChatDiscardedListeners)
+            listener({ chat_id: event.chat_id, held_sends: heldSends });
+        }
       } else {
         const error = event.error;
         provisionalChats = provisionalChats.map((p) =>
           p.chat_id === event.chat_id ? { ...p, phase: "failed", error } : p,
         );
-        settleRegistration(event.chat_id, new Error(error));
+        settleRegistration(event.chat_id, new ChatNotStartedError(error));
       }
       break;
   }
@@ -513,7 +587,7 @@ function settleRegistration(chatId: string, error: Error | null): void {
 export function refuseSendToFailedChat(chatId: string): void {
   const provisional = getProvisionalChat(chatId);
   if (getChatById(chatId) === undefined && provisional?.phase === "failed") {
-    throw new Error(provisional.error ?? "The chat could not be started");
+    throw new ChatNotStartedError(provisional.error ?? "The chat could not be started");
   }
 }
 
@@ -521,7 +595,7 @@ export function whenChatRegistered(chatId: string): Promise<void> {
   const provisional = getProvisionalChat(chatId);
   if (getChatById(chatId) !== undefined || provisional === undefined) return Promise.resolve();
   if (provisional.phase === "failed") {
-    return Promise.reject(new Error(provisional.error ?? "The chat could not be started"));
+    return Promise.reject(new ChatNotStartedError(provisional.error ?? "The chat could not be started"));
   }
   return new Promise((resolve, reject) => {
     const waiters = registrationWaiters.get(chatId) ?? [];
@@ -556,6 +630,11 @@ export function getMainChatId(): string | null {
 /** Whether the workspace's first conversation is still following its tree, as the last chat list said. */
 export function isFirstConversationPending(): boolean {
   return firstConversationPending;
+}
+
+/** Whether the workspace's first conversation ended asking to see what Studio can do, as the last chat list said. */
+export function isTourAskedByFirstConversation(): boolean {
+  return firstConversationTourAsked;
 }
 
 export function getChatById(chatId: string): ChatSnapshot | undefined {
@@ -626,6 +705,10 @@ export function removeChatActivityListener(listener: ChatActivityListener): void
   chatActivityListeners = chatActivityListeners.filter((l) => l !== listener);
 }
 
+export function addProvisionalChatDiscardedListener(listener: ProvisionalChatDiscardedListener): void {
+  provisionalChatDiscardedListeners.push(listener);
+}
+
 export function addActiveAgentChangedListener(listener: ChatActiveAgentListener): void {
   chatActiveAgentListeners.push(listener);
 }
@@ -659,18 +742,6 @@ export function buildAgentTerminalUrl(agentName: string | null, isViewing: boole
   return `${baseUrl}${separator}${dispatchArguments.map((value) => `arg=${encodeURIComponent(value)}`).join("&")}`;
 }
 
-/** A create the chat app refused, with its reason in words and, when the account is the reason, the refusal's kind:
- *  ``no_provider_account`` when nothing is signed in, ``account_signed_out`` when the named account was removed. */
-export class CreateChatRefusedError extends Error {
-  readonly kind: string | null;
-
-  constructor(detail: string, kind: string | null) {
-    super(detail);
-    this.name = "CreateChatRefusedError";
-    this.kind = kind;
-  }
-}
-
 /** A freshly-created chat's identity: its id and its name pair. */
 export interface CreatedChat {
   chatId: string;
@@ -689,7 +760,7 @@ export interface CreatedChat {
  * ``clientId`` names the browser a person asked for the chat from (the New chat button, or "Start a new chat" in
  * the switch dialog), which is how the chat app tells such a chat from one a script made; empty for a create
  * nobody pressed a button for.
- * Throws a ``CreateChatRefusedError`` with the server's detail on rejection.
+ * Throws an ``HttpError`` on a refusal (its ``failure.kind`` says when the account is the reason) or no answer.
  */
 export function createChat(
   projectId: string,
@@ -706,9 +777,7 @@ export function createChat(
 /** The chat a chat list with none to show opens on: one waiting for its first send, which launches it on the
  *  selected account. Nothing is created until then, and a list asking while another waits gets that one. */
 export async function awaitingChatForEmptyList(): Promise<string> {
-  const response = await fetch(apiUrl("/api/chats/awaiting"), { method: "POST" });
-  if (!response.ok) throw new Error(`The chat list could not open a new chat (${response.status})`);
-  const data = (await response.json()) as { chat_id: string };
+  const data = await postJson<{ chat_id: string }>(apiUrl("/api/chats/awaiting"), {});
   return data.chat_id;
 }
 
@@ -757,16 +826,10 @@ export function isLaunchInFlight(chatId: string): boolean {
 }
 
 async function postCreateChat(body: Record<string, string | ModelIdentity | null>): Promise<CreatedChat> {
-  const response = await fetch(apiUrl("/api/chats/create"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    const data = (await response.json().catch(() => ({}))) as { detail?: string; kind?: string };
-    throw new CreateChatRefusedError(data.detail ?? `HTTP ${response.status}`, data.kind ?? null);
-  }
-  const created = (await response.json()) as { chat_id?: string; name?: string; display_name?: string };
+  const created = await postJson<{ chat_id?: string; name?: string; display_name?: string }>(
+    apiUrl("/api/chats/create"),
+    body,
+  );
   if (!created.chat_id) {
     throw new Error("Chat creation returned no chat id");
   }
@@ -803,25 +866,22 @@ export interface AppliedIntake {
 /** Thrown when a token names no held intake: it was applied, dismissed, or expired. */
 export class PendingIntakeGoneError extends Error {}
 
-async function readIntakeResponse<T>(response: Response, token: string): Promise<T> {
+async function readIntakeResponse<T>(response: Response, token: string, kind: RequestKind): Promise<T> {
   if (response.status === 404) throw new PendingIntakeGoneError(`no pending intake ${token}`);
-  if (!response.ok) {
-    const data = (await response.json().catch(() => ({}))) as { detail?: string };
-    throw new Error(data.detail ?? `HTTP ${response.status}`);
-  }
+  if (!response.ok) throw await readResponseFailure(response, kind);
   return (await response.json()) as T;
 }
 
 /** The held intake a token names. Throws ``PendingIntakeGoneError`` when it is gone. */
 export async function fetchPendingIntake(token: string): Promise<PendingIntake> {
-  const response = await fetch(apiUrl(`/api/chats/intakes/${encodeURIComponent(token)}`));
+  const response = await fetchOrNotAnswered(apiUrl(`/api/chats/intakes/${encodeURIComponent(token)}`), {}, "read");
   const data = await readIntakeResponse<{
     message: string;
     is_draft: boolean;
     needs_pick: boolean;
     chat_id: string | null;
     hint?: string | null;
-  }>(response, token);
+  }>(response, token, "read");
   return {
     message: data.message,
     isDraft: data.is_draft,
@@ -834,17 +894,21 @@ export async function fetchPendingIntake(token: string): Promise<PendingIntake> 
 /** Apply a held intake, on ``chatId`` when it needed a pick; the token is consumed. Throws
  *  ``PendingIntakeGoneError`` when another apply got there first. */
 export async function applyPendingIntake(token: string, chatId: string | null = null): Promise<AppliedIntake> {
-  const response = await fetch(apiUrl(`/api/chats/intakes/${encodeURIComponent(token)}/apply`), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(chatId === null ? {} : { chat_id: chatId }),
-  });
+  const response = await fetchOrNotAnswered(
+    apiUrl(`/api/chats/intakes/${encodeURIComponent(token)}/apply`),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(chatId === null ? {} : { chat_id: chatId }),
+    },
+    "change",
+  );
   const data = await readIntakeResponse<{
     chat_id: string;
     composer_text: string | null;
     first_message: string | null;
     hint?: string | null;
-  }>(response, token);
+  }>(response, token, "change");
   return {
     chatId: data.chat_id,
     composerText: data.composer_text,

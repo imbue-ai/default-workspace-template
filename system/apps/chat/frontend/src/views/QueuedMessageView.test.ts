@@ -151,6 +151,28 @@ describe("renderQueuedMessages", () => {
     expect(renderedText(findByClass(nodes, USER_BUBBLE_CONTINUED_CLASS))).toContain("my own words");
   });
 
+  it("never draws a queued request verdict as a bubble, and shows no queue for verdicts alone", () => {
+    const grant =
+      "Your cross-workspace permission request was granted (List and read workspaces) for all workspaces. " +
+      "(resolution: granted, request_id: 03bf6adc890a41f88b57b8d65cbf89ae)";
+    const stored = "Secret stored: data/.secrets/app.env (APP_TOKEN) (secret: stored, request_id: 7f3c2a)";
+    const verdicts: QueuedMessage[] = [
+      { ...queuedMessage("q1", grant), display: "permission_resolution" },
+      { ...queuedMessage("q2", stored), display: "secret_resolution" },
+    ];
+
+    mocks.queued = verdicts;
+    const verdictsAlone = renderQueuedMessages("agent-1");
+    mocks.queued = [...verdicts, queuedMessage("q3", "my own words")];
+    const besideWords = renderQueuedMessages("agent-1");
+
+    expect(verdictsAlone).toEqual([]);
+    expect(renderedText(besideWords)).not.toContain("request was granted");
+    expect(renderedText(besideWords)).not.toContain("Secret stored");
+    expect(allByClass(besideWords, "queued-message")).toHaveLength(1);
+    expect(renderedText(findByClass(besideWords, USER_BUBBLE_CONTINUED_CLASS))).toContain("my own words");
+  });
+
   it("draws a report the backend is sending like the transcript notice it becomes, and a parked one muted", () => {
     const report =
       "<background-task-report>\n<summary>Wait for the worker (finished)</summary>\nExit code: 0\n</background-task-report>";
@@ -163,12 +185,12 @@ describe("renderQueuedMessages", () => {
 
     mocks.queued = [reportEntry("q1", true)];
     const sendingClass = String(findByClass(renderQueuedMessages("agent-1"), "queued-notice")?.attrs?.className);
-    expect(sendingClass).not.toContain("opacity-85");
+    expect(sendingClass).not.toContain("opacity-dimmed");
     expect(sendingClass).toContain("mb-2");
 
     mocks.queued = [reportEntry("q1", false), queuedMessage("q2", "boop")];
     const parkedClass = String(findByClass(renderQueuedMessages("agent-1"), "queued-notice")?.attrs?.className);
-    expect(parkedClass).toContain("opacity-85");
+    expect(parkedClass).toContain("opacity-dimmed");
     expect(parkedClass).not.toContain("mb-2");
   });
 
@@ -329,7 +351,7 @@ describe("renderQueuedMessages in a shared workspace", () => {
     expect(String(glennsSecond?.attrs?.className)).toContain("message-other");
     expect(findByExactClass(glennsSecond, "message-author")).toBeUndefined();
     expect(findByClass(glennsSecond, "message-user-bubble")?.attrs?.className).toBe(
-      `${OTHER_BUBBLE_CONTINUED_CLASS} opacity-85`,
+      `${OTHER_BUBBLE_CONTINUED_CLASS} opacity-dimmed`,
     );
     // The group's header names the viewer's own, so it wears no "You" even after another person's run.
     expect(String(owners?.attrs?.className)).not.toContain("message-other");

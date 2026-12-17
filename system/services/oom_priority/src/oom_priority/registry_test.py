@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from oom_priority import registry
+from oom_priority.paths import agent_pids_dir
 from oom_priority.testing import fake_boot_id_path, write_fake_process
 
 _HAS_PROC = Path("/proc/self/stat").exists()
@@ -48,6 +49,33 @@ def test_every_live_process_of_an_agent_is_found(runtime: Path, proc: Path) -> N
 
     assert registry.lookup_pids_by_agent_id("agent-abc", proc_dir=proc) == [4242, 4243]
     assert registry.lookup_pids_by_agent_id("agent-other", proc_dir=proc) == []
+
+
+def test_every_live_registered_pid_is_keyed_to_its_agent(
+    runtime: Path, proc: Path
+) -> None:
+    # A codex chat registers both its TUI and its app-server; a pi chat its one process.
+    for pid, agent_id in (
+        (20, "agent-codex"),
+        (21, "agent-codex"),
+        (30, "agent-pi"),
+        (31, "agent-gone"),
+    ):
+        write_fake_process(proc, pid, start_ticks=pid)
+        registry.record_agent_pid(
+            pid, "x", is_worker=False, agent_id=agent_id, proc_dir=proc
+        )
+    # 31's agent exited and its pid was reused; 40 was recorded before agent_id was captured.
+    write_fake_process(proc, 31, start_ticks=999)
+    write_fake_process(proc, 40, start_ticks=40)
+    registry.record_agent_pid(40, "no-id", is_worker=False, proc_dir=proc)
+    (agent_pids_dir() / "notes.txt").write_text("ignored")
+
+    assert registry.agent_ids_by_pid(proc) == {
+        20: "agent-codex",
+        21: "agent-codex",
+        30: "agent-pi",
+    }
 
 
 def test_a_pid_reused_by_a_later_process_is_not_the_agents(

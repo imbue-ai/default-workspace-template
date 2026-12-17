@@ -11,9 +11,9 @@
   </head>
   <body>
     <main style="padding: 16px 20px">
-      <h1>A plain page</h1>
+      <h1 class="type-heading">A plain page</h1>
       <p>
-        Plain HTML with no classes of its own, wearing the kit: body text, a <a href="#top">link</a>, and
+        Plain HTML wearing the kit, with only the kit's own classes: body text, a <a href="#top">link</a>, and
         <code>inline code</code>.
       </p>
 
@@ -22,6 +22,7 @@
         <button type="button" data-variant="primary">Primary</button>
         <button type="button">A plain button</button>
         <button type="button" data-variant="ghost">Ghost</button>
+        <button type="button" data-variant="accent">Accent</button>
         <button type="button" data-variant="destructive">Destructive</button>
         <button type="button" disabled>Disabled</button>
       </p>
@@ -35,10 +36,16 @@
         </select>
       </p>
       <p><textarea rows="2" aria-label="A text area">A text area</textarea></p>
+      <p>
+        <label><input type="checkbox" checked /> A checkbox</label>
+      </p>
 
       <h2>Marked parts</h2>
       <p>
-        <span data-part="badge">A badge</span>
+        <span data-part="badge">Neutral</span>
+        <span data-part="badge" data-tone="success">Success</span>
+        <span data-part="badge" data-tone="warning">Warning</span>
+        <span data-part="badge" data-tone="danger">Danger</span>
       </p>
       <div style="display: flex; gap: 12px; align-items: flex-start">
         <button type="button" data-part="tile">A tile: a card that opens something</button>
@@ -47,6 +54,89 @@
           <div data-part="list-row">Another row</div>
         </div>
       </div>
+
+      <h2>Notices</h2>
+      <div style="display: flex; flex-direction: column; gap: 8px; max-width: 480px">
+        <div class="banner">A banner sits in the page.</div>
+        <div class="banner" data-tone="warning">The workspace is running low on memory.</div>
+        <div class="toast">
+          <span style="flex: 1">A toast floats on the inverse surface.</span>
+          <button type="button" data-variant="primary-inverse" data-size="sm">Try again</button>
+          <button type="button" data-variant="secondary-inverse" data-size="sm">Report a bug</button>
+          <button type="button" data-variant="ghost-inverse" data-size="sm" data-shape="icon" aria-label="Close">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div
+        id="dark-cover"
+        style="
+          margin-top: 8px;
+          max-width: 480px;
+          padding: 24px;
+          border-radius: var(--radius-xl);
+          background: var(--color-surface-inverse);
+        "
+      >
+        <div class="toast">
+          <span style="flex: 1">Over a dark cover, its edge sets it apart.</span>
+          <button type="button" data-variant="primary-inverse" data-size="sm">Try again</button>
+        </div>
+      </div>
+
+      <h2>The failure state</h2>
+      <p>
+        Drawn by the app contract module's <code>mountFailureState</code>: page-sized, inline in a narrow sidebar, and
+        on a dark cover with no way out of its own, where its remedy leads.
+      </p>
+      <div id="failure-page"></div>
+      <div style="display: flex; gap: 16px">
+        <div id="failure-narrow" style="width: 208px; flex: none"></div>
+        <div style="flex: 1"></div>
+      </div>
+      <div
+        style="
+          margin-top: 16px;
+          padding: 24px;
+          border-radius: var(--radius-xl);
+          background: var(--color-surface-inverse);
+        "
+      >
+        <div id="failure-inverse"></div>
+      </div>
     </main>
+    <script type="module">
+      import { mountFailureState } from "/_static/app_contract.js";
+
+      // A stand-in for a framed page's connection to the shell, so the failure state shows its remedies here.
+      const shell = {
+        hasShell: () => true,
+        askAgent: () => new Promise((resolve) => setTimeout(() => resolve({ isOpened: true }), 1000)),
+        canReportBug: () => true,
+        reportBug: () => undefined,
+      };
+      const failure = {
+        message: "The runs couldn't load.",
+        details: "HTTP 500\nruns.json: unexpected end of input",
+        isHelpOwed: true,
+      };
+      const retry = { label: "Try again", onclick: () => undefined };
+      mountFailureState(document.getElementById("failure-page"), shell, { failure, action: retry });
+      mountFailureState(document.getElementById("failure-narrow"), shell, { failure, action: retry, inline: true });
+      mountFailureState(document.getElementById("failure-inverse"), shell, { failure, onInverse: true });
+    </script>
   </body>
 </html>

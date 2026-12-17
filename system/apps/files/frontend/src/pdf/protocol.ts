@@ -1,5 +1,6 @@
 /**
- * The messages between a PDF's view page and the frame its PDF is drawn in (`frame/main.ts`).
+ * The messages between a PDF's view page and the frame its PDF is drawn in (`frame/main.ts`), on the frame's
+ * channel (`viewerFrame/ViewerFrame.ts`).
  *
  * The frame runs PDF.js on bytes nobody vouches for, so it has no origin and no network, and everything it says is
  * read as if a stranger said it: `readFrameMessage` takes only the shapes below, and the page trusts nothing else in
@@ -19,8 +20,6 @@ export type FailureReason = "unreadable" | "password";
 
 /** Frame to page. */
 export type FrameMessage =
-  /** The frame's bootstrap listens for the viewer's code. */
-  | { type: "booted" }
   /** The viewer's code runs and waits for the document. */
   | { type: "ready" }
   /** PDF.js wants bytes `begin` up to (not including) `end`. */
@@ -36,8 +35,6 @@ export type FrameMessage =
 
 /** Page to frame. */
 export type PageMessage =
-  /** The viewer's code, which the bootstrap runs. */
-  | { type: "code"; code: string }
   /** The document to show: PDF.js's worker code, the file's length, and its first bytes (all of them for a file no
    *  longer than they are). */
   | { type: "open"; worker: string; length: number; initial: ArrayBuffer }
@@ -83,9 +80,8 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
   if (data === null || typeof data !== "object") return null;
   const message = data as Record<string, unknown>;
   switch (message.type) {
-    case "booted":
     case "ready":
-      return { type: message.type };
+      return { type: "ready" };
     case "range": {
       const { begin, end } = message;
       return isWholeNumber(begin) && isWholeNumber(end) && end > begin ? { type: "range", begin, end } : null;

@@ -15,6 +15,9 @@ from typing import Final
 from pydantic import Field
 
 from app_manifest.errors import SuiteSelectionError
+from app_manifest.npm_workspace import NpmWorkspacePackage
+from app_manifest.npm_workspace import read_npm_workspace
+from app_manifest.npm_workspace import workspace_consumers
 from app_manifest.primitives import RepoRelativePath
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.primitives import NonEmptyStr
@@ -23,10 +26,6 @@ from imbue.imbue_common.pure import pure
 # The working directory of a command run from the repo root, and how uv.lock records the root
 # project's own directory.
 ROOT_DIRECTORY: Final[str] = "."
-
-# The npm workspace root.
-NPM_ROOT: Final[str] = "system"
-NPM_ROOT_MANIFEST: Final[str] = "system/package.json"
 
 _REQUIREMENT_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 _NAME_SEPARATOR_PATTERN: Final[re.Pattern[str]] = re.compile(r"[-_.]+")
@@ -93,16 +92,6 @@ def _read_toml(path: Path) -> dict[str, object]:
         return tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as e:
         raise SuiteSelectionError(f"cannot read {path}: {e}") from e
-
-
-def _read_json(path: Path) -> dict[str, object]:
-    try:
-        loaded = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
-        raise SuiteSelectionError(f"cannot read {path}: {e}") from e
-    if not isinstance(loaded, dict):
-        raise SuiteSelectionError(f"{path} is not a JSON object")
-    return loaded
 
 
 def _table(value: object) -> dict[str, object]:
@@ -210,47 +199,36 @@ def python_consumers(members: Sequence[PythonMember]) -> dict[str, tuple[str, ..
 
 def read_npm_packages(repo_root: Path) -> tuple[NpmPackage, ...]:
     """The npm workspace's packages, as ``system/package.json`` lists them."""
-    root_manifest_path = repo_root / NPM_ROOT_MANIFEST
-    if not root_manifest_path.is_file():
+    workspace = read_npm_workspace(repo_root)
+    if workspace is None:
         return ()
-    packages: list[NpmPackage] = []
-    for pattern in _string_list(_read_json(root_manifest_path).get("workspaces")):
-        for package_directory in sorted((repo_root / NPM_ROOT).glob(pattern)):
-            manifest_path = package_directory / "package.json"
-            if not manifest_path.is_file():
-                continue
-            manifest = _read_json(manifest_path)
-            name = manifest.get("name")
-            if not isinstance(name, str) or not name:
-                continue
-            dependency_names = [
-                *_table(manifest.get("dependencies")).keys(),
-                *_table(manifest.get("devDependencies")).keys(),
-            ]
-            packages.append(
-                NpmPackage(
-                    directory=RepoRelativePath(package_directory.relative_to(repo_root).as_posix()),
-                    name=NonEmptyStr(name),
-                    dependencies=tuple(dependency_names),
-                    scripts=tuple(_table(manifest.get("scripts")).keys()),
-                )
-            )
-    return tuple(packages)
+    if workspace.unreadable:
+        raise SuiteSelectionError(f"cannot read the package.json of {', '.join(workspace.unreadable)}")
+    return tuple(
+        NpmPackage(
+            directory=RepoRelativePath(package.directory),
+            name=NonEmptyStr(package.name),
+            dependencies=package.dependencies,
+            scripts=tuple(package.scripts),
+        )
+        for package in workspace.packages
+    )
 
 
 @pure
 def npm_consumers(packages: Sequence[NpmPackage]) -> dict[str, tuple[str, ...]]:
     """Each npm package directory's consumers: the packages that depend on it, directly or transitively."""
-    directory_by_name = {str(package.name): str(package.directory) for package in packages}
-    edges = {
-        str(package.directory): [
-            directory_by_name[dependency]
-            for dependency in package.dependencies
-            if dependency in directory_by_name and directory_by_name[dependency] != str(package.directory)
+    return workspace_consumers(
+        [
+            NpmWorkspacePackage(
+                directory=str(package.directory),
+                name=str(package.name),
+                dependencies=package.dependencies,
+                scripts={},
+            )
+            for package in packages
         ]
-        for package in packages
-    }
-    return _reverse_transitive_closure(edges)
+    )
 
 
 def read_root_ignored_directories(repo_root: Path) -> tuple[str, ...]:
@@ -286,9 +264,15 @@ def read_user_packages(repo_root: Path, members: Sequence[PythonMember]) -> tupl
 
 
 def package_import_names(pyproject: Mapping[str, object], package_directory: Path) -> tuple[str, ...]:
-    """The top-level modules a package installs: its hatch wheel's ``packages``, else every
-    ``src/<name>/`` (or ``<name>/``) with an ``__init__.py``."""
-    wheel = _table(_table(_table(_table(pyproject.get("tool")).get("hatch")).get("build")).get("targets")).get("wheel")
+    """The modules a package installs: the ones its build backend is told to build (uv's
+    ``module-name``, a hatch wheel's ``packages``), else every ``src/<name>/`` (or
+    ``<name>/``) with an ``__init__.py``."""
+    tool = _table(pyproject.get("tool"))
+    module_name = _table(_table(tool.get("uv")).get("build-backend")).get("module-name")
+    named = (module_name,) if isinstance(module_name, str) else tuple(_string_list(module_name))
+    if named:
+        return named
+    wheel = _table(_table(_table(tool.get("hatch")).get("build")).get("targets")).get("wheel")
     declared = _string_list(_table(wheel).get("packages"))
     if declared:
         return tuple(entry.removeprefix("src/").strip("/").replace("/", ".") for entry in declared)

@@ -42,7 +42,6 @@ from screen.primitives import DOWNLOAD_FOLDER_RELATIVE_PATH
 from screen.primitives import FORTRESS_EXECUTABLE
 from screen.primitives import SERVICE_HOST
 from screen.primitives import SERVICE_PORT
-from screen.primitives import SESSION_PROGRAM
 from screen.proxy import NekoProxy
 from screen.routes import build_app
 from screen.service import ScreenService
@@ -52,7 +51,7 @@ from screen.serving import wait_for_shutdown_signal
 from screen.sizing import XrandrDisplayModes
 from screen.stack import ScreenStack
 from screen.stack import describe_missing_browser_install
-from screen.supervisor import SupervisorctlClient
+from screen.supervisor import SupervisordSocketClient
 from screen.windows import DisplayWindowTools
 
 # The app's fixed wiring, relative to the repo root every supervised program runs from.
@@ -80,7 +79,7 @@ def build_service(arguments: ScreenServiceArguments, proxy_server: ProxyServer) 
     desktop_dir = repo_root / DESKTOP_FOLDER_RELATIVE_PATH
     download_dir = repo_root / DOWNLOAD_FOLDER_RELATIVE_PATH
     neko = NekoClient()
-    supervisor = SupervisorctlClient()
+    supervisor = SupervisordSocketClient()
     service = ScreenService(
         repo_root=repo_root,
         state_dir=arguments.state_dir,
@@ -96,7 +95,7 @@ def build_service(arguments: ScreenServiceArguments, proxy_server: ProxyServer) 
     # Chromium's profile root follows $MNGR_HOST_DIR, so an upgraded workspace keeps its logins.
     profile_root = Path(os.environ.get("MNGR_HOST_DIR", str(BROWSER_PROFILE_ROOT.parent))) / BROWSER_PROFILE_ROOT.name
     band_sweeper = BandSweeper(
-        session_pid=lambda: supervisor.program_pid(SESSION_PROGRAM),
+        session_pid=lambda: service.stack.session_pid(),
         chromium_pids=lambda: service.fleet.chromium_pids(),
     )
     fleet = BrowserFleet(

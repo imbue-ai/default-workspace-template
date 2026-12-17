@@ -1,8 +1,8 @@
 """When a routine is due, and how its schedule reads: pure functions of the definition, the state and now.
 
-The schedule a routine runs on is its definition's, except for a routine an app owns whose user has rescheduled
-it: that schedule is kept in the routine's state, and ``effective_routine`` is what every reader of a schedule
-goes through.
+The schedule a routine runs on is its definition's, except when its state keeps one in place of it: a routine an
+app owns whose user rescheduled it, or one a program moves without rewriting its file (``keep_schedule_in_state``
+in ``service.py``). ``effective_routine`` is what every reader of a schedule goes through.
 
 Every datetime that crosses these functions is timezone-aware. A definition's ``at``, ``days``, ``day_of_month``
 and ``once`` are in the workspace's local zone, which the caller passes in, so the arithmetic that touches a
@@ -97,10 +97,9 @@ def is_same_schedule(first: RoutineDefinition, second: RoutineDefinition) -> boo
 
 @pure
 def effective_routine(loaded: LoadedRoutine, state: RoutineState) -> LoadedRoutine:
-    """The routine as it runs: one an app owns carries the schedule its state keeps for the user, when there is
-    one, in place of its file's; any other is as loaded."""
+    """The routine as it runs: with the schedule its state keeps in place of its file's, when there is one."""
     override = state.schedule_override
-    if loaded.definition is None or loaded.app_package is None or override is None:
+    if loaded.definition is None or override is None:
         return loaded
     return loaded.model_copy_update(
         to_update(loaded.field_ref().definition, apply_schedule(loaded.definition, override))
@@ -161,6 +160,9 @@ def _cadence_anchor(definition: RoutineDefinition, state: RoutineState) -> datet
 @pure
 def next_due(definition: RoutineDefinition, state: RoutineState, now: datetime, zone: tzinfo) -> datetime | None:
     """The earliest moment a scheduled run may start, or None for a routine that is done."""
+    # A run the pause for an update stopped runs again as soon as the pause lets it, whatever the schedule says.
+    if state.paused_run is not None:
+        return now
     # Rules 1 and 2 give the due moment outright and 3 to 5 compose it; rule 6 floors whichever answered.
     if definition.once is not None:
         if state.last_succeeded_at is not None:

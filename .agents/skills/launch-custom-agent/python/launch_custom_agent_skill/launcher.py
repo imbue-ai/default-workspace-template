@@ -262,8 +262,8 @@ def launch(
     if mode == "worktree" and work_dir.exists():
         _fail(f"{work_dir} already exists; remove it or pick another --name")
 
-    # Bind the agent to the account the way a chat is bound: claude rides an env
-    # var; the other harnesses get a credential link provisioned over the new
+    # Bind the agent to the account the way a chat is bound: claude and grok ride an
+    # env var; the other harnesses get a credential link provisioned over the new
     # agent's state dir, which is why the agent id is minted before the create.
     agent_id = str(AgentId())
     account_dir = accounts.account_dir(account.id)

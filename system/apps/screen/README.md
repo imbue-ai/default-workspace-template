@@ -41,13 +41,25 @@ other route (`/api/run`, the agent verbs, the screenshot, the window tools, a se
 - `GET /`: the viewer page (the frontend's build, `src/screen/static/index.html`; a
   placeholder until it is built), with its bundle under `/assets/`. A page load starts
   the stack when it is not running.
-- `GET /api/state`: `{"lifecycle", "install_reason", "stop_reason", "title", "video_id",
-  "control", "screen_size", "chromium"}`. `lifecycle` is `installing` while the env.d
-  unit has not installed the stack, `starting` while the group comes up, `running`,
-  or `stopped` with the `stop_reason`. `title` follows the frontmost X window ("Browser"
+- `GET /api/state`: `{"lifecycle", "install_reason", "install_failure", "stop_reason",
+  "stop_cause", "title", "video_id", "control", "screen_size", "chromium"}`. `lifecycle` is
+  `installing` while the env.d unit has not installed the stack (with `install_failure`,
+  the unit's exit code and error output, once env-converge recorded it failing in this
+  boot), `starting` while the group comes up, `running`, or `stopped` with the
+  `stop_reason` and the `stop_cause`: `requested` (Quit, the service's own shutdown),
+  `start_failed` (a member leaving before the stack ran included), `crashed` (a member
+  of a running stack left on its own), or `out_of_memory` (a member the
+  memory guard's shed ledger names by pid; the service waits up to 3 seconds for that
+  record, which earlyoom writes only after it has seen the process gone). `title` follows
+  the frontmost X window ("Browser"
   for a Chromium window, the window's title otherwise, "Screen" for an empty desktop);
   `video_id` is the profile every viewer selects (below); `chromium` is the browser's
-  `{"state", "name", "pending_url"}` (see "The browser").
+  `{"state", "name", "pending_url"}` (see "The browser"). While the stack runs the service
+  reads the frontmost window every second from the display itself, with python-xlib
+  (`windows.py`: the root window's `_NET_ACTIVE_WINDOW`, then that window's `WM_CLASS` and
+  its `_NET_WM_NAME`, or `WM_NAME` when it sets only that), so keeping the title current
+  starts no process. The connection is kept between reads, dropped when the stack stops or
+  a read fails, and opened again by the next read; a failed read leaves the title as it was.
 - `GET /api/ws`: the service's own events to viewers: `state` (the document above, on
   connect and on every change), `profile` when the chosen video id changes, `stopped`
   with a reason, `handoff_request` when an agent hands the Screen to the human.
@@ -61,9 +73,11 @@ other route (`/api/run`, the agent verbs, the screenshot, the window tools, a se
   `session_id` is not the controlling human's answers `{"applied": false, "reason":
   "not the controller"}`; a report with no session is the `screen size` command's and
   is applied. Added modes are recorded in `data/.state/screen/modes.json` for the
-  stack's life and forgotten when it ends. While the size is fixed (`SCREEN_FIXED_SIZE`,
-  below) every report answers `{"applied": false, "reason": "fixed size"}` and nothing is
-  resized, and `screen size WxH` exits 1 naming the size that stands.
+  stack's life and forgotten when it ends. After an applied change the service has the
+  window manager maximize the browser's main windows (see "The browser"). While the size is
+  fixed (`SCREEN_FIXED_SIZE`, below) every report answers `{"applied": false, "reason":
+  "fixed size"}` and nothing is resized, and `screen size WxH` exits 1 naming the size that
+  stands.
 - `POST /api/input-seen`, body `{"session_id"}`: the viewer's input relay reporting
   activity (throttled to one per two seconds client-side), the profile chooser's clock.
 - `POST /api/clipboard/image`, multipart `session_id` and `image` (an `image/...` part; the whole
@@ -105,7 +119,7 @@ other route (`/api/run`, the agent verbs, the screenshot, the window tools, a se
   the workspace opens as a tab in Chromium, raised, and the Screen's page is shown to the
   client that clicked (the shell's `show` op); while an agent drives the Screen the page
   is held instead (below).
-- `/browsers`, `/browsers/<name>/...`: the migrated fleet API the `agentic-browser-fleet`
+- `/browsers`, `/browsers/<name>/...`: the migrated fleet API the `browser`
   command drives (see "The browser").
 - `/neko/...`: the reverse proxy to neko's HTTP and WebSocket on `127.0.0.1:8091`, with
   a rate limit on `/neko/api/login`.
@@ -140,7 +154,8 @@ stops it at start.
   width is a multiple of 8 (CVT's cell) and whose height is even (the encoders' I420), not only
   one a report could produce. `xorg.conf` lists it first, so the X server starts at it,
   `neko.yaml` names it as neko's screen, and `POST /api/screen-size` no longer resizes; the
-  viewer scales the picture to its frame. A sandbox sets `1288x806`, latchkey's login window.
+  viewer scales the picture to its frame. The service sizes no browser window on such a Screen
+  (see "The browser"). A sandbox sets `1288x806`, latchkey's login window.
 - `SCREEN_VIDEO_PROFILE`: unset (the default) or a profile's id, `idle`, `watch` or `control`, in
   any case. Set, every viewer is held on that profile whatever the lease and the input clock, from
   before the first stack start on; unset, the service chooses it (see "Profiles, visibility and
@@ -214,10 +229,15 @@ logged and treated the same way.
 The web client frames the viewer at `/?owner_token=<token>&strip=off`; the redirect keeps
 `strip=off`. With it (`frontend/src/viewer_options.ts`; any other value, or none, changes
 nothing) the control row above the stage becomes a small banner over the top of it, since the
-web client draws its own controls. The banner always carries the mute control, so that a
-challenge a service speaks can be heard (sound is off until it is pressed); the screencast alert
-with its "Retry now" and a refused verb's or a drop's notice join it while they apply, and with
-neither the banner is the one button, drawn fainter. A press on the banner is its own and never
+web client draws its own controls. That frame is also the viewer's sign-in mode (the spec's
+section 4.2, and `specs/sign-in-layer-cleanup/spec.md` in the mngr repository): sound is on from
+the start, so that a challenge a service speaks is heard without a press, and the banner shows
+the mute control only once the browser refused to play with sound; the picture sits at the top
+of the stage, the media is kept while the page is hidden and a fresh picture asked for when the page
+is shown again, and the session takes control as soon as it exists (below). The screencast alert
+with its "Retry now", a dropped picture's "Reconnecting to the screen", and a refused verb's, a
+drop's or a Send's notice are the banner while they apply, and with none of them it is the mute
+control alone, drawn fainter, or nothing. A press on the banner is its own and never
 reaches the Screen; a key pressed with one of its buttons focused goes to the Screen as a key on
 the stage does, since the stage hears keys first. With no Take control button, a press or a key
 on the stage while another human session holds control takes control (every session is the
@@ -227,10 +247,8 @@ owner's here); the press itself is not sent, input flows once the lease is this 
 
 The browser is a launch path of the Screen, not an app (spec section 16): one Fortress
 Chromium with one profile, started by the `browser` launch path, `screen run`, or an
-agent's `agentic-browser-fleet new`, its windows ordinary X windows the window manager
-places (the user opens as many as they like; nothing pins or closes them; Chromium starts
-maximized, so its window fills whatever size the controller's window gave the Screen and
-follows the Screen's later sizes), and never
+agent's `browser new`, its windows ordinary X windows the window manager
+places (the user opens as many as they like; nothing pins or closes them), and never
 stopped when its windows close (the user quits it from inside, `POST
 /browsers/<name>/stop` ends it, or Quit ends the stack). The fleet keeps the browser
 app's shape: browsers by name (`browser-1`, minted as the first free `browser-<N>`), a
@@ -245,6 +263,24 @@ it on its saved tabs unless the user had stopped it on purpose (the manifest's `
 flag), and a workspace whose manifest is lost registers the profiles on disk as stopped
 browsers rather than launching a Chromium nobody asked for. Chromium's processes are
 remapped into the shared-browser band by the band sweep (below).
+
+The browser's main windows fill the Screen because the service has the window manager maximize
+them (spec section 7.2): after every launch of a Chromium by the fleet (a first start, a start
+after a stop or a crash, a stack's restore) and after every applied size change. Chromium is
+passed `--start-maximized` as a first hint, which it does not reliably honour here. After a
+launch `ScreenService.fit_launched_browser_to_screen` waits up to 20 seconds, looking every 0.2,
+for the first main window to appear and for every one to read as maximized; after a size change
+`fit_browser_to_screen` makes one pass. Nothing looks at the windows between those moments, so a
+window restored or resized by hand stays so until the next launch or size change. A main window
+is one with the pid of a Chromium the fleet launched and a Chromium class, whose
+`WM_WINDOW_ROLE` is `browser` (pop-ups, app windows and DevTools windows carry `pop-up`, dialogs
+another role or none), whose `_NET_WM_WINDOW_TYPE` is unset or normal, and which sets no
+`WM_TRANSIENT_FOR`; every other window, a Chromium the fleet did not launch included, is left as
+it is, and so is a main window already maximized or fullscreen. `windows.py` maximizes with
+`wmctrl -b add,maximized_vert,maximized_horz` and reads the hints from the display with
+python-xlib (the env.d unit installs no `xprop`). A window tool that fails is logged and nothing
+else changes. On a Screen of fixed size (`SCREEN_FIXED_SIZE`, an auth sandbox's) the service
+sizes no window at all.
 
 Opening a browser from the Screen itself lands in the same Chromium. XFCE's "Web Browser"
 launcher and `exo-open --launch WebBrowser` resolve through `~/.config/xfce4/helpers.rc` to a
@@ -278,7 +314,7 @@ from giving either to a user app), at `ws://127.0.0.1:8083/<name>/<token>` with 
 agent. Every frame is gated on the Screen's lease: the token's agent may drive while it
 holds the lease (a frame touches the lease's idle clock and the profile's input clock),
 a free Screen is taken on the first frame, and a human holding control refuses the frame
-with a CDP error that names `agentic-browser-fleet ls`, never closing the socket (a
+with a CDP error that names `browser ls`, never closing the socket (a
 dropped socket poisons a playwright-cli session for good). `Browser.close`, the incognito
 context verbs, `Emulation.setDeviceMetricsOverride` and the download redirects are
 refused outright; closing the last page is refused; `Browser.setWindowBounds` is allowed,
@@ -311,9 +347,9 @@ browser fleet's were.
 
 A workspace built before the Screen takes it through `update-self` like any
 release; the apply does what the browser app's removal needs. The workspace
-venv it syncs for the merged tree carries `screen` in place of `browser` (both
-declare the `agentic-browser-fleet` console script, which now resolves to the
-Screen's), and a per-app `browser` uv tool an older workspace still holds is
+venv it syncs for the merged tree carries `screen` in place of `browser` (the
+browser app's `agentic-browser-fleet` console script goes with it; the Screen's
+is `browser`), and a per-app `browser` uv tool an older workspace still holds is
 dropped the way every per-app tool is (`tool_env.py drop-app-tools`).
 It builds the viewer with the other frontend bundles. It removes the browser
 app's registry row before the restart, since no program re-registers it. The
@@ -379,13 +415,31 @@ A viewer is visible when its document is not hidden, the shell said `shown` (or 
 said `hidden`), and its stage intersects the viewport; it re-evaluates on
 `visibilitychange`, the shell's messages, intersection changes, and every 1.5 seconds.
 Hidden for five seconds it sends `signal/close` (the WebSocket, the session and the
-lease stay); visible again it sends `signal/request`. Neko stops the video encoder when
+lease stay); visible again it sends `signal/request`. A viewer opened with `strip=off` (the
+web client's sign-in frame) keeps its media however long it is hidden: the sandbox lives
+for minutes and serves one person, who comes back from a password manager to a picture
+that never left. Shown again, it asks for a fresh peer at once when its picture is not
+connected, with ten seconds to connect, and answers a drop the browser reports in the moments
+after the same way rather than escalating to the screencast, since its phone suspended the
+transport; a socket whose close the browser has already reported is reopened at once, in
+place of the reopen delay that follows a close (one whose close has yet to be reported cannot
+be told from a live one, and reopens after it). In every viewer a picture that was shown and
+then dropped keeps its last frame in view, with "Reconnecting to the screen" on the strip,
+until a peer connects again; the opaque "Connecting to the screen" overlay is drawn only
+before a session's first frame. The frame is a copy on a canvas over the video (taken when
+the page goes hidden and when a shown picture's peer is given up), since a video element whose
+track ended goes black in some browsers and a fresh stream is black until its first keyframe;
+the copy goes on the first frame the fresh stream renders, and is taken again only once the video has rendered a frame since (a video that stopped rendering paints black, which must not replace a good copy). Neko stops the video encoder when
 the last session has closed its media. Input is sent only while this viewer is the
 controller and visible; a controller that goes hidden keeps the lease.
 
-Every session requests video with `audio.disabled: true`; the strip's mute control (the
-banner's, for a viewer opened with `strip=off`) sends `signal/audio` with `disabled: false`
-for this session alone and unmutes the video element. Measured in a local Docker workspace (neko v3.2.0): with one viewer
+Every session requests video with `audio.disabled: true`; the strip's mute control sends
+`signal/audio` with `disabled: false` for this session alone and unmutes the video element.
+A viewer opened with `strip=off` (the web client's sign-in frame) starts the other way
+round: its first request carries `audio.disabled: false`, the video element is not muted,
+and the banner hides the mute control; a browser that refuses to play with sound
+(`play()` rejects) gets the video muted and the control shown, and the next press or key
+on the stage turns the audio on again once. Measured in a local Docker workspace (neko v3.2.0): with one viewer
 streaming and audio disabled, `pulseaudio` sits at 0% CPU and neko at the video
 encoder's cost alone (3.6% at `idle`); enabling audio from the strip puts `pulseaudio`
 at 1% and neko at 7%, and closing the viewer takes both back to 0%. So neko does stop
@@ -421,9 +475,8 @@ included, as `clipboard/updated` to the host session alone and with text only. S
   left to the browser so its `paste` event carries the data; once the remote clipboard holds it
   the viewer taps V with Ctrl held on the remote. A paste that did not cross, and a paste while
   this viewer does not control, say so in the strip. The viewer never reads the local clipboard
-  on its own (a programmatic read makes Safari and Firefox show a "Paste" button and Chrome a
-  permission prompt on every click into the Screen); the one read it makes is the phone bar's
-  Paste button's, at the tap (below).
+  (a programmatic read makes Safari and Firefox show a "Paste" button and Chrome a permission
+  prompt); on a phone the bar's text field, whose own paste works, is the way to paste (below).
 - The viewer's calls to neko's routes (`/neko/api/room/clipboard`, the image, the screencast,
   the logout) carry the session token in the `token` query parameter, as its WebSocket does,
   never as an `Authorization: Bearer` header: the share gateway reads such a header as a
@@ -461,20 +514,24 @@ fit it) the Screen keeps its size and the viewer offers: a one-finger drag is a 
 moved on the Screen, so a page scrolls under the finger as on any phone (once the video is
 pinch-zoomed the drag pans the view instead; a pinch zooms the drawn video, the viewer's own
 transform, never a resize), a tap is a left click and a long press a right click at the mapped
-point, a two-finger drag scrolls in wheel steps, a bar offers Ctrl, Alt and Shift (each latching
-for the next key), Esc, Tab, Scroll Up and Scroll Down (three wheel steps each, for programs that
-ignore touch), and a Keyboard button focuses a hidden input whose `input` and `keydown` events
-become neko key events, each as it arrives. Above those keys the bar holds a text field the
-person can see, with Send and Paste. The field is the phone's own: its paste, its password
-picker and its edit menu work in it as in any field (the hidden input offers none of them), and
-nothing leaves it until it is submitted, so what autocorrect did to a word is seen and put right
-before any key is sent. Send, or the keyboard's Enter, types the field's text on the Screen as
-one key press per character and clears it; submitted empty, it sends Enter. A latched modifier
-is held for the first of those keys, as for any next key. Paste reads the phone's clipboard with
-`navigator.clipboard.readText()` at the tap, the one time the viewer reads it, and sends the
-text the way a paste event's goes: to neko's clipboard, then V with Ctrl held. A browser that
-refuses the read (a frame without the permission, or no Clipboard API) says so in the strip,
-and the field stays as the way to paste. Taps and drags reach the Screen as touches: neko's xf86 input driver
+point, a two-finger drag scrolls in wheel steps, a key row offers, first, Clear field (Ctrl+A and then
+Backspace, to empty the field focused on the Screen) and Backspace (repeating while held), then
+Ctrl, Alt and Shift (each latching for the next key), Esc, Tab, Scroll Up and Scroll Down (three
+wheel steps each, for programs that ignore touch), and a Keyboard button focuses a hidden input
+whose `input` and `keydown` events become neko key events, each as it arrives. Above those keys
+the bar holds a text field the person can see, with Send. The field is the phone's own: its paste,
+its password picker and its edit menu work in it as in any field (the hidden input offers none of
+them), and nothing leaves it until it is submitted, so what autocorrect did to a word is seen and
+put right before any key is sent. Send, or the keyboard's Enter, types the field's text on the
+Screen as one key press per character and clears it, and the strip says so for a moment;
+submitted empty, it sends Enter. A latched modifier is held for the first of those keys, as for
+any next key. A Send made while keys cannot reach the Screen yet (the socket closed since the
+phone put the page away; in a sign-in frame, the lease with another of the owner's sessions)
+reopens the socket, takes the lease where it may, and waits for both with the button busy, five
+seconds at most, then types, or keeps its text and says the screen is still reconnecting; one made
+while another session holds control that this viewer does not take says so at once and keeps its
+text. There is no Paste button: a programmatic clipboard read needs the browser's own confirmation at every
+tap, and the field's paste does not. Taps and drags reach the Screen as touches: neko's xf86 input driver
 (`neko_drv.so`, the `screen_touchscreen` device `xorg.conf` declares, its socket
 `/tmp/screen-runtime/xf86-input-neko.sock`) is a direct-touch device whose pointer
 emulation also moves the core pointer, and the viewer sends `control/touchbegin`,
@@ -521,9 +578,9 @@ Neko itself is told nothing about any of this: its candidates carry the containe
 address, and the viewer rewrites them.
 
 `GET /api/connect-info` asks its brokers in parallel, each bounded (two seconds for candidates,
-eight for relay servers: they are asked for only once the direct path has failed, and the
-desktop's first answer mints a credential through the connector and Cloudflare, which has taken
-longer than two seconds), and answers the union:
+eight for relay servers: they are asked for only once the direct path has failed, and a broker
+that holds no credential mints one through the connector and Cloudflare before it answers, which
+has taken longer than two seconds), and answers the union:
 
 - The desktop, through the latchkey gateway's `minds-api-proxy`
   (`$LATCHKEY_GATEWAY/minds-api-proxy/api/v1/agents/$MNGR_AGENT_ID/media-endpoints`, and
@@ -532,8 +589,11 @@ longer than two seconds), and answers the union:
   in the environment the desktop is not asked.
 - The share gateway's loopback `GET http://127.0.0.1:8791/connect-info`
   (`system/services/share_gateway/README.md`), which answers only while the workspace is
-  shared: the box's own published endpoints, one tcp candidate per relay at the share's
-  media port, and the relay credential the gateway holds.
+  shared: the box's own published endpoints and one tcp candidate per relay at the share's
+  media port. Its relay credential is asked for as `GET .../connect-info?relay=1`, and only
+  with `?relay=1` here: the gateway mints the credential for such a request when it holds
+  none, so the candidates request never costs a mint, and a mint (two seconds to connect,
+  five for the connector's answer) fits inside the eight this service waits.
 - When `SCREEN_CONNECT_INFO_PATH` names a file (an auth sandbox's
   `/run/auth-sandbox-connect-info.json`, which the connector writes with the sandbox's raw TCP
   tunnel to port 59000), that file, read on every request: a connect-info document
@@ -571,7 +631,10 @@ carries a loud alert ("Low-quality picture: no direct or relay path connected. R
 with a "Retry now" button. From the screencast the viewer tries WebRTC again on its own,
 15 s after the fall, then 30 s, then every 60 s, each time with fresh `connect-info?relay=1`
 (the usual cause is a relay credential that was not ready in time); the screencast keeps
-showing the Screen until a retry's peer connects. The strip's "Details" toggle opens a
+showing the Screen until a retry's peer connects. A viewer opened with `strip=off` (the web
+client's sign-in frame) waits 3 s, then 10 s, then every 30 s, and tries at once when its
+page becomes visible again while the picture is the screencast, since there a fall is most
+often the page's own absence. The strip's "Details" toggle opens a
 panel over the stage naming the path in use (direct or through a relay, udp or tcp, the
 remote address, from the peer's `getStats()`), the endpoints `connect-info` offered, the
 relay server count, the Screen's size and profile, and the picture's size, rate, bitrate and
@@ -597,8 +660,9 @@ is recorded. The lease is checkpointed to `data/.state/screen/control.json`.
 
 `data/.state/screen/`: `xorg.conf`, `neko.yaml` (mode 600, this start's passwords and
 API token), `pulse.pa`, `control.json`, `modes.json` (the RANDR modes added this stack
-life), `stop_reason` (why the stack last ended, shown by the next service life until the next
-start, since a service restart ends the stack), `events/screen/events.jsonl` (the
+life), `stop_reason` and `stop_cause` (why the stack last ended and what kind of end it was,
+shown by the next service life until the next start, since a service restart ends the
+stack), `events/screen/events.jsonl` (the
 `screen_stopped` events the watcher appends).
 
 ## The commands
@@ -610,7 +674,7 @@ acquire|release|handoff`, `open`, `browser open [URL]` (the browser launch path)
 exit codes are the fleet CLI's: 0 ok, 1 error, 2 preempted (a human has or took
 control; end the turn), 3 busy, 4 timed out, 64 usage, 69 no service.
 
-`uv run --no-sync agentic-browser-fleet` (`fleet_cli.py`, the `agentic-browser-fleet` skill) owns
+`uv run --no-sync browser` (`fleet_cli.py`, the `use-browser` skill) owns
 the browser: `ls [--include-tabs]`, `new [name] [--url]`, `close <name>`, `acquire <name>
 [--reclaim]`, `release <name>` (alias `unlock`), `handoff <name> "<reason>"` (alias
 `request-human`), against the fleet routes, with the same exit codes. `new` and `acquire`

@@ -14,15 +14,20 @@
  * reaches the shell, so the shell raises that window when the document's focus lands in its frame
  * (``raiseWindowOfActiveFrame``).
  *
- * The shell side of the app contract lives here too: the handshake after every load and on a
- * desktop change, ``shell:theme`` after every handshake and on every change of the theme the shell
- * wears, ``shell:shown`` and ``shell:hidden`` as visibility changes, the following rule
+ * The shell side of the app contract lives here too: the handshake after every load, in answer to
+ * a page's ``shell:capabilities``, on a desktop change, and to every page when the embedder's word
+ * on Report a bug changes, ``shell:theme`` after every handshake and on every change of the theme the
+ * shell wears, ``shell:shown`` and ``shell:hidden`` as visibility changes, the following rule
  * of plan section 4.6 after every desktops update and every layout load (``shell:navigate`` for a
  * page that declared navigation, a ``src`` reassignment otherwise; an independent window's page follows
  * this client's own stored path, which arrives with the layout), and the pages' own
  * ``shell:capabilities``, ``shell:location``, ``shell:focused``, ``shell:open``, ``shell:start-with-text``,
- * ``shell:message``, ``shell:open-link``, ``shell:show-coach-card``, and ``shell:agent-working``. Messages cross
- * through ``relay.ts``.
+ * ``shell:ask-agent``, ``shell:message``, ``shell:open-link``, ``shell:show-coach-card``, ``shell:agent-working``,
+ * ``shell:avatar-hold``, ``shell:avatar-flight`` (answered with ``shell:avatar-flight-taken``), ``shell:report-bug``,
+ * ``shell:onboarding-activity``, and ``shell:content-height``, which the store draws a window whose app fits it to
+ * its page by, together with the chrome height every reconcile measures around that window; and the tour's question
+ * of where a page's control is (``shell:locate-tour-target``) and the page's answer (``shell:tour-target``). Messages
+ * cross through ``relay.ts``.
  *
  * The phone layout mounts differently (plan-phone-interface.md): under the ``shown`` policy only the shown
  * window's page lives, laid over the whole host, plus the pages it keeps (the pinned chat window's, created
@@ -38,9 +43,17 @@ import {
   INPUT_REPORT_INTERVAL_MS,
   MAX_COACH_CARD_TEXT_LENGTH,
   SHELL_AGENT_WORKING,
+  SHELL_ATTACH_FILES,
+  SHELL_AVATAR_FLIGHT,
+  SHELL_AVATAR_FLIGHT_TAKEN,
+  SHELL_AVATAR_HOLD,
+  SHELL_FILES_ATTACHED,
   SHELL_FIRST_CONVERSATION_STEP,
+  SHELL_ASK_AGENT,
+  SHELL_ASK_AGENT_RESULT,
   SHELL_CAPABILITIES,
   SHELL_CLOSE_REQUEST,
+  SHELL_CONTENT_HEIGHT,
   SHELL_DRAFT_TEXT,
   SHELL_FOCUSED,
   SHELL_HANDSHAKE,
@@ -51,21 +64,42 @@ import {
   SHELL_NAVIGATE,
   SHELL_OPEN,
   SHELL_OPEN_LINK,
+  SHELL_REPORT_BUG,
   SHELL_SHOWN,
   SHELL_SHOW_COACH_CARD,
   SHELL_KEYBINDINGS_CHANGED,
   SHELL_THEME,
+  SHELL_ONBOARDING_ACTIVITY,
+  SHELL_START_TOUR,
   SHELL_START_WITH_TEXT,
+  SHELL_START_WITH_TEXT_RESULT,
+  SHELL_LOCATE_TOUR_TARGET,
+  SHELL_TOUR_TARGET,
+  SHELL_TOUR_TARGETS,
+  boxInFramingViewport,
   coachCardPlaceOf,
+  pageBoxOf,
+  reportedFailureOf,
 } from "@imbue/workspace-ui/src/app_contract";
-import type { ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
+import type {
+  AskDelivery,
+  PageBox,
+  ShellCoachCardPlace,
+  ShellTourTarget,
+  ShownFailure,
+  StartOutcome,
+} from "@imbue/workspace-ui/src/app_contract";
+import { isEditableElement } from "@imbue/workspace-ui/src/element_reference";
+import { DEFAULT_WHAT_FAILED, fallbackSentence, type RetryMeans } from "@imbue/workspace-ui/src/models/failure";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
 import { viewportRect } from "../geometry/frames";
 import type { PixelRect } from "../geometry/frames";
 import { isPageCovered } from "../geometry/occlusion";
 import type { FrontWindow } from "../geometry/occlusion";
 import { OVERVIEW_PAGE_Z_INDEX, windowPageZIndex } from "../geometry/stacking";
+import { pageActivityOf } from "../model/onboardingActivity";
 import { windowPageUrl } from "../model/pageUrl";
+import { workspaceColorFor } from "../model/themes";
 import { notePageInput } from "../model/Presence";
 import type { AppRecord, Desktop, WindowRecord } from "../model/records";
 import { navigationsToFollow } from "../reducers/following";
@@ -136,18 +170,37 @@ export const SHELL_PROMPT_SETTLE_TICKS = 2;
  *  when they lose it do not turn every press into a fight over the stack. */
 export const WATCHER_RAISE_HOLD_TICKS = 3;
 
+/** How many watcher ticks after the shell answers a show of its own (``leaveKeyboardWhileShowing``) a layout that
+ *  puts the shown window in front is still taken for that show. */
+export const OWN_SHOW_SETTLE_TICKS = 50;
+
 // A parked page is moved far out of the viewport, where browsers stop rendering a cross-origin frame, and made
 // invisible, which keeps it out of clicks, focus, find-in-page and the accessibility tree. Unlike ``display: none``,
 // it keeps the page's size, layout and scroll.
 const PARKED_TRANSFORM = "translateX(-100000px)";
+/** How often a hand-over of files is sent again while its page has not answered, and how many times in all: ten
+ *  seconds, which covers a page that is loading. */
+const ATTACH_FILES_INTERVAL_MS = 500;
+const ATTACH_FILES_SENDS = 20;
+
+function isPositiveNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
 
 /** The `shell:theme` payload (workspace-themes plan section 5.3): a theme the shell wears without remembering it
- *  is a preview, which the page wears without remembering either. */
+ *  is a preview, which the page wears without remembering either. `workspaceColor` is the revision of the workspace
+ *  colour's keys the theme wears, "" when it takes none, null before the catalog has named one. */
 function themeMessage(
   theme: ThemeRef,
   isRemembered: boolean,
-): { readonly theme: string; readonly revision: string; readonly isPreview: boolean } {
-  return { theme: theme.id, revision: theme.revision, isPreview: !isRemembered };
+  workspaceColor: string | null,
+): {
+  readonly theme: string;
+  readonly revision: string;
+  readonly isPreview: boolean;
+  readonly workspaceColor: string | null;
+} {
+  return { theme: theme.id, revision: theme.revision, isPreview: !isRemembered, workspaceColor };
 }
 
 /** Stops the started layer hearing theme changes: the newest layer takes this seat, as it takes the store's
@@ -161,6 +214,8 @@ interface LivePage {
   readonly app: string;
   readonly wrapper: HTMLElement;
   readonly frame: HTMLIFrameElement;
+  /** Whether the frame was handed the microphone (``pageFrameAllow``), when it was created. */
+  readonly isMicrophoneHandedOn: boolean;
   /** The path the page last reported, or was last pointed at. */
   lastReportedPath: string;
   /** A report of the page's own the shell has not yet shown in a desktops update: the path the page left
@@ -183,9 +238,12 @@ interface LivePage {
   greetedIsViewing: boolean;
   /** Whether the page's last ``shell:agent-working`` since its load said an agent is working in it. */
   isAgentWorking: boolean;
-  /** Whether the page's last ``shell:first-conversation-step`` since its load said the workspace's first
-   *  conversation is still following its script. */
-  isFirstConversationPending: boolean;
+  /** Whether the page's last ``shell:avatar-hold`` since its load said it holds the avatar out of sight. */
+  isAvatarHeld: boolean;
+  /** The page's last ``shell:first-conversation-step`` since its load: whether the workspace's first conversation
+   *  is still following its script, and whether that conversation asked for the tour. Null while it has said none,
+   *  which is not the same as saying the conversation is over. */
+  firstConversationStep: { readonly isPending: boolean; readonly isTourAsked: boolean } | null;
   lastSentVisibility: boolean | null;
   /** Whether the page is hidden because its app is stopped; it reloads once the app runs again. */
   isHeldForStop: boolean;
@@ -216,16 +274,32 @@ export interface LivePagesOptions {
   /** The shell document's host and protocol, which every page URL derives from. */
   readonly host: string;
   readonly protocol: string;
-  /** Shows a page's coach card: its words under a control of the Imbue Studio chrome, or popping out of the agent's
-   *  avatar (``shell:show-coach-card``). */
+  /** Shows a page's coach card: its words under a control of the Imbue Studio chrome, or said by the agent's avatar
+   *  (``shell:show-coach-card``). */
   readonly showCoachCard: (text: string, place: ShellCoachCardPlace) => void;
   /** Told whether the last ``shell:agent-working`` of any page the layer holds says an agent is working: when a
    *  page's report changes, when a page that said so loads again or goes away, and when the layer starts or stops. */
   readonly notePagesAgentWorking: (isWorking: boolean) => void;
+  /** Told whether the last ``shell:avatar-hold`` of any page the layer holds says it holds the avatar out of sight,
+   *  at the same moments. */
+  readonly notePagesAvatarHeld: (isHeld: boolean) => void;
+  /** Flies the agent's character a page draws in ``from`` (the shell's viewport pixels) into the avatar
+   *  (``shell:avatar-flight``); whether it took the flight. */
+  readonly flyAvatar: (from: PageBox) => boolean;
   /** Told whether the last ``shell:first-conversation-step`` of any page the layer holds says the workspace's first
-   *  conversation is still following its script, at the same moments. ``isSaidByPage`` is whether a page's own
-   *  report brought the answer, rather than a report dropped with its page. */
-  readonly notePagesFirstConversationPending: (isPending: boolean, isSaidByPage: boolean) => void;
+   *  conversation is still following its script, and whether any says it asked for the tour, at the same moments.
+   *  ``isSaidByPage`` is whether a page's own report brought the answer, rather than a report dropped with its
+   *  page. */
+  readonly notePagesFirstConversationPending: (
+    isPending: boolean,
+    isSaidByPage: boolean,
+    isTourAsked: boolean,
+  ) => void;
+  /** Starts the show-around tour from its first card (``shell:start-tour``). */
+  readonly startTour: () => void;
+  /** Told where the page of window ``windowId`` says its control ``target`` is (``shell:tour-target``), in the page's
+   *  own viewport, or that it shows none (null). */
+  readonly noteTourTarget: (windowId: string, target: ShellTourTarget, box: PageBox | null) => void;
 }
 
 /** The phone's pages: the shown window's, and the ones it keeps beside it. */
@@ -245,6 +319,15 @@ export interface OverviewPresentation {
   readonly scaleOf: (windowId: string) => number | null;
 }
 
+/** A show the shell is doing by itself: the apps whose windows it may show, the windows it put on screen once the
+ *  shell has answered (null until then), and the last tick a layout putting one of them in front is taken for it
+ *  (null until the answer). */
+interface OwnShow {
+  readonly apps: ReadonlySet<string>;
+  windowIds: ReadonlySet<string> | null;
+  lastTick: number | null;
+}
+
 /** A pixel box relative to the pages' host. */
 interface HostRect {
   left: number;
@@ -255,11 +338,24 @@ interface HostRect {
 
 export class LivePagesLayer implements PageDriver {
   private readonly pages = new Map<string, LivePage>();
+  /** The hand-overs of files still waiting for their page's answer, by id. */
+  private readonly fileHandOvers = new Map<string, { readonly windowId: string; readonly taken: () => void }>();
   private isGestureActive = false;
   /** The window a tear-out drag has pulled past the viewport: its page is hidden until the drag comes back
    *  inside or ends (the pull-out-window spec). */
   private tornOutWindowId: string | null = null;
   private lastFocusedWindowId: string | null = null;
+  /** The windows the store has focused since the last reconcile, other than the one that reconcile focused. The
+   *  reconcile sees only where the focus ended up, and a window raised and covered again between two redraws (a
+   *  press into its page whose click has the shell raise another window) can still hold the document's focus. */
+  private readonly passedFocusWindowIds = new Set<string>();
+  /** The show the shell is doing by itself, until the layout that puts its window in front has been reconciled. */
+  private ownShow: OwnShow | null = null;
+  /** The window whose page kept the keyboard as a show of the shell's own put another window in front of it, for as
+   *  long as its frame holds the document's focus: the focus being there is no press to raise it for. */
+  private keptKeyboardWindowId: string | null = null;
+  /** The store's layout loads revision as the last reconcile saw it. */
+  private focusedLayoutLoadsRevision = 0;
   /** Drops the ``ttyd-focus`` posts still pending for the window last focused. */
   private cancelFrameFocus: () => void = () => undefined;
   /** Lets go of what ``start`` took hold of. */
@@ -277,6 +373,11 @@ export class LivePagesLayer implements PageDriver {
   private mountPolicy: MountPolicy = { kind: "all" };
   /** The overview's tiles while it is up, else null. */
   private overview: OverviewPresentation | null = null;
+  /** This load of the shell, in every handshake: a page settles the requests it is still waiting on only when a
+   *  handshake names another load (the shell started again and forgot them). */
+  private readonly shellId = Array.from(crypto.getRandomValues(new Uint32Array(2)), (part) =>
+    part.toString(16).padStart(8, "0"),
+  ).join("");
 
   constructor(
     private readonly host: HTMLElement,
@@ -294,22 +395,47 @@ export class LivePagesLayer implements PageDriver {
     setChildFrameMessageHandler(SHELL_INPUT, (frame) => this.takeInput(frame));
     setChildFrameMessageHandler(SHELL_OPEN, (frame, payload) => this.takeOpen(frame, payload));
     setChildFrameMessageHandler(SHELL_START_WITH_TEXT, (frame, payload) => this.takeStartWithText(frame, payload));
+    setChildFrameMessageHandler(SHELL_ASK_AGENT, (frame, payload) => this.takeAskAgent(frame, payload));
     setChildFrameMessageHandler(SHELL_DRAFT_TEXT, (frame, payload) => this.takeDraftText(frame, payload));
     setChildFrameMessageHandler(SHELL_MESSAGE, (frame, payload) => this.takeMessage(frame, payload));
     setChildFrameMessageHandler(SHELL_OPEN_LINK, (frame, payload) => this.takeOpenLink(frame, payload));
+    setChildFrameMessageHandler(SHELL_REPORT_BUG, (frame, payload) => this.takeReportBug(frame, payload));
     setChildFrameMessageHandler(SHELL_SHOW_COACH_CARD, (frame, payload) => this.takeShowCoachCard(frame, payload));
     setChildFrameMessageHandler(SHELL_AGENT_WORKING, (frame, payload) => this.takeAgentWorking(frame, payload));
+    setChildFrameMessageHandler(SHELL_AVATAR_HOLD, (frame, payload) => this.takeAvatarHold(frame, payload));
+    setChildFrameMessageHandler(SHELL_AVATAR_FLIGHT, (frame, payload) => this.takeAvatarFlight(frame, payload));
     setChildFrameMessageHandler(SHELL_FIRST_CONVERSATION_STEP, (frame, payload) =>
       this.takeFirstConversationStep(frame, payload),
     );
+    setChildFrameMessageHandler(SHELL_FILES_ATTACHED, (frame, payload) => this.takeFilesAttached(frame, payload));
+    setChildFrameMessageHandler(SHELL_START_TOUR, (frame) => this.takeStartTour(frame));
+    setChildFrameMessageHandler(SHELL_ONBOARDING_ACTIVITY, (frame, payload) =>
+      this.takeOnboardingActivity(frame, payload),
+    );
+    setChildFrameMessageHandler(SHELL_CONTENT_HEIGHT, (frame, payload) => this.takeContentHeight(frame, payload));
+    setChildFrameMessageHandler(SHELL_TOUR_TARGET, (frame, payload) => this.takeTourTarget(frame, payload));
     // The newest layer takes these seats too: whatever the pages of a layer it replaces said went with them.
     this.tellPagesAgentWorking();
+    this.tellPagesAvatarHeld();
     this.tellPagesFirstConversationPending(false);
     // Focusable, so the shell has somewhere of its own to put the document's focus (``takeFocusFromOtherPages``).
     this.host.tabIndex = -1;
     this.store.setPageDriver(this);
     stopFollowingTheme?.();
-    const stopFollowing = onThemeChanged((theme, isRemembered) => this.sendTheme(theme, isRemembered));
+    const stopFollowingPageTheme = onThemeChanged((theme, isRemembered) => this.sendTheme(theme, isRemembered));
+    // The workspace colour can change while the theme stays (a colour picked in Imbue Studio arrives in a new
+    // catalog): every page is told again when the keys it would be sent change.
+    let sentWorkspaceColors = this.workspaceColorsSent();
+    const stopFollowingWorkspaceColor = this.store.onShownThemeChanged(() => {
+      const workspaceColors = this.workspaceColorsSent();
+      if (workspaceColors === sentWorkspaceColors) return;
+      sentWorkspaceColors = workspaceColors;
+      this.sendTheme(currentTheme(), isCurrentThemeRemembered());
+    });
+    const stopFollowing = (): void => {
+      stopFollowingPageTheme();
+      stopFollowingWorkspaceColor();
+    };
     stopFollowingTheme = stopFollowing;
     // The window loses focus when it lands in a frame: for a page that binds no contract, the one sign a person
     // reached its window (the app-usage-signals spec, section 6.4).
@@ -322,12 +448,15 @@ export class LivePagesLayer implements PageDriver {
     // A focus move from one frame to another fires no event on this document, so a timer reads it too.
     const watchTimer = setInterval(() => {
       this.watchedTicks += 1;
+      this.forgetSettledKeyboardHolds();
       this.raiseWindowOfActiveFrame(true);
       this.pageToHandBack = null;
     }, FOCUS_WATCH_INTERVAL_MS);
+    const stopNotingPassedFocus = this.store.subscribe(() => this.notePassedFocus());
     const stopWatching = (): void => {
       window.removeEventListener("blur", onWindowBlur);
       clearInterval(watchTimer);
+      stopNotingPassedFocus();
       this.cancelFrameFocus();
     };
     stopWatchingFrameFocus = stopWatching;
@@ -339,7 +468,7 @@ export class LivePagesLayer implements PageDriver {
 
   /** Stop hearing theme changes and watching focus land in a frame, once the layer's view is gone: the watcher is
    *  a timer, and would go on reading a document that is no longer there. The pages went with the view, and what
-   *  they said of an agent working and of the first conversation with them. */
+   *  they said that the layer keeps with them. */
   stop(): void {
     this.stopStarted();
     for (const page of this.pages.values()) this.forgetPageReports(page);
@@ -361,6 +490,29 @@ export class LivePagesLayer implements PageDriver {
     return this.pages.has(windowId);
   }
 
+  /** Ask the page of window ``windowId`` where its control ``target`` is (``shell:locate-tour-target``); its answer
+   *  goes to ``noteTourTarget``. Nothing is asked of a window with no page in this client. */
+  locateTourTarget(windowId: string, target: ShellTourTarget): void {
+    const page = this.pages.get(windowId);
+    if (page !== undefined) sendToChildFrame(page.frame, SHELL_LOCATE_TOUR_TARGET, { target });
+  }
+
+  /** Where ``box``, a box in the viewport of window ``windowId``'s page, is in this document's viewport, or null when
+   *  that page is not on screen here (no page, hidden, behind the windows in front of it, or not laid out) or the box
+   *  lies outside it. The page's frame may be drawn scaled (an overview tile), so the box is scaled with it. */
+  pageBoxOnScreen(windowId: string, box: PageBox): PageBox | null {
+    const page = this.pages.get(windowId);
+    if (page === undefined || page.isHidden || page.isCovered || page.frame.offsetWidth === 0) return null;
+    const frameBox = page.frame.getBoundingClientRect();
+    const onScreen = boxInFramingViewport(box, page.frame);
+    const isInsideFrame =
+      onScreen.left >= frameBox.left &&
+      onScreen.top >= frameBox.top &&
+      onScreen.left + onScreen.width <= frameBox.left + frameBox.width &&
+      onScreen.top + onScreen.height <= frameBox.top + frameBox.height;
+    return isInsideFrame ? onScreen : null;
+  }
+
   /** Take the document's focus back from any page other than ``windowId``'s (null: from every page) that holds
    *  it. Left in that page, the focus would come back to it with the chrome window's (a tear-out drag returning,
    *  a switch to another application and back), and the page would report it and be raised over the window the
@@ -369,6 +521,41 @@ export class LivePagesLayer implements PageDriver {
     const page = this.activePage();
     if (page === undefined || page.windowId === windowId) return;
     this.host.focus({ preventScroll: true });
+  }
+
+  /** The shell is showing a page by itself, nobody having asked, in a window of one of ``apps`` (``shown`` settles
+   *  with the windows that show it). Until the layout that puts one of those windows in front has been reconciled,
+   *  a layout that brings it in front leaves the keyboard where it is when another window's page or a field of the
+   *  shell's own holds it: whoever is typing keeps typing, and the window shown stands in front all the same. */
+  leaveKeyboardWhileShowing(apps: ReadonlySet<string>, shown: Promise<readonly string[]>): void {
+    const show: OwnShow = { apps, windowIds: null, lastTick: null };
+    this.ownShow = show;
+    shown.then(
+      (windowIds) => {
+        if (this.ownShow !== show) return;
+        const isSettled =
+          windowIds.length === 0 ||
+          (this.lastFocusedWindowId !== null && windowIds.includes(this.lastFocusedWindowId));
+        if (isSettled) {
+          this.ownShow = null;
+          return;
+        }
+        show.windowIds = new Set(windowIds);
+        show.lastTick = this.watchedTicks + OWN_SHOW_SETTLE_TICKS;
+      },
+      () => {
+        if (this.ownShow === show) this.ownShow = null;
+      },
+    );
+  }
+
+  /** Drop a show of the shell's own whose layout never came in time, and the keyboard kept from one once the focus
+   *  has left that page. */
+  private forgetSettledKeyboardHolds(): void {
+    if (this.ownShow?.lastTick != null && this.watchedTicks > this.ownShow.lastTick) this.ownShow = null;
+    if (this.keptKeyboardWindowId !== null && this.activePage()?.windowId !== this.keptKeyboardWindowId) {
+      this.keptKeyboardWindowId = null;
+    }
   }
 
   /** Make every page inert for the length of a press on a handle (the drag it may become begins
@@ -410,10 +597,22 @@ export class LivePagesLayer implements PageDriver {
     }
   }
 
-  /** The theme a page is sent: the standard one, which puts nothing on the page, for an app whose theming is off. */
+  /** The theme a page is sent: the standard one, which puts nothing on the page, for an app whose theming is off;
+   *  and the workspace colour's keys that theme wears. */
   private themeMessageFor(page: LivePage, theme: ThemeRef, isRemembered: boolean): ReturnType<typeof themeMessage> {
     const isThemingOff = appByName(this.store.getState(), page.app)?.theming === "off";
-    return themeMessage(isThemingOff ? { id: STANDARD_THEME_ID, revision: "" } : theme, isRemembered);
+    const sent = isThemingOff ? { id: STANDARD_THEME_ID, revision: "" } : theme;
+    return themeMessage(sent, isRemembered, workspaceColorFor(this.store.getThemeCatalog(), sent.id));
+  }
+
+  /** The workspace colour revisions pages are sent now: for the theme the shell wears, and for the standard one an
+   *  app whose theming is off is sent. */
+  private workspaceColorsSent(): string {
+    const catalog = this.store.getThemeCatalog();
+    return JSON.stringify([
+      workspaceColorFor(catalog, currentTheme().id),
+      workspaceColorFor(catalog, STANDARD_THEME_ID),
+    ]);
   }
 
   /** Reload a page at its window's stored path (the page may have moved since it was first pointed). */
@@ -442,6 +641,60 @@ export class LivePagesLayer implements PageDriver {
   private pointPageAt(page: LivePage, app: AppRecord, path: string): void {
     page.lastReportedPath = path;
     page.frame.setAttribute("src", windowPageUrl(app, path, this.options.host, this.options.protocol));
+  }
+
+  greetAll(): void {
+    for (const page of this.pages.values()) {
+      if (page.greetedDesktopId !== null) this.greet(page);
+    }
+  }
+
+  /**
+   * Ask the page of ``windowId`` to take the keyboard, whether or not its window was just raised: for something the
+   * shell put into the page (a draft) that the person will go on typing into. A page with nowhere to put the
+   * keyboard ignores it, as does a window with no page.
+   */
+  focusPage(windowId: string): void {
+    const page = this.pages.get(windowId);
+    if (page === undefined) return;
+    this.cancelFrameFocus();
+    this.cancelFrameFocus = requestFrameFocus(page.wrapper, {
+      onPosted: () => {
+        page.lastFocusPromptTick = this.watchedTicks;
+      },
+    });
+  }
+
+  /**
+   * Hand ``files`` to the page of ``windowId`` to attach to what it is composing (``shell:attach-files``). The page
+   * may not be ready for them yet (it is still loading, or still moving to the chat a draft went to), so the
+   * hand-over is sent again until the page says it took them; false when it never does, or the window has no page.
+   */
+  attachFiles(windowId: string, files: readonly File[]): Promise<boolean> {
+    const id = crypto.randomUUID();
+    return new Promise((resolve) => {
+      let sendsLeft = ATTACH_FILES_SENDS;
+      const settle = (isTaken: boolean): void => {
+        window.clearInterval(timer);
+        this.fileHandOvers.delete(id);
+        resolve(isTaken);
+      };
+      const send = (): void => {
+        const page = this.pages.get(windowId);
+        if (page === undefined || sendsLeft === 0) return settle(false);
+        sendsLeft -= 1;
+        sendToChildFrame(page.frame, SHELL_ATTACH_FILES, { id, files: [...files] });
+      };
+      const timer = window.setInterval(send, ATTACH_FILES_INTERVAL_MS);
+      this.fileHandOvers.set(id, { windowId, taken: () => settle(true) });
+      send();
+    });
+  }
+
+  /** A page's ``shell:files-attached``: the hand-over it names is done, when it came from the page it went to. */
+  private takeFilesAttached(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const handOver = typeof payload.id === "string" ? this.fileHandOvers.get(payload.id) : undefined;
+    if (handOver !== undefined && this.pageOfFrame(frame)?.windowId === handOver.windowId) handOver.taken();
   }
 
   requestClose(windowId: string): void {
@@ -534,6 +787,9 @@ export class LivePagesLayer implements PageDriver {
         return;
       }
       page.wrapper.classList.toggle(PAGE_CORNERS_CLASS, placement.state !== "FULLSCREEN");
+      // Not only while normal: the chrome is drawn alike in every state but fullscreen, and a drag that un-snaps
+      // a maximized or snapped window carries it at its page's height before it is normal again.
+      if (placement.state !== "FULLSCREEN" && app.window.fits_content_height) this.noteChromeHeight(window.id, box);
       shown.push({
         page,
         box,
@@ -682,12 +938,29 @@ export class LivePagesLayer implements PageDriver {
     this.follow(windowsById);
   }
 
+  /** The store changed: keep the window it focuses now, when the last reconcile focused another. */
+  private notePassedFocus(): void {
+    if (!this.isOnDesktop() || this.overview !== null) return;
+    const focused = activeFocusedWindowId(this.store.getState());
+    if (focused !== null && focused !== this.lastFocusedWindowId) this.passedFocusWindowIds.add(focused);
+  }
+
   /** When the focused window changes, however it was raised, take the document's focus off every other window's
-   *  page and give the focused window's page the frame focus once. */
+   *  page and give the focused window's page the frame focus once. A focus that went to another window and came
+   *  back since the last reconcile is a change too. A change a show of the shell's own brought leaves the keyboard
+   *  with whatever holds it (``leaveKeyboardWhileShowing``). */
   private focusIfChanged(focused: string | null): void {
-    if (focused === this.lastFocusedWindowId) return;
+    const isOwnShow = this.takeOwnShowArrival(focused);
+    const hasPassedThroughAnother = this.passedFocusWindowIds.size > 0;
+    this.passedFocusWindowIds.clear();
+    if (focused === this.lastFocusedWindowId && !hasPassedThroughAnother) return;
     this.lastFocusedWindowId = focused;
     this.cancelFrameFocus();
+    if (isOwnShow && this.isKeyboardHeldOutside(focused)) {
+      this.keptKeyboardWindowId = this.activePage()?.windowId ?? null;
+      return;
+    }
+    this.keptKeyboardWindowId = null;
     this.takeFocusFromOtherPages(focused);
     const page = focused === null ? undefined : this.pages.get(focused);
     if (page === undefined) return;
@@ -703,11 +976,48 @@ export class LivePagesLayer implements PageDriver {
     if (page.greetedDesktopId !== null) this.noteFocusLandingIn(page);
   }
 
+  /** Whether the desktop's focused window is ``focused`` because of the show the shell is doing by itself: a layout
+   *  arrived since the last reconcile and put in front a window of an app the show is for while the shell has yet to
+   *  answer, or one of the windows it showed, which ends the show. Every reconcile takes it, so the layout loads
+   *  revision it notes is the one the last reconcile saw. A change a gesture of this client's made comes with no
+   *  layout. */
+  private takeOwnShowArrival(focused: string | null): boolean {
+    const layoutLoadsRevision = this.store.getLayoutLoadsRevision();
+    const isLayoutLoaded = layoutLoadsRevision !== this.focusedLayoutLoadsRevision;
+    this.focusedLayoutLoadsRevision = layoutLoadsRevision;
+    const show = this.ownShow;
+    if (show === null || !isLayoutLoaded || focused === null || !this.isOnDesktop() || this.overview !== null) {
+      return false;
+    }
+    if (show.windowIds === null) {
+      const app = findWindow(this.store.getState(), focused)?.window.app;
+      return app !== undefined && show.apps.has(app);
+    }
+    if (!show.windowIds.has(focused)) return false;
+    this.ownShow = null;
+    return true;
+  }
+
+  /** Whether the keyboard is somewhere other than ``focused``'s page that a show of the shell's own leaves it: in
+   *  another window's page, or in a field of the shell's own (the launcher's). */
+  private isKeyboardHeldOutside(focused: string | null): boolean {
+    const active = document.activeElement;
+    if (active instanceof HTMLIFrameElement) {
+      const page = this.pageOfFrame(active);
+      return page !== undefined && page.windowId !== focused;
+    }
+    return active !== null && isEditableElement(active);
+  }
+
   /** Whether ``windowId`` is the window the last reconcile focused and, on the desktop, still the one the store focuses. */
   private isFocusHolder(windowId: string): boolean {
     if (this.lastFocusedWindowId !== windowId) return false;
-    const isOnDesktop = this.store.getSoloWindowId() === null && this.mountPolicy.kind === "all";
-    return !isOnDesktop || activeFocusedWindowId(this.store.getState()) === windowId;
+    return !this.isOnDesktop() || activeFocusedWindowId(this.store.getState()) === windowId;
+  }
+
+  /** Whether the pages lie over the desktop's windows, where the window the store focuses is the one the layer does. */
+  private isOnDesktop(): boolean {
+    return this.store.getSoloWindowId() === null && this.mountPolicy.kind === "all";
   }
 
   /** The window lost focus to a frame: when the frame is a contract-less page's and the shell did not prompt the
@@ -721,6 +1031,9 @@ export class LivePagesLayer implements PageDriver {
   private landedPage(): LivePage | undefined {
     const page = this.activePage();
     if (page === undefined || page.windowId === this.lastFocusedWindowId) return undefined;
+    if (page.windowId === this.keptKeyboardWindowId) return undefined;
+    // A window focused since the last reconcile may hold the focus from then, whatever the store focuses now.
+    if (this.passedFocusWindowIds.has(page.windowId)) return undefined;
     if (!this.isShown(page) || page.isCovered || this.isGestureActive) return undefined;
     const state = this.store.getState();
     if (this.overview !== null || state.modes.isTouch || this.store.viewedDesktop() !== null) return undefined;
@@ -903,7 +1216,7 @@ export class LivePagesLayer implements PageDriver {
     // A surface while the page loads, under the chrome (whose content box is transparent) and over the
     // wallpaper; the bottom corners follow the chrome's rounding. Clipped, not hidden: a hidden box is a scroll
     // container, which the page's own scrollIntoView would scroll.
-    wrapper.className = `live-page absolute overflow-clip ${PAGE_CORNERS_CLASS} bg-page`;
+    wrapper.className = `live-page absolute overflow-clip ${PAGE_CORNERS_CLASS} bg-surface`;
     const frame = document.createElement("iframe");
     frame.setAttribute(LIVE_PAGE_ATTRIBUTE, window.id);
     frame.setAttribute("sandbox", PAGE_FRAME_SANDBOX);
@@ -918,6 +1231,7 @@ export class LivePagesLayer implements PageDriver {
       app: window.app,
       wrapper,
       frame,
+      isMicrophoneHandedOn: app.uses_microphone,
       lastReportedPath: openingPath,
       pendingReport: null,
       isNavigationCapable: false,
@@ -928,7 +1242,8 @@ export class LivePagesLayer implements PageDriver {
       greetedDesktopId: null,
       greetedIsViewing: false,
       isAgentWorking: false,
-      isFirstConversationPending: false,
+      isAvatarHeld: false,
+      firstConversationStep: null,
       lastSentVisibility: null,
       isHeldForStop: false,
       isHidden: true,
@@ -1044,11 +1359,15 @@ export class LivePagesLayer implements PageDriver {
       desktopId,
       app: page.app,
       path,
+      canReportBug: this.store.canReportBugFor(page.app),
       opensLocalFiles: this.store.getOpensLocalFiles(),
       opensWorkspaceSettings: this.store.getOpensWorkspaceSettings(),
       showsCoachMarks: this.store.getShowsCoachMarks(),
       declinesProviderRelay: this.store.getDeclinesProviderRelay(),
+      // Only a page whose frame the shell hands the microphone may have it from the embedder.
+      grantsMicrophoneOnRequest: page.isMicrophoneHandedOn && this.store.getGrantsMicrophoneOnRequest(),
       isViewing,
+      shellId: this.shellId,
     });
     page.greetedDesktopId = desktopId;
     page.greetedIsViewing = isViewing;
@@ -1086,6 +1405,16 @@ export class LivePagesLayer implements PageDriver {
   private activePage(): LivePage | undefined {
     const active = document.activeElement;
     return active instanceof HTMLIFrameElement ? this.pageOfFrame(active) : undefined;
+  }
+
+  /** ``shell:tour-target {target, box}`` from a page: where its control ``target`` is, or null for none. The frame has
+   *  to be one the shell created; a target this shell does not know is dropped, and a box that is not one reads as
+   *  none. */
+  private takeTourTarget(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const page = this.pageOfFrame(frame);
+    const target = SHELL_TOUR_TARGETS.find((known) => known === payload.target);
+    if (page === undefined || target === undefined) return;
+    this.options.noteTourTarget(page.windowId, target, pageBoxOf(payload.box));
   }
 
   private pageOfFrame(frame: HTMLIFrameElement): LivePage | undefined {
@@ -1142,18 +1471,90 @@ export class LivePagesLayer implements PageDriver {
    *  chrome's own window, or being pulled out) cannot have been chosen by the user, and a raise would bring its
    *  window back onto the desktop. A viewed page's focus raises nothing either (the multiplayer spec, section
    *  8.3): the stage is inert, so the focus is the page's own doing (a composer focused on load), nobody's
-   *  gesture, and nothing to tell the user about. */
+   *  gesture, and nothing to tell the user about. Nor does the report of a focus the page took in answer to a
+   *  message the shell posted it while another window has become the focused one: the message was on its way as
+   *  the user chose that window, and the watcher hands the keyboard back. */
   private takeFocused(frame: HTMLIFrameElement): void {
     const page = this.pageOfFrame(frame);
     if (page === undefined || !this.isShown(page) || this.store.viewedDesktop() !== null) return;
+    const isFocusedWindow = activeFocusedWindowId(this.store.getState()) === page.windowId;
+    if (!isFocusedWindow && this.isAnswerToPrompt(page)) return;
     this.store.raiseWindow(page.windowId);
   }
 
-  /** ``shell:start-with-text {text}`` from a page: the launcher's primary text action runs with it, on the active
-   *  desktop (a page can only be pressed there); the frame has to be one the shell created. */
+  /** ``shell:start-with-text {text, requestId}`` from a page: the launcher's primary text action runs with it, on the
+   *  active desktop (a page can only be pressed there), and the page is answered with
+   *  ``shell:start-with-text-result``; the frame has to be one the shell created. */
   private takeStartWithText(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
-    const text = this.textFromPage(frame, payload, SHELL_START_WITH_TEXT);
-    if (text !== null) void this.store.startWithText(text);
+    this.startAndAnswer(
+      frame,
+      payload,
+      SHELL_START_WITH_TEXT,
+      SHELL_START_WITH_TEXT_RESULT,
+      (text) => this.store.startWithText(text),
+      (failure) => this.store.showStartFailure(failure),
+      "redo",
+    );
+  }
+
+  /** ``shell:ask-agent {text, requestId, delivery?}`` from a page ("Ask an agent to fix this"): the text is sent to
+   *  the chat about the app of the page's window, shown beside that window (or where ``delivery`` says), and the page
+   *  is answered with ``shell:ask-agent-result``. A refused ask is toasted with its own remedies
+   *  (``showAskFailure``); a draft that could not be made is told as it is. */
+  private takeAskAgent(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const windowId = this.pageOfFrame(frame)?.windowId ?? null;
+    const delivery: AskDelivery =
+      payload.delivery === "main-chat" || payload.delivery === "draft" ? payload.delivery : "app-chat";
+    this.startAndAnswer(
+      frame,
+      payload,
+      SHELL_ASK_AGENT,
+      SHELL_ASK_AGENT_RESULT,
+      (text) => this.store.askAgent(text, windowId, delivery),
+      (failure, text) =>
+        delivery === "draft"
+          ? this.store.showStartFailure(failure)
+          : this.store.showAskFailure(failure, text, windowId),
+      "none",
+    );
+  }
+
+  /** Run ``start`` with a page's text and answer the page with ``resultType`` once the window opened or the start
+   *  failed; a start that throws is answered with the fallback, so the page's button never stays pending, worded for
+   *  how it is asked again (``retry``: an ask's failure offers no second ask). A failure is the shell's to tell
+   *  (``tell``): no page draws it. */
+  private startAndAnswer(
+    frame: HTMLIFrameElement,
+    payload: Record<string, unknown>,
+    type: string,
+    resultType: string,
+    start: (text: string) => Promise<StartOutcome>,
+    tell: (failure: ShownFailure, text: string) => void,
+    retry: RetryMeans,
+  ): void {
+    const text = this.textFromPage(frame, payload, type);
+    if (text === null) return;
+    const requestId = payload.requestId;
+    if (typeof requestId !== "string" || requestId === "") {
+      console.warn(`[si] ${type} ignored: it carried no request id (${JSON.stringify(payload)})`);
+      return;
+    }
+    void start(text)
+      .catch((error: unknown): StartOutcome => {
+        console.error(`[si] ${type} failed`, error);
+        return {
+          isOpened: false,
+          failure: {
+            message: fallbackSentence(DEFAULT_WHAT_FAILED, { retry }),
+            details: error instanceof Error ? error.message : String(error),
+            isHelpOwed: true,
+          },
+        };
+      })
+      .then((outcome) => {
+        sendToChildFrame(frame, resultType, { requestId, ...outcome });
+        if (!outcome.isOpened) tell(outcome.failure, text);
+      });
   }
 
   /** ``shell:draft-text {text}`` from a page (element-reference-menu plan section 5): the text is drafted into the
@@ -1203,8 +1604,20 @@ export class LivePagesLayer implements PageDriver {
     void this.store.openLink(url, window.location.host, page.app);
   }
 
+  /** ``shell:report-bug {message, details}`` from a page: the bug report about that failure opens, where the
+   *  embedder opens one and the page's app is built in (a user's own app's handshake says ``canReportBug: false``,
+   *  and its report is dropped here too); the frame has to be one the shell created. A payload that holds no failure
+   *  (an older page, a malformed one) still opens the report, with nothing attached. */
+  private takeReportBug(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const page = this.pageOfFrame(frame);
+    if (page === undefined) return;
+    const failure = reportedFailureOf(payload);
+    if (failure === null) console.warn(`[si] shell:report-bug carried no failure (${JSON.stringify(payload)})`);
+    this.store.reportBugFromPage(page.app, failure);
+  }
+
   /** ``shell:show-coach-card {text, chromeAnchor}`` or ``{text, target}`` from a page: the page's words as a
-   *  one-button card under a control of the Imbue Studio chrome, or popping out of the agent's avatar. The frame
+   *  one-button card under a control of the Imbue Studio chrome, or said by the agent's avatar. The frame
    *  has to be one the shell created; a text that is empty or too long, or a payload that does not name exactly
    *  one place this shell knows, is dropped without a word, since the page that sent it may be newer than this
    *  shell. */
@@ -1239,34 +1652,115 @@ export class LivePagesLayer implements PageDriver {
     this.options.notePagesAgentWorking([...this.pages.values()].some((page) => page.isAgentWorking));
   }
 
-  /** ``shell:first-conversation-step {isPending}`` from a page: whether the workspace's first conversation is still
-   *  following its script, kept as the page's last word until it loads again or goes away, so a page that is gone
-   *  never holds the tour. The frame has to be one the shell created; a message that carries no boolean is dropped. */
+  /** ``shell:avatar-hold {isHeld}`` from a page: whether it holds the avatar out of sight, drawing the agent's
+   *  character itself, kept as the page's last word until it loads again or goes away, so a page that is gone never
+   *  keeps the avatar hidden. The frame has to be one the shell created; a message that carries no boolean is dropped
+   *  without a word, since the page that sent it may be newer than this shell. */
+  private takeAvatarHold(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const page = this.pageOfFrame(frame);
+    const isHeld = payload.isHeld;
+    if (page === undefined || typeof isHeld !== "boolean" || page.isAvatarHeld === isHeld) return;
+    page.isAvatarHeld = isHeld;
+    this.tellPagesAvatarHeld();
+  }
+
+  private forgetAvatarHold(page: LivePage): void {
+    if (!page.isAvatarHeld) return;
+    page.isAvatarHeld = false;
+    this.tellPagesAvatarHeld();
+  }
+
+  private tellPagesAvatarHeld(): void {
+    this.options.notePagesAvatarHeld([...this.pages.values()].some((page) => page.isAvatarHeld));
+  }
+
+  /** ``shell:avatar-flight {box}`` from a page: the character it draws in that box of its viewport
+   *  flies into the avatar, put in the shell's viewport by where the page's frame is drawn. The page is told whether
+   *  the flight was taken: no for a page that is not shown or that a window in front covers, a box that is not one,
+   *  and a flight ``flyAvatar`` does not take. The frame has to be one the shell created. */
+  private takeAvatarFlight(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const page = this.pageOfFrame(frame);
+    if (page === undefined) return;
+    const box = pageBoxOf(payload.box);
+    const isTaken =
+      box !== null &&
+      this.isShown(page) &&
+      !page.isCovered &&
+      this.options.flyAvatar(boxInFramingViewport(box, frame));
+    sendToChildFrame(frame, SHELL_AVATAR_FLIGHT_TAKEN, { isTaken });
+  }
+
+  /** ``shell:first-conversation-step {isPending, isTourAsked}`` from a page: whether the workspace's first
+   *  conversation is still following its script, and whether it ended asking to see what Studio can do, kept as the
+   *  page's last word until it loads again or goes away, so a page that is gone never holds the checklist or the
+   *  tour back. A page's first word since its load is passed on whatever it says, since the tour waits to hear one;
+   *  the same word again is not. The frame has to be one the shell created; a message whose ``isPending`` is not a
+   *  boolean is dropped, and one with no ``isTourAsked`` (an older page) says the tour was not asked for. */
   private takeFirstConversationStep(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const page = this.pageOfFrame(frame);
     const isPending = payload.isPending;
-    if (page === undefined || typeof isPending !== "boolean" || page.isFirstConversationPending === isPending) return;
-    page.isFirstConversationPending = isPending;
+    if (page === undefined || typeof isPending !== "boolean") return;
+    const isTourAsked = payload.isTourAsked === true;
+    const said = page.firstConversationStep;
+    if (said !== null && said.isPending === isPending && said.isTourAsked === isTourAsked) return;
+    page.firstConversationStep = { isPending, isTourAsked };
     this.tellPagesFirstConversationPending(true);
   }
 
   private forgetFirstConversationStep(page: LivePage): void {
-    if (!page.isFirstConversationPending) return;
-    page.isFirstConversationPending = false;
+    const said = page.firstConversationStep;
+    page.firstConversationStep = null;
+    if (said === null || (!said.isPending && !said.isTourAsked)) return;
     this.tellPagesFirstConversationPending(false);
   }
 
   private tellPagesFirstConversationPending(isSaidByPage: boolean): void {
+    const steps = [...this.pages.values()].map((page) => page.firstConversationStep);
     this.options.notePagesFirstConversationPending(
-      [...this.pages.values()].some((page) => page.isFirstConversationPending),
+      steps.some((step) => step?.isPending === true),
       isSaidByPage,
+      steps.some((step) => step?.isTourAsked === true),
     );
+  }
+
+  /** ``shell:start-tour`` from a page: the show-around tour starts from its first card. The frame has to be one the
+   *  shell created. */
+  private takeStartTour(frame: HTMLIFrameElement): void {
+    if (this.pageOfFrame(frame) === undefined) return;
+    this.options.startTour();
+  }
+
+  /** ``shell:onboarding-activity`` from a page: a click on the onboarding checklist or a use of Getting Started,
+   *  reported for the shell's activity log with the page's app as the shell knows it. The frame has to be one the
+   *  shell created; a payload that is no report this build knows is dropped without a word, since the page that
+   *  sent it may be newer than this shell. */
+  private takeOnboardingActivity(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const page = this.pageOfFrame(frame);
+    if (page === undefined) return;
+    const activity = pageActivityOf(payload, page.app);
+    if (activity !== null) this.store.reportOnboardingActivity(activity);
+  }
+
+  private noteChromeHeight(windowId: string, contentBox: HostRect): void {
+    const windowBox = this.windowBox(windowId);
+    if (windowBox === null) return;
+    this.store.noteWindowChromeHeight(windowId, Math.round(windowBox.height - contentBox.height));
+  }
+
+  /** ``shell:content-height {height, width}`` from a page: how tall its content is, in pixels, at the width it
+   *  measured it at. The frame has to be one the shell created. */
+  private takeContentHeight(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const page = this.pageOfFrame(frame);
+    const { height, width } = payload;
+    if (page === undefined || !isPositiveNumber(height) || !isPositiveNumber(width)) return;
+    this.store.noteContentHeight(page.windowId, Math.ceil(height), width);
   }
 
   /** Drop what a page said that the shell keeps as its last word: the page that said it is gone, or is a fresh page
    *  now. */
   private forgetPageReports(page: LivePage): void {
     this.forgetAgentWorking(page);
+    this.forgetAvatarHold(page);
     this.forgetFirstConversationStep(page);
   }
 

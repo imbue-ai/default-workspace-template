@@ -30,6 +30,10 @@ class RegistrationRefusedError(AuthSandboxError, ValueError):
     """A service the workspace's machine says it registered is not one a registration could have made."""
 
 
+class BrowserWindowError(AuthSandboxError, RuntimeError):
+    """The sign-in browser's window could not be looked for or reached on the display."""
+
+
 class ClaimFileError(AuthSandboxError, ValueError):
     """The connector's claim file is not the JSON object the claim watcher expects."""
 

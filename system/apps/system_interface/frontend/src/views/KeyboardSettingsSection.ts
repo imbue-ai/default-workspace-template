@@ -8,8 +8,16 @@
  */
 
 import m from "mithril";
+import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
+import { FIELD_ERROR_CLASS, FIELD_HELP_CLASS, inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { chordFromKeydown } from "@imbue/workspace-ui/src/keybindings";
+import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import {
   type KeybindingActionView,
   type KeybindingAppView,
@@ -21,6 +29,16 @@ import {
   resetKeybinding,
   saveKeybinding,
 } from "../model/api";
+import type { FailureConnection } from "../store/DesktopStore";
+
+export interface KeyboardSettingsSectionAttrs {
+  /** What the failure state of a catalog that could not load asks its remedies through (the store's
+   *  ``failureConnection``). */
+  readonly failureConnection: FailureConnection;
+  /** Tell a change that failed (a save, reset, discard or delivery), named by what failed (a sentence stem): the
+   *  shell toasts it. */
+  readonly onFailure: (whatFailed: string, error: unknown) => void;
+}
 
 /** What a chord list reads as on screen. */
 export function chordsLabel(chords: readonly string[]): string {
@@ -37,19 +55,26 @@ export function conflictingAction(
   return app.actions.find((action) => action.id !== actionId && action.chords.includes(chord)) ?? null;
 }
 
+const SHORTCUTS_NOT_LOADED = "Your keyboard shortcuts couldn't be loaded";
+const SHORTCUT_NOT_SAVED = "This shortcut couldn't be saved";
+const SHORTCUT_NOT_RESET = "This shortcut couldn't be reset";
+const UNSENT_NOT_DISCARDED = "This change couldn't be discarded";
+const UNSENT_NOT_DELIVERED = "Your shortcuts couldn't be saved to your account";
+
 const SOURCE_BADGES: Record<string, string> = {
   workspace: "this workspace",
   unsent: "waiting to reach your account",
   account: "your account",
 };
 
-export function KeyboardSettingsSection(): m.Component {
+export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAttrs> {
   let catalog: KeybindingsCatalog | null = null;
-  let loadError: string | null = null;
+  let loadError: ShownFailure | null = null;
   // The one action being re-bound, and the chord its recorder captured so far.
   let recording: { app: string; action: string } | null = null;
   let recordedChord: string | null = null;
   let conflict: string | null = null;
+  // What the last delivery attempt said of why the saves did not reach the account.
   let notice: string | null = null;
   let isBusy = false;
 
@@ -58,7 +83,7 @@ export function KeyboardSettingsSection(): m.Component {
       catalog = await fetchKeybindingsCatalog();
       loadError = null;
     } catch (error) {
-      loadError = (error as Error).message;
+      loadError = failureSentence(describeRequestFailure(error, "read"), SHORTCUTS_NOT_LOADED, { retry: "button" });
     }
     m.redraw();
   }
@@ -92,7 +117,12 @@ export function KeyboardSettingsSection(): m.Component {
     return delivery === null || delivery.status === "DELIVERED" ? null : delivery.detail;
   }
 
-  async function save(app: string, action: string, scope: "workspace" | "account"): Promise<void> {
+  async function save(
+    attrs: KeyboardSettingsSectionAttrs,
+    app: string,
+    action: string,
+    scope: "workspace" | "account",
+  ): Promise<void> {
     if (recordedChord === null || conflict !== null) return;
     isBusy = true;
     try {
@@ -101,44 +131,53 @@ export function KeyboardSettingsSection(): m.Component {
       stopRecording();
       await load();
     } catch (error) {
-      notice = (error as Error).message;
+      attrs.onFailure(SHORTCUT_NOT_SAVED, error);
     }
     isBusy = false;
     m.redraw();
   }
 
-  async function act(run: () => Promise<unknown>): Promise<void> {
+  /** Run a change (``whatFailed`` naming it, should it fail) and read the shortcuts again. */
+  async function act(
+    attrs: KeyboardSettingsSectionAttrs,
+    whatFailed: string,
+    run: () => Promise<unknown>,
+  ): Promise<void> {
     isBusy = true;
     try {
       await run();
       await load();
     } catch (error) {
-      notice = (error as Error).message;
+      attrs.onFailure(whatFailed, error);
     }
     isBusy = false;
     m.redraw();
   }
 
-  function recorderRow(appView: KeybindingAppView, action: KeybindingActionView): m.Children {
+  function recorderRow(
+    attrs: KeyboardSettingsSectionAttrs,
+    appView: KeybindingAppView,
+    action: KeybindingActionView,
+  ): m.Children {
     const isOwner = catalog?.is_owner === true;
     const canEverywhere = catalog?.can_save_everywhere === true;
-    return m("div", { class: "mb-2 rounded border border-default p-2", "data-keybinding-recorder": action.id }, [
+    return m("div", { class: "mt-1 mb-2", "data-keybinding-recorder": action.id }, [
       m("input", {
-        class: "type-body w-full bg-transparent outline-none",
+        class: inputClass({ mono: true }),
         readonly: true,
         placeholder: "Press the new shortcut...",
         value: recordedChord ?? "",
         oncreate: (created: m.VnodeDOM) => (created.dom as HTMLInputElement).focus(),
         onkeydown: (event: KeyboardEvent) => onRecorderKeydown(appView, action, event),
       }),
-      conflict !== null ? m("p", { class: "type-helper mt-1 text-danger" }, conflict) : null,
+      conflict !== null ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, conflict) : null,
       m("div", { class: "mt-2 flex flex-wrap gap-2" }, [
         m(
           Button,
           {
             sm: true,
             disabled: isBusy || recordedChord === null || conflict !== null,
-            onclick: () => void save(appView.app, action.id, "workspace"),
+            onclick: () => void save(attrs, appView.app, action.id, "workspace"),
           },
           isOwner ? "Only in this workspace" : "Save",
         ),
@@ -147,11 +186,18 @@ export function KeyboardSettingsSection(): m.Component {
               Button,
               {
                 sm: true,
-                disabled: isBusy || recordedChord === null || conflict !== null || !canEverywhere,
-                title: canEverywhere
-                  ? undefined
-                  : "Saving everywhere needs a connection to Imbue Studio, which this workspace does not have.",
-                onclick: () => void save(appView.app, action.id, "account"),
+                // Readonly rather than disabled when there is no Studio connection: a disabled button never shows
+                // its tooltip, and the tooltip is the only place that says why.
+                disabled: canEverywhere && (isBusy || recordedChord === null || conflict !== null),
+                readonly: !canEverywhere,
+                ...hoverTooltipAttrs(
+                  canEverywhere
+                    ? null
+                    : "Saving everywhere needs a connection to Imbue Studio, which this workspace does not have.",
+                ),
+                onclick: () => {
+                  if (canEverywhere) void save(attrs, appView.app, action.id, "account");
+                },
               },
               "Everywhere",
             )
@@ -161,22 +207,26 @@ export function KeyboardSettingsSection(): m.Component {
       isOwner && !canEverywhere
         ? m(
             "p",
-            { class: "type-helper mt-1 text-secondary" },
+            { class: FIELD_HELP_CLASS },
             "Shortcuts saved here apply only in this workspace: saving to your account needs Imbue Studio.",
           )
         : null,
     ]);
   }
 
-  function actionRow(appView: KeybindingAppView, action: KeybindingActionView): m.Children {
+  function actionRow(
+    attrs: KeyboardSettingsSectionAttrs,
+    appView: KeybindingAppView,
+    action: KeybindingActionView,
+  ): m.Children {
     const badge = SOURCE_BADGES[action.source];
     const isRecording = recording !== null && recording.app === appView.app && recording.action === action.id;
     return m("div", { class: "mb-1", "data-keybinding-action": `${appView.app}.${action.id}` }, [
       m("div", { class: "flex items-center justify-between gap-2" }, [
         m("span", { class: "type-body min-w-0 truncate" }, action.label),
         m("span", { class: "flex shrink-0 items-center gap-2" }, [
-          m("span", { class: "type-helper text-secondary" }, chordsLabel(action.chords)),
-          badge !== undefined ? m("span", { class: "type-helper text-secondary" }, `(${badge})`) : null,
+          m("span", { class: "type-caption text-content-subtle" }, chordsLabel(action.chords)),
+          badge !== undefined ? m("span", { class: badgeClass("neutral") }, badge) : null,
           action.source === "workspace"
             ? m(
                 Button,
@@ -184,7 +234,7 @@ export function KeyboardSettingsSection(): m.Component {
                   sm: true,
                   variant: "ghost",
                   disabled: isBusy,
-                  onclick: () => void act(() => resetKeybinding(appView.app, action.id)),
+                  onclick: () => void act(attrs, SHORTCUT_NOT_RESET, () => resetKeybinding(appView.app, action.id)),
                 },
                 "Reset",
               )
@@ -196,16 +246,16 @@ export function KeyboardSettingsSection(): m.Component {
           ),
         ]),
       ]),
-      isRecording ? recorderRow(appView, action) : null,
+      isRecording ? recorderRow(attrs, appView, action) : null,
     ]);
   }
 
-  function unsentRows(loaded: KeybindingsCatalog): m.Children {
+  function unsentRows(attrs: KeyboardSettingsSectionAttrs, loaded: KeybindingsCatalog): m.Children {
     if (loaded.unsent.length === 0) return null;
     return m("div", { class: "mt-2", "data-keybinding-unsent": true }, [
       m(
         "p",
-        { class: "type-helper text-secondary" },
+        { class: "type-caption text-content-subtle" },
         loaded.has_pending_permission
           ? "Waiting for your approval in Imbue Studio; these apply in this workspace meanwhile."
           : "Not yet saved to your account; these apply in this workspace meanwhile.",
@@ -214,7 +264,7 @@ export function KeyboardSettingsSection(): m.Component {
         m("div", { class: "flex items-center justify-between gap-2" }, [
           m(
             "span",
-            { class: "type-helper min-w-0 truncate" },
+            { class: "type-caption min-w-0 truncate" },
             `${entry.app}: ${entry.action} = ${chordsLabel(entry.chords)}`,
           ),
           m(
@@ -223,7 +273,7 @@ export function KeyboardSettingsSection(): m.Component {
               sm: true,
               variant: "ghost",
               disabled: isBusy,
-              onclick: () => void act(() => discardKeybinding(entry.app, entry.action)),
+              onclick: () => void act(attrs, UNSENT_NOT_DISCARDED, () => discardKeybinding(entry.app, entry.action)),
             },
             "Discard",
           ),
@@ -235,7 +285,7 @@ export function KeyboardSettingsSection(): m.Component {
           sm: true,
           disabled: isBusy,
           onclick: () =>
-            void act(async () => {
+            void act(attrs, UNSENT_NOT_DELIVERED, async () => {
               notice = noticeOfDelivery(await deliverKeybindings([]));
             }),
         },
@@ -248,23 +298,30 @@ export function KeyboardSettingsSection(): m.Component {
     oninit() {
       void load();
     },
-    view() {
+    view(vnode) {
+      const attrs = vnode.attrs;
       if (loadError !== null) {
-        return m("p", { class: "type-helper text-danger" }, `The shortcuts could not be loaded: ${loadError}`);
+        return m(FailureState, {
+          connection: attrs.failureConnection,
+          failure: loadError,
+          action: { label: "Try again", onclick: () => void load() },
+          inline: true,
+          extra: "keyboard-settings-failure",
+        });
       }
-      if (catalog === null) return m("p", { class: "type-helper text-secondary" }, "Loading the shortcuts...");
+      if (catalog === null) return m("p", { class: "type-caption text-content-subtle" }, "Loading the shortcuts...");
       const loaded = catalog;
       return m("div", { class: "mb-3", "data-keyboard-settings": true }, [
         ...loaded.apps
           .filter((appView) => appView.actions.length > 0)
           .map((appView) =>
             m("div", { class: "mb-2" }, [
-              m("p", { class: "type-label text-primary" }, appView.display_name),
-              ...appView.actions.map((action) => actionRow(appView, action)),
+              m("p", { class: SECTION_HEADING_CLASS }, appView.display_name),
+              ...appView.actions.map((action) => actionRow(attrs, appView, action)),
             ]),
           ),
-        notice !== null ? m("p", { class: "type-helper mt-1 text-secondary" }, notice) : null,
-        unsentRows(loaded),
+        notice !== null ? m("p", { class: FIELD_HELP_CLASS }, notice) : null,
+        unsentRows(attrs, loaded),
       ]);
     },
   };

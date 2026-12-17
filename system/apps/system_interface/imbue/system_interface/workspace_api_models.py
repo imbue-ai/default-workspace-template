@@ -62,6 +62,8 @@ OPERATION_UPDATE_DISMISS: Final[str] = "update.dismiss"
 OPERATION_UPDATE_SETTINGS_WRITE: Final[str] = "update.settings.write"
 OPERATION_SUGGESTIONS_READ: Final[str] = "suggestions.read"
 OPERATION_SUGGESTIONS_WRITE: Final[str] = "suggestions.write"
+OPERATION_CLOUD_CONNECTIONS_READ: Final[str] = "cloud_connections.read"
+OPERATION_CLOUD_CONNECTIONS_WRITE: Final[str] = "cloud_connections.write"
 OPERATION_APPS_READ: Final[str] = "apps.read"
 OPERATION_WALLPAPER_READ: Final[str] = "wallpaper.read"
 OPERATION_CHATS_MESSAGE_SEND: Final[str] = "chats.message.send"
@@ -90,6 +92,8 @@ WORKSPACE_OPERATIONS: Final[tuple[str, ...]] = (
     OPERATION_UPDATE_SETTINGS_WRITE,
     OPERATION_SUGGESTIONS_READ,
     OPERATION_SUGGESTIONS_WRITE,
+    OPERATION_CLOUD_CONNECTIONS_READ,
+    OPERATION_CLOUD_CONNECTIONS_WRITE,
     OPERATION_APPS_READ,
     OPERATION_WALLPAPER_READ,
     OPERATION_CHATS_MESSAGE_SEND,
@@ -100,6 +104,7 @@ CODE_INVALID_REQUEST: Final[str] = "INVALID_REQUEST"
 CODE_PREVIEW: Final[str] = "PREVIEW"
 CODE_INVALID_GRANTS: Final[str] = "INVALID_GRANTS"
 CODE_GRANTS_UNREADABLE: Final[str] = "GRANTS_UNREADABLE"
+CODE_GRANTS_MOVED: Final[str] = "GRANTS_MOVED"
 CODE_INVALID_PROFILE: Final[str] = "INVALID_PROFILE"
 CODE_INVALID_TIMEZONE: Final[str] = "INVALID_TIMEZONE"
 CODE_INVALID_DESTINATION: Final[str] = "INVALID_DESTINATION"
@@ -116,6 +121,8 @@ CODE_INVALID_UPDATE_SETTINGS: Final[str] = "INVALID_UPDATE_SETTINGS"
 CODE_WRITE_FAILED: Final[str] = "WRITE_FAILED"
 CODE_SUGGESTIONS_UNAVAILABLE: Final[str] = "SUGGESTIONS_UNAVAILABLE"
 CODE_SUGGESTIONS_UNSUPPORTED: Final[str] = "SUGGESTIONS_UNSUPPORTED"
+CODE_CLOUD_CONNECTIONS_UNAVAILABLE: Final[str] = "CLOUD_CONNECTIONS_UNAVAILABLE"
+CODE_CLOUD_CONNECTIONS_UNSUPPORTED: Final[str] = "CLOUD_CONNECTIONS_UNSUPPORTED"
 CODE_CHAT_UNAVAILABLE: Final[str] = "CHAT_UNAVAILABLE"
 CODE_NOT_AT_WORKSPACE_ROOT: Final[str] = "NOT_AT_WORKSPACE_ROOT"
 
@@ -225,6 +232,11 @@ class SharingStateResponse(FrozenModel):
         description="The registered apps that are not internal, in the registry's order: each can be shared by "
         "itself, and an internal app is reached only through a share of the whole workspace"
     )
+    grants_revision: str = Field(
+        default="",
+        description="A revision of the grants, which moves whenever any writer changes them; '' when there is no "
+        "grants file. A save names it to be refused where the grants have changed since this read",
+    )
 
 
 class WorkspaceApp(ShareableApp):
@@ -262,12 +274,29 @@ class ReplaceGrantsRequest(FrozenModel):
     identities: dict[str, GrantedIdentityModel] = Field(
         default_factory=dict, description="Each granted account's email and display name, by user id"
     )
+    expected_revision: str | None = Field(
+        default=None,
+        description="The 'grants_revision' of the sharing state this document was built on. The save is refused "
+        "with GRANTS_MOVED when the grants have changed since. Left out, or null, the document replaces "
+        "whatever is stored",
+    )
 
 
 class GrantsStoredResponse(FrozenModel):
     """The grants document as it was stored: trimmed, lowercased, and each list in order."""
 
     grants: GrantsDocumentModel = Field(description="The stored document")
+    grants_revision: str = Field(default="", description="The revision of the grants as stored by this save")
+
+
+class MovedGrantsError(WorkspaceRouteError):
+    """A save refused because the grants changed after the read it was built on: nothing was written, and the
+    grants as they now stand are answered, for the caller to make its change to and save again."""
+
+    grants: GrantsDocumentModel | None = Field(
+        description="The grants document as stored now; null when there is no grants file, or it holds something else"
+    )
+    grants_revision: str = Field(description="The revision of the grants as stored now")
 
 
 class ProfileSnapshotRequest(FrozenModel):
@@ -361,7 +390,7 @@ class UpdateSettingsModel(FrozenModel):
 
     channel: str = Field(min_length=1, description="The release channel the workspace follows")
     feed_base_url: str = Field(
-        description="Where that channel's file is read from (<feed_base_url>/<channel>-web.json); '' on a tier that "
+        description="Where that channel's file is read from (<feed_base_url>/<channel>-workspace.json); '' on a tier that "
         "publishes none, where the workspace reads no version"
     )
     is_auto_update_enabled: StrictBool = Field(description="Whether the account's workspaces arm their own updates")
@@ -411,6 +440,23 @@ class SuggestionSettingsResponse(FrozenModel):
     )
     is_new_chat_suggestions_enabled: bool = Field(
         description="Whether things to try are offered on a chat with no message yet"
+    )
+
+
+class CloudConnectionsRequest(FrozenModel):
+    """Whether the workspace's agents are to load their provider accounts' cloud connections."""
+
+    is_enabled: StrictBool = Field(
+        description="True to turn the workspace's cloud connections on; False to turn them off, after which no "
+        "permission request offers them"
+    )
+
+
+class CloudConnectionsResponse(FrozenModel):
+    """The workspace's cloud connections setting, as it stands."""
+
+    is_enabled: bool = Field(
+        description="Whether agents load their provider account's cloud connections as they start"
     )
 
 
@@ -535,8 +581,8 @@ class UpdateStartAttempt(FrozenModel):
 
     attempt_id: str = Field(description="The attempt's id, which the start answered")
     outcome: str | None = Field(
-        description="CREATED, CHAT_APP_UNREACHABLE, CREATE_FAILED or NEEDS_SIGN_IN once the attempt has ended; null "
-        "while the chat is being created"
+        description="CREATED, CHAT_APP_UNREACHABLE, CREATE_FAILED, NEEDS_SIGN_IN, CHAT_BUSY, ALREADY_RUNNING or "
+        "NO_ANSWER once the attempt has ended, and any a later template adds; null while the chat is being created"
     )
     detail: str = Field(default="", description="One line about the outcome")
     chat_agent_name: str = Field(default="", description="The update's chat, once created")
@@ -573,6 +619,12 @@ class UpdateRunModel(FrozenModel):
     chat_agent_name: str = Field(description="The name of the run's chat; '' while it is being created")
     chat_id: str = Field(description="That chat's id, for opening it; '' when it is unknown, or the chat is gone")
     is_chat_gone: bool = Field(description="Whether the run's chat was deleted, so there is no chat left to open")
+    recurrence_id: str = Field(
+        default="",
+        description="The recurrence of the Updates chat the run is: its record's, or its dispatch's while it has "
+        "recorded no run. '' while its chat is being created, and for a run outside a recurring chat (a chat of its "
+        "own, or an update started by hand)",
+    )
     started_by: UpdateStartedBy | None = Field(
         description="Whether a schedule or a start now began the run; null when nothing recorded it"
     )
@@ -604,7 +656,12 @@ class UpdateStartFailureModel(FrozenModel):
     """The last accepted start that made no chat."""
 
     attempt_id: str = Field(description="The attempt, which the start answered, and which a dismissal names")
-    code: UpdateStartFailureCode = Field(description="Why no chat was made")
+    code: UpdateStartFailureCode = Field(
+        description="Why no chat was made. CHAT_BUSY: the user is talking in the Updates chat, so the update did not "
+        "start. ALREADY_RUNNING: another update was already starting there, as the detail says. NO_ANSWER: the start "
+        "got no answer in time (its call was cut off, or the process making it is gone); the update may have "
+        "started, and starting again repeats the call"
+    )
     detail: str = Field(description="What the create said, or '' when it said nothing")
 
 
@@ -619,9 +676,16 @@ class UpdateScheduleModel(FrozenModel):
         "(a moment in the past), else the next. Null for a schedule that holds no window, which starts nothing"
     )
     window_closes_at: float | None = Field(description="When that window closes; null with window_opens_at")
+    last_skip_code: str = Field(
+        default="",
+        description="Why the last window closed without the update starting, as the workspace recorded it: "
+        "UPDATE_IN_FLIGHT, LEASE_HELD, NEEDS_SIGN_IN, DISPATCH_FAILED, WINDOW_CLOSED or CHAT_BUSY (the user was "
+        "talking in the Updates chat), and any a later template adds; '' when it did not. Open, so a client meets "
+        "a value it does not know without failing",
+    )
     last_skip_reason: UpdateSkipReason | None = Field(
-        description="Why the last window closed without the update starting; null when it did not, and for a "
-        "reason this template does not know"
+        description="The same reason as last_skip_code when this closed list has it, and null otherwise; kept for "
+        "clients that do not read last_skip_code"
     )
 
 

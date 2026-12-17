@@ -95,13 +95,15 @@ record.
 
 ## Running and testing
 
-The isolated-instance and rendered-page rules are in `web-frontend-testing.md`.
-App specifics:
+Before you run or test the app, read
+`.agents/shared/references/web-frontend-testing.md` for the isolated-instance
+and rendered-page rules. App specifics:
 
 - A user-built app is a standalone uv project
   (`.agents/shared/references/running-python.md`, "User packages are standalone
-  projects"): the worktree's setup syncs its venv from its own lock (`uv sync
-  --locked` in its directory does it again), and a new dependency is `uv add
+  projects"): your worktree links its venv and leaves it empty, so fill it
+  from the app's own lock once, with `uv sync --locked` in its directory,
+  before anything runs from it; a new dependency is `uv add
   ...` **in its directory**, committing its own `pyproject.toml` and `uv.lock`,
   never the root's. A built-in app is a root workspace member: a fresh worktree
   has no root `.venv`, so run `uv sync --all-packages` once before any `uv run`,
@@ -117,7 +119,7 @@ App specifics:
   run from their own directories):
 
   ```bash
-  (cd system/apps/<package> && uv run --no-sync pytest)   # a user-built app, plus test_<package>_ratchets.py
+  (cd system/apps/<package> && uv sync --locked && uv run --no-sync pytest)   # a user-built app, plus test_<package>_ratchets.py
   uv run --no-sync pytest system/apps/<package>           # a built-in app
   ```
 
@@ -129,7 +131,7 @@ App specifics:
   path relative to the repo root, finds them only when its suite runs from the
   repo root, as a built-in app's does. That directory is gitignored and a fresh
   worktree lacks it, so a built-in app needs them built once before its
-  browser tests: `(cd system && npm ci && npm run build)`. A user-built
+  browser tests: `uv run --no-sync app-manifest ensure-frontends`. A user-built
   app's suite runs from its own directory, where that path never resolves, so
   a build does nothing for it.
 
@@ -137,11 +139,34 @@ App specifics:
   app's references into the suites that exercise them (a referenced
   skill's tests run when the app's surface moves), along with everything else
   the change reaches.
+- An app that fetches its own data has a fetch entry point inside its
+  package. It is part of the app and of this pass: give it tests, with
+  fixtures for what the source answers. Move it into a skill of its own only
+  when something other than the app needs to run it. It captures all
+  reasonable fields of each record in the calls it already makes, and
+  paginates when the ask needs it, with no extra call just to gather more.
+  When it turns batches of raw records that keep arriving and overlap into a
+  store, build that by following the `data-pipeline-builder` skill, with its
+  modules and their tests in the app's package.
 
 ## Working in isolation
 
 Beyond the live-instance rules in `web-frontend-testing.md`: do not run `workspace-layout
 open` / `refresh` / `list` against the served tree.
+
+To run the app from your own checkout, whatever the app, boot a private
+instance of it from the root of that checkout:
+
+```bash
+PREVIEW=.agents/skills/update-app/python/update_app_skill/preview_app.py
+URL=$(uv run --no-sync $PREVIEW up --app <name> --worktree . --private)
+uv run --no-sync $PREVIEW refresh --app <name>      # after a further edit
+uv run --no-sync $PREVIEW down --app <name>         # when you are finished
+```
+
+It runs over a scratch copy of the app's data, with no window and nothing
+registered, and `up` and `refresh` return once it answers. Never start the
+app's module on a spare port by hand.
 
 ## Stored data that changes shape
 
@@ -174,8 +199,19 @@ Chromium ignores the page's viewport tag and does not draw what a phone
 does), and check:
 
 - The page carries `<meta name="viewport" content="width=device-width,
-  initial-scale=1">`, without which a phone draws the desktop layout shrunk
-  to fit.
+  initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">`.
+  Without the first two a phone draws the desktop layout shrunk to fit; the
+  last two decide the safe-area insets and what the keyboard does
+  (`.agents/shared/references/phone-layout.md`).
+- A root that fills the screen is `100svh` (`h-svh`), never `100vh`,
+  `100dvh`, `100lvh`, `h-screen` or `h-dvh`, which leave the bottom of the
+  page off screen on Android. Grep for them: the browser here shows every
+  unit at the same height, so a screenshot cannot catch it
+  (`phone-layout.md`).
+- An element with a long-press action of its own carries `user-select: none`,
+  and text people read or copy does not. Its menu opens from a hold timer
+  started on `pointerdown`, not from `contextmenu`, which iOS Safari never
+  fires on a long press (`phone-layout.md`, "Long press").
 - Nothing scrolls sideways at 393 wide
   (`document.documentElement.scrollWidth <= 393`; not `window.innerWidth`,
   which an emulated phone widens to fit a page that overflows): a wide table
@@ -268,7 +304,7 @@ Go through every route the app's API document lists, and check:
    line per request that changed something, with the time, the participant
    key, whether it was the owner, and the route. Keep it under the app's data
    directory and bound it like any other store ("Bound disk growth" in
-   `harden-creation.md`). The share gateway's own access log (its README, "The
+   `data-and-storage.md`). The share gateway's own access log (its README, "The
    access log") records every request but never who made it, so it does not
    replace this one.
 5. **Claims.** The API document is what a visiting agent reads to learn the
@@ -300,12 +336,12 @@ terminal (`system/apps/terminal`), and any app whose `app.toml` says
 worktree, previewed it to the user, and handed you the branch at approval.
 What differs for you:
 
-- **Build every bundle at the npm workspace root** (`cd system && npm ci && npm
-  run build`), never one frontend alone: the shell's, the chat's, and the
-  Getting Started app's bundles are built from the shared
-  `system/libs/workspace_ui/` library, and the apply installs the bundles you
-  built only when it is given all three. Report each `static/` path in your
-  `done` body, so the lead can pass them to the apply.
+- **Build every bundle at the npm workspace root** (`uv run --no-sync
+  app-manifest ensure-frontends`), never one frontend alone: every app's
+  bundle is built from the shared `system/libs/workspace_ui/` library, and
+  the apply installs the bundles you built only when it finds every app's.
+  Report your work_dir in your `done` body, so the lead can pass it to the
+  apply as `--worker-tree`.
   The test gate selects its own checks from what changed; building every
   bundle is for the apply, whatever the gate ran.
 - **Never drive `networkidle`** against a shell or chat instance in Playwright:

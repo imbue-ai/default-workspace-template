@@ -25,6 +25,16 @@ class Lifecycle(UpperCaseStrEnum):
     STOPPED = auto()
 
 
+class StopCause(UpperCaseStrEnum):
+    """Why the stack ended, as the viewer words it: somebody stopped it (Quit, the service's own shutdown), its
+    start failed, a member left on its own, or the workspace's memory guard shed a member."""
+
+    REQUESTED = auto()
+    START_FAILED = auto()
+    CRASHED = auto()
+    OUT_OF_MEMORY = auto()
+
+
 class Controller(UpperCaseStrEnum):
     """Who drives the Screen: a human session, an agent holding the lease, or nobody."""
 
@@ -242,7 +252,11 @@ class ScreenState(FrozenModel):
 
     lifecycle: Lifecycle = Field(description="Where the stack is")
     install_reason: str | None = Field(description="What the env.d unit has not installed yet, while installing")
+    install_failure: str | None = Field(
+        description="How the env.d unit failed in this boot, while installing; None while it may still finish"
+    )
     stop_reason: str | None = Field(description="Why the stack ended, while stopped")
+    stop_cause: StopCause | None = Field(description="What kind of end that was, while stopped; None if unrecorded")
     title: str = Field(description="The frontmost X window's title, or the app's name for an empty desktop")
     video_id: str = Field(description="The video profile every viewer selects")
     control: ControlView = Field(description="The lease")
@@ -264,6 +278,37 @@ class XWindow(FrozenModel):
     title: str = Field(description="The window's title")
 
 
+class ActiveWindow(FrozenModel):
+    """The frontmost X window, as far as the Screen's title needs it."""
+
+    id: XWindowId = Field(description="The window id")
+    window_class: str = Field(description="The WM_CLASS, ``instance.class``, empty when the window sets none")
+    title: str = Field(description="The window's title, empty when it sets none")
+
+
+class XWindowHints(FrozenModel):
+    """What a window tells the window manager about itself, and the state the window manager keeps for it."""
+
+    role: str | None = Field(description="Its ``WM_WINDOW_ROLE``, or None when it sets none")
+    window_types: tuple[str, ...] = Field(description="Its ``_NET_WM_WINDOW_TYPE`` atoms, none when it sets none")
+    is_transient: bool = Field(description="Whether ``WM_TRANSIENT_FOR`` names the window it belongs to")
+    states: tuple[str, ...] = Field(description="Its ``_NET_WM_STATE`` atoms, as the window manager holds them")
+
+
+class BrowserWindowFit(FrozenModel):
+    """What one pass over the browser's main windows found and did (spec section 7.2)."""
+
+    filling: tuple[XWindowId, ...] = Field(description="The main windows that already filled the Screen")
+    maximized: tuple[XWindowId, ...] = Field(
+        description="The main windows that did not, which the window manager was asked to maximize"
+    )
+
+    @property
+    def is_settled(self) -> bool:
+        """Whether the browser has a main window and every one already filled the Screen."""
+        return bool(self.filling) and not self.maximized
+
+
 class NekoSession(FrozenModel):
     """A neko session the service logged a human in to, or its own admin session."""
 
@@ -279,6 +324,7 @@ class ScreenStopped(FrozenModel):
 
     member: str = Field(description="The program that left RUNNING")
     reason: str = Field(description="How it left, in words")
+    pid: int | None = Field(default=None, description="The process that left, when supervisord named it")
 
 
 class NekoSessionRecord(FrozenModel):

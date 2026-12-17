@@ -40,14 +40,14 @@ crystallized skill path. The standard switch is:
 
 | Old reference                                                  | New reference                                            |
 | -------------------------------------------------------------- | -------------------------------------------------------- |
-| `data/.tasks/fetch-process-show/<slug>/fetch.py`                     | `.agents/skills/<name>/python/<name_with_underscores>_skill/run.py` |
+| `data/.tasks/fetch-process-show/<slug>/fetch.py` in a doc, a routine or a command you run | `uv run --no-sync .agents/skills/<name>/python/<name_with_underscores>_skill/run.py` |
 | `data/.tasks/fetch-process-show/<slug>/sample.json`                  | run the skill with `--output <path>` to regenerate       |
-| Inline import of the fetch script                              | `from <name_with_underscores>_skill.<module> import ...`, with `<name>-skill` added to the consumer's own `pyproject.toml` dependencies (an app runs from its own environment) and `<name>-skill = { workspace = true }` to the root `pyproject.toml`'s `[tool.uv.sources]`, then `uv lock`, or `subprocess.run(["uv", "run", "--no-sync", ".agents/skills/<name>/scripts/run.py", ...])` |
+| The fetch script run or imported from code (an app's route, a service) | `from <name_with_underscores>_skill.<module> import ...`, never the skill run as a process; an app declares the package as `.agents/shared/references/apps/code.md` ("Running a skill") says |
 
 If a consumer has explicit fallback logic (e.g. "use the skill if
 installed, else use the runtime path"), that fallback can stay until
 the next refactor pass -- it's defensive code, not a bug. Note in the
-PR description that the fallback is now dead code.
+migration commit's message (section 6) that the fallback is now dead code.
 
 ## 2. Decide whether to delete the runtime directory
 
@@ -76,11 +76,11 @@ ticket is closed.
 
 The worker is *encouraged* to improve the output shape during
 crystallization -- it's the moment to reconsider how the task should
-be done (see its Gate 2 "Shape changes from the sample" line and the
-worker skill). So the merged skill's output may legitimately differ
-from the sample the user confirmed; that's expected, not a defect.
-Skim the worker's commits (`git log <merge-base>..HEAD`) and its Gate 2
-summary for renames or semantic changes. Common kinds:
+be done (see the "Shape changes from the sample" line of its `done`
+report). So the merged skill's output may legitimately differ
+from the sample the surfaces were built on; that's expected, not a defect.
+Skim the worker's commits (`git log <merge-base>..HEAD`) and its `done`
+report for renames or semantic changes. Common kinds:
 
 - **Field renames / restructuring** in the output JSON (e.g.
   `mention_count` → `channel_mention_count`, or a flat list becoming
@@ -97,11 +97,10 @@ Two kinds of consumer to update:
   views, etc.) that render the sample/pipeline output. Point them at the new output
   and update their rendering to the new shape.
 
-**If the shape changed, re-confirm with the user.** They signed off on
-the sample's shape, not the worker's revised one -- so after updating a
-surface, show them the result (or at least describe what changed) and
-let them react, rather than silently swapping in a different-looking
-output.
+**If the shape changed, say so.** After updating a surface, the one line
+you tell the user when the pass is live says what looks different and
+offers to put it back, rather than silently swapping in a
+different-looking output.
 
 ## 4. Restart any service that consumed the old path
 
@@ -116,7 +115,7 @@ it so the new path takes effect:
   killing the process bounces it onto the new code. If a program needs
   config changes first, edit the program's `system/supervisord.conf.d/<name>.conf` then
   `supervisorctl reread && supervisorctl update`.
-- Subagents you started this session: send them a note via
+- Workers you started this session: send them a note via
   `create_worker.py reply --task-file <their task file> -m "..."` if they
   need to pick up the change, or restart them.
 
@@ -134,9 +133,8 @@ fi
 ```
 
 If the file is missing (you deleted the runtime dir before
-closing the ticket, or `tk` was unavailable at launch), `tk` does not
-have a list command in this build -- look for the ticket in
-`data/.tickets/` by slug and close it by ID.
+closing the ticket, or `tk` was unavailable at launch), find the ticket
+with `tk ls` (its title is `crystallize <name>`) and close it by ID.
 
 ## 6. Commit the migration changes
 

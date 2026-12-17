@@ -195,6 +195,20 @@ class PlacementStore(MutableModel):
                     path.unlink()
             desktop_dir.rmdir()
 
+    def move_client_layouts(self, previous_id: ClientId, current_id: ClientId) -> int:
+        """Give every layout ``previous_id`` owns to ``current_id``, which must own none; returns how many moved."""
+        moved = 0
+        with STATE_FILES_LOCK:
+            placements_dir = self._placements_dir()
+            if not placements_dir.is_dir():
+                return 0
+            for desktop_dir in placements_dir.iterdir():
+                path = desktop_dir / f"{previous_id}{LAYOUT_FILE_SUFFIX}"
+                if path.is_file():
+                    path.rename(desktop_dir / f"{current_id}{LAYOUT_FILE_SUFFIX}")
+                    moved += 1
+        return moved
+
     def delete_client_layouts(self, client_id: ClientId) -> int:
         """Remove every layout a client owns; returns how many went."""
         removed = 0

@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable
+from collections.abc import Generator
 from collections.abc import Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from enum import auto
 from pathlib import Path
@@ -22,9 +24,12 @@ from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from imbue.mngr.api.find import AgentMatch
+from imbue.mngr.api.find import ensure_agent_started
 from imbue.mngr.api.find import find_all_agents
 from imbue.mngr.api.find import find_one_agent
+from imbue.mngr.api.find import resolve_to_started_host_and_agent
 from imbue.mngr.api.find import resolve_to_started_host_and_running_agent
+from imbue.mngr.api.find import start_agent_for_delivery
 from imbue.mngr.api.list import ErrorBehavior
 from imbue.mngr.api.list import list_agents
 from imbue.mngr.api.message import MessageResult
@@ -38,8 +43,10 @@ from imbue.mngr.errors import AgentNotFoundError
 from imbue.mngr.errors import MessageLockTimeoutError
 from imbue.mngr.errors import MngrError
 from imbue.mngr.errors import SendFailureKind
+from imbue.mngr.interfaces.agent import AgentInterface
 from imbue.mngr.interfaces.agent import HasCompactionMixin
 from imbue.mngr.interfaces.agent import require_compaction_agent
+from imbue.mngr.interfaces.host import OnlineHostInterface
 from imbue.mngr.main import get_or_create_plugin_manager
 from imbue.mngr.primitives import AgentAddress
 from imbue.mngr.primitives import AgentId
@@ -84,7 +91,13 @@ class AgentInfo(FrozenModel):
     create_time: datetime | None = Field(default=None, description="When the agent was created, if known")
 
 
-def _get_mngr_context() -> tuple[MngrContext, ConcurrencyGroup]:
+@contextmanager
+def _open_mngr_context() -> Generator[MngrContext]:
+    """A fresh mngr context for one in-process call, released when the call is over.
+
+    mngr caches provider instances per context for the life of the process, and a cached
+    instance holds its context, so the context's instances are closed before it is dropped.
+    """
     # strict=False: a settings file written for a newer mngr than the one this
     # process imported must degrade to a logged warning, not a parse error. This
     # server re-reads `.mngr/settings.toml` through long-lived in-memory code, so
@@ -97,10 +110,12 @@ def _get_mngr_context() -> tuple[MngrContext, ConcurrencyGroup]:
     try:
         pm = get_or_create_plugin_manager()
         mngr_ctx = load_config(pm, cg, is_interactive=False, strict=False)
-    except BaseException:
+        try:
+            yield mngr_ctx
+        finally:
+            close_provider_instances_for_context(mngr_ctx)
+    finally:
         cg.__exit__(None, None, None)
-        raise
-    return mngr_ctx, cg
 
 
 CompactByNameFn = Callable[[MngrContext, Sequence[AgentName]], Sequence[AgentName]]
@@ -109,20 +124,13 @@ CompactByNameFn = Callable[[MngrContext, Sequence[AgentName]], Sequence[AgentNam
 def compact_stale_agents_if_enabled(names: Sequence[str], compact_by_name: CompactByNameFn) -> list[str]:
     """Compact whichever of the named agents are stale, when the workspace's mngr config has proactive compaction on.
 
-    Returns the names compacted. mngr caches provider instances per context, and this builds a
-    fresh context on every call, so the context's instances are closed before it is dropped.
+    Returns the names compacted.
     """
-    mngr_ctx, cg = _get_mngr_context()
-    try:
+    with _open_mngr_context() as mngr_ctx:
         config = mngr_ctx.get_plugin_config("autocompact", AutoCompactPluginConfig)
         if config.mode != ContextCompactionMode.PROACTIVE_TIMER:
             return []
         compacted = compact_by_name(mngr_ctx, [AgentName(name) for name in names])
-    finally:
-        try:
-            close_provider_instances_for_context(mngr_ctx)
-        finally:
-            cg.__exit__(None, None, None)
     return [str(name) for name in compacted]
 
 
@@ -188,8 +196,7 @@ def discover_agents(
     exclude_filters: tuple[str, ...] = (),
 ) -> list[AgentInfo]:
     """List all mngr-managed agents."""
-    mngr_ctx, cg = _get_mngr_context()
-    try:
+    with _open_mngr_context() as mngr_ctx:
         result = list_agents(
             mngr_ctx=mngr_ctx,
             is_streaming=False,
@@ -198,11 +205,8 @@ def discover_agents(
             provider_names=provider_names,
             error_behavior=ErrorBehavior.CONTINUE,
         )
-    finally:
-        cg.__exit__(None, None, None)
-
-    # Use default host dir from mngr config for local agents
-    default_host_dir = mngr_ctx.config.default_host_dir
+        # Use default host dir from mngr config for local agents
+        default_host_dir = mngr_ctx.config.default_host_dir
 
     agents: list[AgentInfo] = []
     for agent_details in result.agents:
@@ -282,10 +286,11 @@ class SendFailedError(Exception):
     into the failure the composer shows. The other callers of ``send_message_to_agent`` check
     the returned reason instead, so this changes nothing for them.
 
-    ``kind`` is mngr's classification of the failure, which is what lets the chat decide what to
-    offer: trying again can clear a blocked input, where only a restart is left for an agent that would not start.
-    Unknown when mngr did not classify it. ``is_delivered`` marks a send the agent took before a dialog
-    blocked it, which carries the same kind as one refused before anything was typed but must never be sent again.
+    ``kind`` is mngr's classification of the failure, or the chat app's own for a failure it met itself, which is
+    what lets the chat decide what to offer: trying again can clear a blocked input, where only a restart is left for
+    a pane that is gone. Unknown when mngr did not classify it. ``is_delivered`` marks a send the agent took before a
+    dialog blocked it, which carries the same kind as one refused before anything was typed but must never be sent
+    again.
     """
 
     def __init__(self, detail: str, kind: str = "unknown", is_delivered: bool = False) -> None:
@@ -303,6 +308,25 @@ class SendDelivery(UpperCaseStrEnum):
     # mngr could not confirm the first send, so it was sent once more, and that one landed. The
     # first may have landed too, so the agent may hold the message twice.
     RESENT = auto()
+
+
+# The kind of a send whose agent had to be started first and would not start. The chat app's own, apart from mngr's
+# ``agent_unreachable`` (a pane that is gone): starting it again is worth trying, so the page offers Try again.
+AGENT_START_FAILED_SEND_FAILURE_KIND: Final[str] = "agent_start_failed"
+
+
+class AgentStartFailedError(SendFailedError):
+    """A send that had to start its agent first, and the start itself failed: nothing is starting, so waiting will not
+    help."""
+
+    def __init__(self, agent_name: str, error: Exception) -> None:
+        super().__init__(
+            f"Could not start agent '{agent_name}' for a send: {error}", AGENT_START_FAILED_SEND_FAILURE_KIND
+        )
+
+
+# The reason a send that reached no agent carries when mngr gave none.
+NO_REASON_SEND_FAILURE: Final[str] = "The send reached no agent, and mngr gave no reason."
 
 
 class SendFailure(FrozenModel):
@@ -332,8 +356,7 @@ def _first_failure(result: MessageResult) -> SendFailure:
 
     Each of ``result.failures`` carries the reason alone and mngr's classification of it, so
     nothing here parses prose or strips framing -- the notice supplies its own title and sits in
-    the failing agent's own chat. A send can fail with no entry at all (nothing matched the id),
-    which is its own answer.
+    the failing agent's own chat.
     """
     for failure in result.failures:
         if failure.reason:
@@ -351,9 +374,8 @@ def _first_failure(result: MessageResult) -> SendFailure:
                 kind=str(SendFailureKind.INPUT_BLOCKED),
                 is_delivered=True,
             )
-    # Nothing matched the id at all, which is its own answer -- and trying again will not change
-    # it, so it is classified the same as a pane that is gone.
-    return SendFailure(reason="The agent could not be reached.", kind="agent_unreachable")
+    # mngr reported no reason, so nothing says the agent is gone: unclassified, as mngr's own default is.
+    return SendFailure(reason=NO_REASON_SEND_FAILURE, kind=str(SendFailureKind.UNKNOWN))
 
 
 def _without_send_prefix(message: str, agent_name: str) -> str:
@@ -536,8 +558,7 @@ class MngrMessenger(FrozenModel):
         resolves to exactly the intended agent, never fanning out across same-named agents on other
         hosts. STOPPED agents are auto-started (`is_start_desired=True`).
         """
-        mngr_ctx, cg = _get_mngr_context()
-        try:
+        with _open_mngr_context() as mngr_ctx:
             if known_locations:
                 attempt = self._send_with_repeats(
                     known_locations, message, mngr_ctx, is_resent_when_unsure, is_taken_back
@@ -551,8 +572,6 @@ class MngrMessenger(FrozenModel):
             if attempt.result.successful_agents:
                 return _delivery_of(attempt)
             return _first_failure(attempt.result)
-        finally:
-            cg.__exit__(None, None, None)
 
     def _send_with_repeats(
         self,
@@ -588,14 +607,29 @@ class MngrMessenger(FrozenModel):
         location miss. It delivers a keystroke rather than text and never auto-starts a
         stopped agent. Returns True when the chord reached the agent.
         """
-        mngr_ctx, cg = _get_mngr_context()
-        try:
+        with _open_mngr_context() as mngr_ctx:
             if known_locations and self.press(known_locations, key, mngr_ctx).successful_agents:
                 return True
             matches = self.discover(agent_id, mngr_ctx)
             return bool(self.press(matches, key, mngr_ctx).successful_agents)
-        finally:
-            cg.__exit__(None, None, None)
+
+    def press_key_reporting_failure(
+        self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]
+    ) -> SendFailure | None:
+        """Press ``key`` into the agent with ``agent_id``, and say why when it was not pressed (None once it was).
+
+        The agent is looked up again only when it was not at ``known_locations`` (``_is_location_miss``): a key
+        the agent refused there is not pressed a second time. Never auto-starts a stopped agent.
+        """
+        with _open_mngr_context() as mngr_ctx:
+            if known_locations:
+                result = self.press(known_locations, key, mngr_ctx)
+                if result.successful_agents:
+                    return None
+                if not _is_location_miss(result):
+                    return _first_failure(result)
+            result = self.press(self.discover(agent_id, mngr_ctx), key, mngr_ctx)
+            return None if result.successful_agents else _first_failure(result)
 
     def request_compaction(self, agent_id: AgentId, instructions: str | None) -> None:
         """Have mngr compact the agent with ``agent_id`` now, through the same request the idle sweep makes.
@@ -604,48 +638,49 @@ class MngrMessenger(FrozenModel):
         not idle, else with mngr's own words when the request fails. Raises mngr's
         ``AgentNotFoundError`` when mngr no longer lists the agent.
         """
-        mngr_ctx, cg = _get_mngr_context()
-        try:
-            self.compact(agent_id, instructions, mngr_ctx)
-        except AgentNotFoundError:
-            raise
-        except (MngrError, OSError) as e:
-            raise SendFailedError(str(e)) from e
-        finally:
+        with _open_mngr_context() as mngr_ctx:
             try:
-                close_provider_instances_for_context(mngr_ctx)
-            finally:
-                cg.__exit__(None, None, None)
+                self.compact(agent_id, instructions, mngr_ctx)
+            except AgentNotFoundError:
+                raise
+            except (MngrError, OSError) as e:
+                raise SendFailedError(str(e)) from e
 
 
-def start_agent(agent_name: str) -> None:
-    """Ensure an agent is running, starting it if it is STOPPED.
-
-    This deliberately goes through the *same* in-process mngr path that
-    ``MngrMessenger.send_to_agent`` uses to auto-start a STOPPED agent: it loads the mngr
-    context exactly the same way (so the same config, env, and cwd apply),
-    then resolves the agent and runs mngr's own ``ensure_agent_started``
-    (via ``resolve_to_started_host_and_running_agent(..., allow_auto_start=
-    True)``). That is what gives us the invariant that opening an agent's
-    terminal and sending it a message succeed or fail together -- neither
-    reimplements the start, so neither can diverge from the other.
-
-    ``ensure_agent_started`` is a clean no-op for an agent that is already
-    running, so this is cheap in the common case (opening the terminal of an
-    agent that is already up).
-
-    Raises ``MngrError`` (e.g. ``AgentNotFoundError`` if the agent does
-    not exist, or a start failure) -- callers surface these to the user.
-    """
-    mngr_ctx, cg = _get_mngr_context()
-    try:
-        address = AgentAddress(agent=AgentName(agent_name))
-        host_ref, agent_ref = find_one_agent(address, mngr_ctx)
-        resolve_to_started_host_and_running_agent(
+def _start_agent_by_name(agent_name: str, start: Callable[[AgentInterface, OnlineHostInterface], None]) -> None:
+    """Find the named agent, bring its host up, and run ``start`` on it, in the mngr context every in-process call here loads."""
+    with _open_mngr_context() as mngr_ctx:
+        host_ref, agent_ref = find_one_agent(AgentAddress(agent=AgentName(agent_name)), mngr_ctx)
+        agent, host = resolve_to_started_host_and_agent(
             host_ref=host_ref,
             agent_ref=agent_ref,
             allow_auto_start=True,
             mngr_ctx=mngr_ctx,
         )
-    finally:
-        cg.__exit__(None, None, None)
+        start(agent, host)
+
+
+def start_agent(agent_name: str) -> None:
+    """Ensure an agent is running, starting it if it is STOPPED, through mngr's own ``ensure_agent_started``.
+
+    The start is additive: a no-op for an agent that is already running, and it leaves a DONE
+    agent's lingering session as it is. A send relaunches a DONE agent instead, through
+    ``start_agent_for_send``.
+
+    Raises ``MngrError`` (e.g. ``AgentNotFoundError`` if the agent does
+    not exist, or a start failure) -- callers surface these to the user.
+    """
+    _start_agent_by_name(agent_name, lambda agent, host: ensure_agent_started(agent, host, is_start_desired=True))
+
+
+def start_agent_for_send(agent_name: str) -> None:
+    """Bring an agent up so a message can be delivered to it, relaunching one whose process exited in its session (DONE).
+
+    The same step ``mngr message`` takes before it delivers (``start_agent_for_delivery``). The chat
+    takes it ahead of a send so it can wait for the agent to come up, and for codex's sends, which
+    reach the agent over its daemon rather than through mngr's send, so sending a message revives a
+    stopped or exited agent on every harness alike. Raises ``MngrError`` as ``start_agent`` does.
+    """
+    _start_agent_by_name(
+        agent_name, lambda agent, host: start_agent_for_delivery(agent, host, agent.get_lifecycle_state())
+    )

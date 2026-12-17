@@ -93,11 +93,24 @@ def test_terminal_tool_step_emits_matched_call_and_result() -> None:
     assert call["tool_name"] == "run_command"
     assert call["header_label"] == "Tool: Bash"
     assert call["caption_label"] == "Running python3 showcase.py"
+    assert call["action_verb"] == "ran"
+    assert call["action_target"] == "python3 showcase.py"
+    assert call["action_note"] == "Script execution"
     # call and result share the tool_call_id so the frontend pairs them
     assert events[1]["tool_call_id"] == call["tool_call_id"] == "c1:16:toolcall"
     assert events[1]["output_chars"] == len("hello output")
     assert "output" not in events[1]
     assert events[1]["is_error"] is False
+
+
+def test_read_file_tool_step_emits_normalized_header_and_past_tense_action() -> None:
+    step = _named_tool_step(name="read_file", args='{"Path":"/home/user/workspace/main.py"}', result="print(1)")
+    call = parse_step(step)[0]["tool_calls"][0]
+    assert call["header_label"] == "Tool: Read"
+    assert call["caption_label"] == "Reading main.py"
+    assert call["action_verb"] == "read"
+    assert call["action_target"] == "main.py"
+    assert "action_note" not in call
 
 
 def test_running_tool_step_emits_only_the_call() -> None:
@@ -119,11 +132,22 @@ def test_error_message_step_becomes_flagged_assistant_message() -> None:
     assert events[0]["is_api_error"] is True
 
 
+def test_an_exhausted_quota_is_a_usage_limit() -> None:
+    """agy's own wording for a model whose quota ran out, from its binary."""
+    error_text = "You have exhausted your quota on this model."
+    events = parse_step(_step(idx=9, step_type_name="ERROR_MESSAGE", status_name="ERROR", error_text=error_text))
+    assert (events[0]["is_api_error"], events[0]["api_error_kind"], events[0]["is_auth_error"]) == (
+        True,
+        "usage_limit",
+        False,
+    )
+
+
 def test_conversation_history_step_is_skipped() -> None:
     assert parse_step(_step(step_type_name="CONVERSATION_HISTORY", source_name="SYSTEM")) == []
 
 
-# --- shared tool_output behaviour (parity with claude / codex / pi) ------------------------
+# Shared tool_output behaviour (parity with claude / codex / pi).
 
 
 def _named_tool_step(*, name: str, args: str, result: str | None = None, **kwargs: object) -> DecodedStep:
@@ -220,3 +244,45 @@ def test_a_real_conversation_yields_the_tk_lines_the_progress_view_reads() -> No
     assert "Created a7-step-7dlr: Run sequential test commands" in result["tk_stamp"]
     call = next(event for event in events if event["type"] == "assistant_message")
     assert call["tool_calls"][0]["display"] == "hidden", "a pure tk call is a structural marker"
+
+
+def test_events_are_stamped_when_what_they_report_happened() -> None:
+    # One agy turn, with the times agy 1.5.30 recorded for it.
+    user = _step(idx=2, created_at="2026-12-15T02:10:39.968167Z", user_text="hi")
+    reply = _step(
+        idx=4,
+        step_type_name="PLANNER_RESPONSE",
+        source_name="MODEL",
+        created_at="2026-12-15T02:10:39.984103Z",
+        completed_at="2026-12-15T02:10:44.724987Z",
+        assistant_text="Checking.",
+    )
+    tool = _step(
+        idx=5,
+        step_type_name="TOOL_CALL",
+        source_name="MODEL",
+        created_at="2026-12-15T02:10:44.616372Z",
+        finished_generating_at="2026-12-15T02:10:44.726130Z",
+        completed_at="2026-12-15T02:10:44.740311Z",
+        tool_call=DecodedToolCall(call_id="call_1", name="run_command", args="{}", tool_summary="", tool_action=""),
+        tool_result_text="ok",
+    )
+    events = [event for step in (user, reply, tool) for event in parse_step(step)]
+    assert [(event["event_id"], event["timestamp"]) for event in events] == [
+        ("c1:2:user", "2026-12-15T02:10:39.968167Z"),
+        ("c1:4:assistant", "2026-12-15T02:10:44.724987Z"),
+        ("c1:5:toolcall", "2026-12-15T02:10:44.726130Z"),
+        ("c1:5:toolresult", "2026-12-15T02:10:44.740311Z"),
+    ]
+
+
+def test_a_step_without_an_issue_or_finish_time_keeps_its_creation_time() -> None:
+    reply = _step(step_type_name="PLANNER_RESPONSE", source_name="MODEL", assistant_text="done")
+    tool = _step(
+        step_type_name="TOOL_CALL",
+        source_name="MODEL",
+        tool_call=DecodedToolCall(call_id="call_1", name="run_command", args="{}", tool_summary="", tool_action=""),
+        tool_result_text="ok",
+    )
+    events = parse_step(reply) + parse_step(tool)
+    assert {event["timestamp"] for event in events} == {"2026-08-07T00:00:00Z"}

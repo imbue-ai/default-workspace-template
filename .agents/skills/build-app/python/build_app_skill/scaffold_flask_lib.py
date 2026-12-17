@@ -14,7 +14,10 @@ project (`--locked`), registers the manifest, and execs the app's entry point
 from the app's own `.venv/bin` with the port in its environment. The port is in
 no file of the app's directory. A registration the workspace refuses (a name, a
 program, or a port something else holds) removes the directory again, so a
-refusal leaves nothing behind.
+refusal leaves nothing behind. The manifest declares the app `internal`: a new
+app starts as a UI sketch, which no launcher, desktop or share surface shows,
+and `app_build.py go-real` makes it an ordinary app once the real one takes
+the sketch's place.
 
 The app is not a root workspace member, so a dependency it adds changes only its
 own lock and venv, never the chat's or another app's
@@ -45,6 +48,7 @@ any failure (lib already exists, reserved name, refused registration, sync failu
 """
 
 import argparse
+import html
 import json
 import os
 import re
@@ -54,8 +58,12 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Sequence
 
+from agents_shared.preview_frame import (
+    NOT_BUILT_HOVER_MESSAGE_TYPE,
+    NOT_BUILT_MESSAGE_TYPE,
+)
 from app_registration import forward_port
 from onboarding_activity.markers import (
     Marker,
@@ -63,6 +71,8 @@ from onboarding_activity.markers import (
     mark,
     marker_dir,
 )
+from supervisord_client.errors import SupervisorError
+from supervisord_client.rpc import process_info, supervisor_socket_path, update_programs
 from workspace_bare_scripts import venv_links
 
 # The template's own app and service names, which forward_port.py has no reason
@@ -134,6 +144,15 @@ def _validate_name(name: str) -> None:
         sys.exit(f"error: --name {name!r} is reserved")
 
 
+def validate_new_app_name(name: str, repo_root: Path) -> None:
+    """Exit, with the reason, when no new app can be scaffolded as ``name``: the name is refused, or an app's
+    directory is already there."""
+    _validate_name(name)
+    lib_dir = repo_root / "system" / "apps" / _kebab_to_snake(name)
+    if lib_dir.exists():
+        sys.exit(f"error: {lib_dir} already exists")
+
+
 def _validate_secrets(secrets_file: str | None, variables: list[str]) -> None:
     """Refuse, before anything is written, a secret declaration the manifest would refuse.
 
@@ -175,6 +194,9 @@ def _format_dep_list(extras: Iterable[str]) -> str:
         '"imbue-common"',
         '"loguru>=0.7"',
         '"pydantic>=2.0"',
+        # Rasterizes icon.svg to the PNG icons the web app manifest offers; its wheels bundle
+        # resvg, so it needs no system library, and the shell's lock already holds it.
+        '"resvg-py>=0.5.0"',
         '"werkzeug>=3.0"',
     ]
     extras_lines = [f'"{dep}"' for dep in extras]
@@ -198,11 +220,8 @@ dependencies = [
 {name} = "{package}.runner:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/{package}"]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
@@ -212,7 +231,7 @@ dev = [
     # What runner_test.py asserts the API document with.
     "app-schema[testing]",
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
-    "ty==0.0.87",
+    "ty==1.0.0",
     # The harden pass's browser tests: the repo-root venv and conftest do not reach this suite,
     # so its own venv carries Playwright (which drives Fortress by path) and the plugin behind
     # each browser test's pytest.mark.timeout marker.
@@ -224,7 +243,7 @@ dev = [
 # rather than the workspace's root configuration.
 [tool.pytest.ini_options]
 testpaths = ["."]
-# The test gate selects by these marks (AGENTS.md, "Manual verification and testing").
+# The test gate selects by these marks (.agents/shared/references/web-frontend-testing.md).
 markers = [
     "browser: drives a browser",
     "frontend: reads the app's frontend source",
@@ -263,6 +282,10 @@ def _lib_runner(
     # Python literals for the generated source: the document's title is the manifest's display name.
     title_literal = repr(display_name)
     description_literal = repr(description)
+    # The messages the UI sketch's frame listens for (JS string literals).
+    not_built_literal = json.dumps(NOT_BUILT_MESSAGE_TYPE)
+    not_built_hover_literal = json.dumps(NOT_BUILT_HOVER_MESSAGE_TYPE)
+    sketch_data_prefix_literal = repr(f"{SKETCH_DATA_DIRECTORY_NAME}/")
     return f'''"""{description}.
 
 Services run from /home/user/workspace (the repo root). Conventions:
@@ -298,10 +321,15 @@ WebSockets.
 
 import base64
 import hashlib
+import html
+import json
 import os
+from functools import cache
 from pathlib import Path
+from xml.etree import ElementTree
 
-from flask import Flask, Response, request
+import resvg_py
+from flask import Flask, Response, request, send_from_directory
 from imbue.app_sdk.api_schema import (
     DEFAULT_API_SCHEMA_PATH,
     RouteModels,
@@ -337,11 +365,33 @@ DATA_DIR = Path(os.environ.get("{env_var}", "data/.apps/{name}"))
 HOST = os.environ.get("{host_env_var}", "127.0.0.1")
 PORT = int(os.environ.get("{port_env_var}", "0"))
 
+# What the app is called and what it is for: its manifest's display_name and description.
+DISPLAY_NAME = {title_literal}
+DESCRIPTION = {description_literal}
+
+# The page's own files, which are where the page is changed: ``page.html`` is the
+# markup of its body, ``page.css`` its stylesheet and ``page.js`` its script (a
+# module), and anything else it loads (an image, another module) goes beside them.
+# ``index`` below puts them into the page and ``page_asset`` serves them.
+ASSETS_DIR = Path(__file__).parent / "assets"
+# While the app is a UI sketch, this script answers the page's requests to the
+# app's routes from made-up data in the page (``sketch_routes.js`` beside it says
+# how), so the page itself is the real one. Both are deleted when the real routes
+# take their place.
+SKETCH_SCRIPT_NAME = {SKETCH_SCRIPT_NAME!r}
+# What a sketch shows of the user's own data (a fetched sample) is kept under
+# ``DATA_DIR``, never beside the code, and served to the sketch's script at
+# ``/assets/{SKETCH_DATA_DIRECTORY_NAME}/`` for as long as the app is a sketch.
+SKETCH_DATA_PREFIX = {sketch_data_prefix_literal}
+
 # The script every page serves (keep it on every page): it connects the page to
 # the shell, reports where the page is on the handshake so the shell can reopen
 # this app's window at the same place, and installs the element context menu.
 # A page visited outside the shell runs it harmlessly: nothing arrives, and the
-# menu's Explain and Modify rows grey out.
+# menu's Explain and Modify rows grey out. While the app is a UI sketch, a control
+# marked ``data-not-built`` does nothing when used except make the sketch's frame
+# say it is not built yet, where it was used; the frame also labels it while the
+# pointer or keyboard focus is on it.
 SHELL_PAGE_SCRIPT_BODY = """
   import {{ connectToShell }} from "/_static/app_contract.js";
   import {{ installElementContextMenu }} from "/_static/context_menu.js";
@@ -353,6 +403,38 @@ SHELL_PAGE_SCRIPT_BODY = """
     }},
   }});
   installElementContextMenu({{ connection, handshake: () => handshake }});
+  const notBuiltControl = (target) => target instanceof Element ? target.closest("[data-not-built]") : null;
+  let labelled = null;
+  const label = (control) => {{
+    if (control === labelled) return;
+    labelled = control;
+    const box = control === null ? null : control.getBoundingClientRect();
+    window.parent.postMessage({{
+      type: {not_built_hover_literal},
+      box: box === null ? null : {{ left: box.left, top: box.top, width: box.width }},
+    }}, "*");
+  }};
+  document.addEventListener("pointerover", (event) => label(notBuiltControl(event.target)), true);
+  document.documentElement.addEventListener("pointerleave", () => label(null));
+  document.addEventListener("focusin", (event) => {{
+    if (event.target instanceof Element && event.target.matches(":focus-visible")) label(notBuiltControl(event.target));
+  }}, true);
+  document.addEventListener("focusout", () => label(null), true);
+  window.addEventListener("scroll", () => label(null), true);
+  document.addEventListener("click", (event) => {{
+    const control = notBuiltControl(event.target);
+    if (control === null) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    // A press from the keyboard has no pointer position: say it at the control instead.
+    const box = control.getBoundingClientRect();
+    const isFromPointer = event.detail > 0;
+    window.parent.postMessage({{
+      type: {not_built_literal},
+      x: isFromPointer ? event.clientX : box.left,
+      y: isFromPointer ? event.clientY : box.bottom,
+    }}, "*");
+  }}, true);
 """
 SHELL_PAGE_SCRIPT = f'<script type="module">{{SHELL_PAGE_SCRIPT_BODY}}</script>'
 
@@ -364,8 +446,8 @@ def inline_script_source(body: str) -> str:
 
 # Every HTML page is served under this policy (the app is reachable from the
 # internet once the workspace is shared): scripts only from this origin plus the
-# inline blocks listed here by hash, fetches, sockets and images only from this
-# origin, inline styles, frames of any http(s) page, no plugins. Anything else a
+# inline blocks listed here by hash, fetches, sockets, images and the web app
+# manifest (``default-src``) only from this origin, inline styles, frames of any http(s) page, no plugins. Anything else a
 # page pulls in (a CDN script, Google Fonts, an image hosted elsewhere, a
 # third-party API called from the browser) is blocked until its origin is added
 # to the matching directive; a new inline <script> needs its
@@ -396,7 +478,10 @@ class HealthResponse(FrozenModel):
 # ``model_response``; a page, a file or a stream is declared schemaless with the reason.
 ROUTE_TABLE: RouteTable = {{
     ("GET", "/"): SchemalessRoute(reason="the app's page"),
+    ("GET", "/assets/{{name}}"): SchemalessRoute(reason="a file the page loads"),
     ("GET", "/health"): RouteModels(response_model=HealthResponse),
+    ("GET", "/manifest.webmanifest"): SchemalessRoute(reason="the web app manifest a phone installs the app from"),
+    ("GET", "/icons/{{name}}"): SchemalessRoute(reason="a PNG home-screen icon the web app manifest names"),
     SHELL_MODULE_ROUTE_KEY: SchemalessRoute(reason="a browser-side module the shell builds"),
     ("POST", "/_csp-report"): SchemalessRoute(reason="the browser's report of what the page's policy blocked"),
 }}
@@ -405,7 +490,7 @@ app = Flask("{package}", static_folder=None)
 # The app describes its own API: an OpenAPI document of every route below, served at the
 # manifest's api_schema_path.
 register_api_schema_route(
-    app, DEFAULT_API_SCHEMA_PATH, title={title_literal}, description={description_literal}, route_table=ROUTE_TABLE
+    app, DEFAULT_API_SCHEMA_PATH, title=DISPLAY_NAME, description=DESCRIPTION, route_table=ROUTE_TABLE
 )
 # The browser-side modules the workspace shell builds, served from this app's
 # own origin at ``/_static/``: the app contract (how a page talks to the shell
@@ -424,17 +509,129 @@ def add_content_security_policy(response: Response) -> Response:
     return response
 
 
+# Keep this viewport tag on every page: it is what lays the page out at a phone's width, lets it draw
+# under the status bar (pad with env(safe-area-inset-*)), and shrinks the page above the soft keyboard.
+# Size a full-height layout with 100svh, never 100vh or 100dvh (.agents/shared/references/phone-layout.md).
+VIEWPORT_TAG = (
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, '
+    'interactive-widget=resizes-content">'
+)
+
+# Keep these links on every page as well. The manifest link is what lets a phone install the app to its home screen
+# (served by ``web_manifest`` below), and its ``crossorigin="use-credentials"`` sends the cookie with the fetch, without
+# which a shared workspace's gateway refuses it. iOS takes its home-screen icon from the touch icon link.
+INSTALL_LINK_TAGS = (
+    '<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">'
+    '<link rel="icon" type="image/png" href="/icons/icon-192.png">'
+    '<link rel="apple-touch-icon" href="/icons/maskable-192.png">'
+)
+
+# The colour the page's body is painted, which the manifest also gives the phone for the installed app's launch screen.
+PAGE_BACKGROUND_COLOR = "#ffffff"
+# The colour an installed app's status bar (and, in Android Chrome, its navigation bar) is painted: the colour of the
+# page's top edge, so the bar reads as part of the app. Change it with the top bar's or the background's colour.
+THEME_COLOR = PAGE_BACKGROUND_COLOR
+# How the installed app opens. "standalone" keeps the phone's status bar and navigation bar, which suits most apps.
+# "fullscreen" hides both, for a reader, a game or a kiosk screen; read "Installed apps" in
+# .agents/shared/references/phone-layout.md first.
+DISPLAY_MODE = "standalone"
+
+# The viewport tag's viewport-fit=cover lets the page draw under whatever system UI the phone draws over it (the
+# status bar and cutout full screen, the home indicator on an iPhone), so the body is padded by the safe-area insets.
+# Pad from the insets, never from the display mode: a person swiping the system bars in sets the insets to 0 while the
+# page is still full screen.
+PAGE_STYLE = (
+    "<style>body{{margin:0;padding:calc(1rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right)) "
+    "calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));"
+    "background:" + PAGE_BACKGROUND_COLOR + "}}</style>"
+)
+
+# The app's icon (the manifest's ``icon``), which the home-screen icons are rendered from.
+ICON_SVG_PATH = Path(__file__).resolve().parents[2] / "icon.svg"
+# The PNG icons the web app manifest lists, by file name: each one's size and purpose. Android Chrome installs the app
+# as a real Android app only with a 192 and a 512, and a launcher crops a maskable icon to its own shape, which the
+# tile's rounded corners would otherwise show inside.
+MANIFEST_ICONS: dict[str, tuple[int, str]] = {{
+    "icon-192.png": (192, "any"),
+    "icon-512.png": (512, "any"),
+    "maskable-192.png": (192, "maskable"),
+    "maskable-512.png": (512, "maskable"),
+}}
+SVG_NAMESPACE = "http://www.w3.org/2000/svg"
+# Every launcher's crop keeps at least the centred circle of 80 percent of a maskable icon's width, so its tile is
+# shrunk to 80 percent on a square of the tile's background colour, which keeps the glyph inside that circle.
+MASKABLE_TILE_SCALE = 0.8
+
+
+def maskable_icon_svg(markup: str) -> str:
+    """The icon ``markup`` shrunk onto a square of its background colour: the house style's first <rect>, else white."""
+    tile = ElementTree.fromstring(markup)
+    left, top, width, height = (float(part) for part in tile.get("viewBox", "0 0 216 216").replace(",", " ").split())
+    background = next((rect.get("fill") for rect in tile.iter(f"{{{{{{SVG_NAMESPACE}}}}}}rect")), None) or "#ffffff"
+    margin = (1 - MASKABLE_TILE_SCALE) / 2
+    tile.attrib.update(
+        {{
+            "x": str(left + width * margin),
+            "y": str(top + height * margin),
+            "width": str(width * MASKABLE_TILE_SCALE),
+            "height": str(height * MASKABLE_TILE_SCALE),
+        }}
+    )
+    square = ElementTree.Element(f"{{{{{{SVG_NAMESPACE}}}}}}svg", {{"viewBox": f"{{left}} {{top}} {{width}} {{height}}"}})
+    ElementTree.SubElement(
+        square,
+        f"{{{{{{SVG_NAMESPACE}}}}}}rect",
+        {{"x": str(left), "y": str(top), "width": str(width), "height": str(height), "fill": background}},
+    )
+    square.append(tile)
+    return ElementTree.tostring(square, encoding="unicode")
+
+
+@cache
+def manifest_icon_png(file_name: str) -> bytes:
+    """One of ``MANIFEST_ICONS``, rendered from the app's icon.svg once per run of the app."""
+    size, purpose = MANIFEST_ICONS[file_name]
+    markup = ICON_SVG_PATH.read_text()
+    svg = maskable_icon_svg(markup) if purpose == "maskable" else markup
+    return resvg_py.svg_to_bytes(svg_string=svg, width=size, height=size)
+
+
 @app.route("/")
 def index() -> Response:
     """The app's page."""
+    sketch_script = (
+        f'<script type="module" src="/assets/{{SKETCH_SCRIPT_NAME}}"></script>'
+        if (ASSETS_DIR / SKETCH_SCRIPT_NAME).is_file()
+        else ""
+    )
     return Response(
-        "<!doctype html><html><head><title>{name}</title></head><body>"
-        "<h1>{name}</h1>"
-        "<p>{description}</p>"
+        "<!doctype html><html><head><title>" + html.escape(DISPLAY_NAME) + "</title>"
+        + VIEWPORT_TAG
+        + INSTALL_LINK_TAGS
+        + PAGE_STYLE
+        + '<link rel="stylesheet" href="/assets/page.css">'
+        + "</head><body>"
+        + (ASSETS_DIR / "page.html").read_text()
         + SHELL_PAGE_SCRIPT
+        + sketch_script
+        + '<script type="module" src="/assets/page.js"></script>'
         + "</body></html>",
         mimetype="text/html",
     )
+
+
+@app.route("/assets/<path:name>")
+def page_asset(name: str) -> Response:
+    """A file the page loads: its stylesheet, its script, an image."""
+    if name.startswith(SKETCH_DATA_PREFIX) and (ASSETS_DIR / SKETCH_SCRIPT_NAME).is_file():
+        response = send_from_directory(
+            (DATA_DIR / SKETCH_DATA_PREFIX).resolve(), name.removeprefix(SKETCH_DATA_PREFIX)
+        )
+    else:
+        response = send_from_directory(ASSETS_DIR, name)
+    # The files change under a running app while it is being built, so the browser asks again each time.
+    response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 @app.route("/_csp-report", methods=["POST"])
@@ -469,6 +666,39 @@ def content_security_policy_report() -> Response:
 def health() -> Response:
     """Whether the app is up."""
     return model_response(HealthResponse(status="ok"))
+
+
+@app.route("/manifest.webmanifest")
+def web_manifest() -> Response:
+    """The web app manifest: what a phone installs the app to its home screen from."""
+    manifest = {{
+        "id": "/",
+        "name": DISPLAY_NAME,
+        "short_name": DISPLAY_NAME,
+        "description": DESCRIPTION,
+        "start_url": "/",
+        "scope": "/",
+        "display": DISPLAY_MODE,
+        "background_color": PAGE_BACKGROUND_COLOR,
+        "theme_color": THEME_COLOR,
+        "icons": [
+            {{"src": f"/icons/{{file_name}}", "sizes": f"{{size}}x{{size}}", "type": "image/png", "purpose": purpose}}
+            for file_name, (size, purpose) in MANIFEST_ICONS.items()
+        ],
+    }}
+    response = Response(json.dumps(manifest), mimetype="application/manifest+json")
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@app.route("/icons/<name>")
+def manifest_icon(name: str) -> Response:
+    """A PNG home-screen icon the web app manifest names, rendered from the app's icon.svg."""
+    if name not in MANIFEST_ICONS:
+        return Response(status=404)
+    response = Response(manifest_icon_png(name), mimetype="image/png")
+    response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 def main() -> None:
@@ -641,6 +871,47 @@ def _lib_manifest(
     )
 
 
+# The page's files as a new app starts with them (the generated runner says what each is).
+_PAGE_STYLESHEET = "/* The page's styles. */\n"
+_PAGE_SCRIPT = "// The page's script: a module, run once the page's markup is there.\n"
+# The script that answers the app's routes while the app is a UI sketch, as the generated runner names it, and
+# the module beside it that it answers them through. A sketch fills in its data and its routes.
+SKETCH_SCRIPT_NAME = "sketch.js"
+SKETCH_DATA_DIRECTORY_NAME = "sketch-data"
+_SKETCH_ROUTES_SOURCE = Path(__file__).resolve().with_name("sketch_routes.js")
+_SKETCH_SCRIPT = f"""\
+// The sketch's made-up data, and what each of the app's routes answers from it while the app is a sketch.
+import {{ answerRoutes, respond }} from "./{_SKETCH_ROUTES_SOURCE.name}";
+
+answerRoutes({{}});
+"""
+
+
+def _assets_path(name: str) -> Path:
+    """The directory of the app ``name``'s page files, relative to the repo root."""
+    package = _kebab_to_snake(name)
+    return Path("system") / "apps" / package / "src" / package / "assets"
+
+
+def sketch_data_path(name: str) -> Path:
+    """Where a sketch of the app ``name`` keeps its copy of the user's own data (a fetched sample), relative to
+    the repo root: with the app's stored data, never beside its code. The generated runner serves it to the
+    sketch's script at ``/assets/sketch-data/``, and only while the app is a sketch."""
+    return Path("data") / ".apps" / name / SKETCH_DATA_DIRECTORY_NAME
+
+
+def manifest_path(name: str) -> Path:
+    """The app ``name``'s manifest, relative to the repo root."""
+    return Path("system") / "apps" / _kebab_to_snake(name) / "app.toml"
+
+
+def sketch_script_paths(name: str) -> tuple[Path, Path]:
+    """The two files that make the app ``name`` a sketch, relative to the repo root: deleting them leaves the
+    page talking to the app's real routes."""
+    assets_dir = _assets_path(name)
+    return assets_dir / SKETCH_SCRIPT_NAME, assets_dir / _SKETCH_ROUTES_SOURCE.name
+
+
 def _write_lib(
     repo_root: Path,
     name: str,
@@ -674,6 +945,15 @@ def _write_lib(
         _lib_runner(name, package, description, display_name)
     )
     (src_dir / "runner_test.py").write_text(_lib_runner_test(package))
+    assets_dir = src_dir / "assets"
+    assets_dir.mkdir()
+    (assets_dir / "page.html").write_text(
+        f"<h1>{html.escape(display_name)}</h1>\n<p>{html.escape(description)}</p>\n"
+    )
+    (assets_dir / "page.css").write_text(_PAGE_STYLESHEET)
+    (assets_dir / "page.js").write_text(_PAGE_SCRIPT)
+    (assets_dir / SKETCH_SCRIPT_NAME).write_text(_SKETCH_SCRIPT)
+    shutil.copy(_SKETCH_ROUTES_SOURCE, assets_dir / _SKETCH_ROUTES_SOURCE.name)
     return lib_dir
 
 
@@ -735,7 +1015,10 @@ def test_the_app_describes_its_api_the_way_its_manifest_says() -> None:
 # The manifest (system/apps/<package>/app.toml; see system/libs/app_manifest).
 # ``priority = "user"`` is what puts a user-built app in the user band: the
 # generated program's ``oom_tag_service.py`` prefix names it. ``stop_when_no_windows``
-# is stated outright so the rule an app runs under is in its own manifest. No
+# is stated outright so the rule an app runs under is in its own manifest.
+# ``internal`` keeps a new app, which starts as a UI sketch, off every launcher,
+# desktop and share surface through every registration its program makes, until
+# ``app_build.py go-real`` deletes the line once the real app has passed its check. No
 # launch paths: the shell offers ``open`` at the app's root. No
 # ``default_shortcut``: the shell gives every desktop a shortcut of ``open``.
 # The ``[preview]`` table is the library's default for the name spelled out,
@@ -750,6 +1033,7 @@ api_schema_path = "/api/schema"
 icon = "icon.svg"
 priority = "user"
 program = "{name}"
+internal = true  # While the app is a UI sketch; app_build.py go-real deletes this line.
 # The shell stops the app once no window shows it (a minute after the last one
 # closes) and starts it again on the next request; false keeps it running for
 # the life of the workspace. Set false if the app does work between requests
@@ -846,11 +1130,17 @@ def _create_project_env(repo_root: Path, package: str) -> None:
     )
 
 
-def _start_and_wait(
-    repo_root: Path, name: str, port: int, timeout: float = 10.0
-) -> None:
-    _run_checked(["supervisorctl", "reread"], repo_root, "supervisorctl reread")
-    _run_checked(["supervisorctl", "update"], repo_root, "supervisorctl update")
+def _start_and_wait(name: str, port: int, timeout: float = 10.0) -> None:
+    socket_path = supervisor_socket_path()
+    try:
+        update = update_programs(socket_path)
+    except SupervisorError as e:
+        sys.exit(f"error: supervisord did not pick up the new program: {e}")
+    if update.not_removed:
+        sys.stderr.write(
+            f"warning: supervisord could not stop {', '.join(update.not_removed)}, whose program files are gone,"
+            " so it left them running\n"
+        )
 
     url = f"http://127.0.0.1:{port}/health"
     deadline = time.time() + timeout
@@ -865,12 +1155,14 @@ def _start_and_wait(
             last_err = e
             time.sleep(0.05)
 
-    status_res = subprocess.run(
-        ["supervisorctl", "status", name], cwd=repo_root, capture_output=True, text=True
-    )
+    try:
+        info = process_info(name, socket_path)
+        status = f"{info['statename']} {info['description']}".strip()
+    except SupervisorError as e:
+        status = f"unknown ({e})"
     sys.exit(
         f"error: service {name} failed to become healthy at {url} within {timeout}s (last error: {last_err})\n"
-        f"status: {status_res.stdout.strip()}"
+        f"status: {status}"
     )
 
 
@@ -896,7 +1188,7 @@ def _note_app_build_started(repo_root: Path) -> None:
         )
 
 
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("--name", required=True, help="kebab-case app name")
     parser.add_argument("--description", required=True, help="one-line description")
@@ -948,7 +1240,7 @@ def main() -> None:
         action="store_true",
         help="have supervisord pick up the generated program (reread + update) and wait for health endpoint",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     _validate_name(args.name)
     _validate_secrets(args.secrets_file, list(args.secrets_variable))
@@ -982,7 +1274,7 @@ def main() -> None:
         _create_project_env(repo_root, package)
 
     if args.start:
-        _start_and_wait(repo_root, args.name, port)
+        _start_and_wait(args.name, port)
 
     start_msg = (
         f"Service `{args.name}` started and healthy on http://127.0.0.1:{port}/.\n"

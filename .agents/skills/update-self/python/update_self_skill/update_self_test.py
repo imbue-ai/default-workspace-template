@@ -21,12 +21,13 @@ import time
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Mapping, Sequence
 
 import pytest
 from oom_priority.ledger import append_shed_record
 
 from update_self_skill import (
+    npm_workspace,
     tool_env,
     update_agent_upgrade,
     update_apply,
@@ -34,10 +35,12 @@ from update_self_skill import (
     update_banding,
     update_classification,
     update_environment,
+    update_frontend_layout,
     update_layout,
     update_ledger,
     update_machine,
     update_probes,
+    update_program_restore,
     update_runtime,
     update_self,
     update_target,
@@ -48,6 +51,20 @@ _PACKAGE_DIR = Path(__file__).parent
 # ``.agents/skills/update-self/python/update_self_skill/`` -> the skill dir and the workspace root.
 _SKILL_DIR = _PACKAGE_DIR.parents[1]
 _WORKSPACE_ROOT = _PACKAGE_DIR.parents[4]
+
+# The real tree's frontend build, as the apply reads it from the tree it applies.
+_LAYOUT = update_frontend_layout.read_frontend_layout(_WORKSPACE_ROOT)
+
+
+def _layout_bundle(app: str) -> update_frontend_layout.FrontendBundle:
+    return next(bundle for bundle in _LAYOUT.bundles if bundle.app == app)
+
+
+_SHELL_BUNDLE = _layout_bundle("system_interface")
+_CHAT_BUNDLE = _layout_bundle("chat")
+# Where the shell's and the chat's builds leave their page; every fixture bundle has one.
+_SHELL_PAGE = f"{_SHELL_BUNDLE.static_dir}/index.html"
+_CHAT_PAGE = f"{_CHAT_BUNDLE.static_dir}/index.html"
 
 
 # resolve_target
@@ -937,6 +954,107 @@ def test_repo_root_flag_accepted_before_and_after_subcommand(tmp_path, capsys) -
         assert '"minds-v0.1.0"' in capsys.readouterr().out, argv
 
 
+def test_retired_names_lists_removed_commands_and_removed_or_renamed_skills(
+    tmp_path, capsys
+) -> None:
+    # A user's skill or routine calls the template by name, and nothing fails until it next
+    # runs. So the worker searches the user's creations for every name a release retires,
+    # and this is where it gets the names the tree itself declares.
+    def _git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    def _write(rel: str, text: str) -> None:
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def _scripts(**scripts: str) -> str:
+        lines = [
+            f'{name.replace("_", "-")} = "{target}"' for name, target in scripts.items()
+        ]
+        return '[project]\nname = "p"\n\n[project.scripts]\n' + "\n".join(lines) + "\n"
+
+    usage = "".join(f"usage line {index}\n" for index in range(40))
+    _git("init", "-q")
+    _git("config", "user.email", "test@example.com")
+    _git("config", "user.name", "test")
+    _write(
+        "system/apps/screen/pyproject.toml",
+        _scripts(
+            agentic_browser_fleet="screen.fleet:main", screen="screen.service:main"
+        ),
+    )
+    _write(
+        "system/libs/tools/pyproject.toml",
+        _scripts(old_tool="tools.old:main", moved_tool="tools.moved:main"),
+    )
+    _write("system/vendor/broken/pyproject.toml", "[project\n")
+    _write(".agents/skills/agentic-browser-fleet/SKILL.md", "drive a browser\n")
+    _write(".agents/skills/agentic-browser-fleet/references/usage.md", usage)
+    _write(".agents/skills/dealing-with-the-unexpected/SKILL.md", "what to do\n")
+    _write(".agents/skills/kept/SKILL.md", "kept\n")
+    _git("add", "-A")
+    _git("commit", "-q", "-m", "base")
+    _git("tag", "base")
+
+    # The command and its skill are renamed (the skill's SKILL.md rewritten on the way, so
+    # only its reference traces the move), one command and one skill are dropped, and one
+    # command moves to another project, which retires nothing.
+    _write(
+        "system/apps/screen/pyproject.toml",
+        _scripts(browser="screen.fleet:main", screen="screen.service:main"),
+    )
+    _write("system/libs/tools/pyproject.toml", '[project]\nname = "p"\n')
+    _write("system/libs/other/pyproject.toml", _scripts(moved_tool="other.moved:main"))
+    _git("rm", "-r", "-q", ".agents/skills/agentic-browser-fleet")
+    _git("rm", "-r", "-q", ".agents/skills/dealing-with-the-unexpected")
+    _write(".agents/skills/use-browser/SKILL.md", "a new document entirely\n" * 20)
+    _write(".agents/skills/use-browser/references/usage.md", usage)
+    _write(".agents/skills/brand-new/SKILL.md", "new\n")
+    _git("add", "-A")
+    _git("commit", "-q", "-m", "target")
+    _git("tag", "target")
+
+    expected = {
+        "removed_entry_points": [
+            {
+                "name": "agentic-browser-fleet",
+                "pyproject": "system/apps/screen/pyproject.toml",
+                "target": "screen.fleet:main",
+                "same_target": ["browser"],
+            },
+            {
+                "name": "old-tool",
+                "pyproject": "system/libs/tools/pyproject.toml",
+                "target": "tools.old:main",
+                "same_target": [],
+            },
+        ],
+        "removed_skills": ["dealing-with-the-unexpected"],
+        "renamed_skills": [{"from": "agentic-browser-fleet", "to": "use-browser"}],
+        "unreadable_pyprojects": ["system/vendor/broken/pyproject.toml"],
+    }
+    # From the root and from a subdirectory: a git path is otherwise relative to the cwd.
+    for repo_root in (tmp_path, tmp_path / "system" / "apps" / "screen"):
+        assert (
+            update_self.main(
+                [
+                    "retired-names",
+                    "--base",
+                    "base",
+                    "--target",
+                    "target",
+                    "--repo-root",
+                    str(repo_root),
+                ]
+            )
+            == 0
+        )
+        assert json.loads(capsys.readouterr().out) == expected
+    _git("diff", "--quiet")
+    _git("diff", "--cached", "--quiet")
+
+
 def test_classify_merge_refuses_a_local_that_already_contains_the_target(
     tmp_path, capsys
 ) -> None:
@@ -1641,23 +1759,38 @@ def test_parse_version_orders_prereleases_semver_style() -> None:
 # SKILL.md task-file template cross-version contract
 
 
-def test_skill_md_task_template_carries_the_lead_agent_and_report_fields() -> None:
-    """The SKILL.md task-file heredoc must keep `lead_agent` and `finish_report_path`.
+def _reference(name: str) -> str:
+    """One of the skill's reference files, which each step of SKILL.md names."""
+    return (_SKILL_DIR / "references" / name).read_text(encoding="utf-8")
 
-    This SKILL.md is executed cross-version: an OLDER workspace's lead follows
+
+def test_skill_md_task_template_carries_the_lead_agent_and_report_fields() -> None:
+    """The task-file heredoc Step 3b writes must keep `lead_agent` and `finish_report_path`.
+
+    This prose is executed cross-version: an OLDER workspace's lead follows
     this (staged, target-version) prose but launches with its own, possibly
     pre-lead-agent-stamping `create_worker.py` -- so the template itself is the
     only thing that gives the worker a report address there. Removing either
     line reintroduces the v0.3.11 -> v0.3.16 failure where the worker finished
     but could never deliver its report and the lead waited out the full
-    timeout in silence. The address is the lead's agent id, which a rename of
-    its chat does not change; its name would.
+    timeout in silence. The address is the lead's chat id, which neither a
+    rename of its chat nor a switch of it to another account changes.
     """
-    skill_md = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
-    start = skill_md.index("cat << FRONTMATTER_EOF")
-    end = skill_md.index("FRONTMATTER_EOF", start + len("cat << FRONTMATTER_EOF"))
-    frontmatter_template = skill_md[start:end]
-    assert "lead_agent: $MNGR_AGENT_ID" in frontmatter_template
+    assert "references/launching-the-worker.md" in _skill_section("### 3b. Launch")
+    prose = [
+        path.read_text(encoding="utf-8")
+        for path in (
+            _SKILL_DIR / "SKILL.md",
+            *sorted((_SKILL_DIR / "references").rglob("*.md")),
+        )
+    ]
+    # One template in the whole skill, and it is the one the launch step follows.
+    [launching] = [text for text in prose if "cat << FRONTMATTER_EOF" in text]
+    assert launching == _reference("launching-the-worker.md")
+    start = launching.index("cat << FRONTMATTER_EOF")
+    end = launching.index("FRONTMATTER_EOF", start + len("cat << FRONTMATTER_EOF"))
+    frontmatter_template = launching[start:end]
+    assert "lead_agent: ${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" in frontmatter_template
     assert "finish_report_path: " in frontmatter_template
 
 
@@ -1729,17 +1862,19 @@ def test_skill_md_runs_its_scripts_from_the_staged_copy_below_step_3() -> None:
     # them is held to the same rule.
     prose = [below_step_3] + [
         path.read_text(encoding="utf-8")
-        for path in sorted((skill_dir / "references").glob("*.md"))
+        for path in sorted((skill_dir / "references").rglob("*.md"))
     ]
     invocations = [
         line
         for text in prose
         for line in text.replace("\\\n", " ").splitlines()
-        if line.startswith("python3 ") and "update_self.py" in line
+        # A command inside a numbered step is indented with it.
+        if line.lstrip().startswith("python3 ") and "update_self.py" in line
     ]
     # The commands this guard exists for; without them it is vacuous.
     assert any("run-status delegate" in line for line in invocations)
     assert any("run-status verdict" in line for line in invocations)
+    assert any("update_self.py apply" in line for line in invocations)
     staged = "data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py"
     assert [line for line in invocations if staged not in line] == []
 
@@ -1759,8 +1894,8 @@ def test_prose_outside_the_skill_is_read_from_the_staged_copy_after_the_hand_off
     prose = {
         "SKILL.md": skill_md[skill_md.index("## 3. Dispatch the worker") :],
         **{
-            path.name: path.read_text(encoding="utf-8")
-            for path in sorted((_SKILL_DIR / "references").glob("*.md"))
+            path.relative_to(_SKILL_DIR).as_posix(): path.read_text(encoding="utf-8")
+            for path in sorted((_SKILL_DIR / "references").rglob("*.md"))
         },
     }
     staged_prefix = f"{update_self.STAGING_DIR_REL}/"
@@ -1788,11 +1923,17 @@ _FENCED_BLOCK = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
 
 
 def _skill_section(heading: str) -> str:
-    """One ``##``/``###`` section of SKILL.md, up to the next heading of the same or a higher level.
+    """One ``##``/``###`` section of SKILL.md."""
+    return _section((_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8"), heading)
+
+
+def _section(text: str, heading: str) -> str:
+    """One ``##``/``###`` section of a markdown file, up to the next heading of the same or a
+    higher level.
 
     Lines inside fenced blocks are never headings: a bash comment starts with ``#`` too.
     """
-    lines = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8").splitlines()
+    lines = text.splitlines()
     level = len(heading.split(" ", 1)[0])
     start = next(index for index, line in enumerate(lines) if line.startswith(heading))
     is_fenced = False
@@ -1825,10 +1966,10 @@ def _first_index(commands: list[str], needle: str) -> int:
 
 def test_every_update_self_invocation_in_the_prose_is_one_the_script_takes() -> None:
     """The prose and the script move together: a subcommand or flag the prose reaches for that the
-    parser does not know fails exactly when a lead follows it. Every fenced ``update_self.py`` call in
-    SKILL.md and the references is parsed as written, with an unset pin expanding to nothing."""
-    skill_dir = _SKILL_DIR
-    prose = [skill_dir / "SKILL.md", *sorted((skill_dir / "references").glob("*.md"))]
+    parser does not know fails exactly when an agent follows it. Every fenced ``update_self.py`` call
+    in any skill's prose (update-app's critical-app go-live lands through this apply too) is parsed
+    as written, with an unset pin expanding to nothing."""
+    prose = sorted((_WORKSPACE_ROOT / ".agents").rglob("*.md"))
     parser = update_self.build_parser()
     parsed = 0
     for path in prose:
@@ -1853,7 +1994,7 @@ def test_every_update_self_invocation_in_the_prose_is_one_the_script_takes() -> 
                 parser.parse_args(argv)
             except SystemExit as exc:
                 raise AssertionError(
-                    f"{path.name}: `{command}` does not parse"
+                    f"{path.relative_to(_WORKSPACE_ROOT)}: `{command}` does not parse"
                 ) from exc
             parsed += 1
     assert parsed >= 10, (
@@ -1967,7 +2108,10 @@ def test_step_2_resolves_a_pinned_target_without_a_channel_version(
 
 def test_step_5b_pauses_the_chats_saves_their_work_applies_then_resumes_them() -> None:
     """The apply-time order: chats paused, their uncommitted work saved, the apply, and the chats back."""
-    commands = _fenced_commands(_skill_section("### 5b. Apply the update"))
+    assert "references/applying-the-update.md" in _skill_section(
+        "### 5b. Apply the update"
+    )
+    commands = _fenced_commands(_reference("applying-the-update.md"))
     order = [
         _first_index(commands, "run-status stop-chats"),
         _first_index(commands, "git commit -F /tmp/update-self-wip-message.txt"),
@@ -1988,53 +2132,302 @@ def test_step_3_asks_the_machine_once_the_target_is_settled_and_before_anything_
 ):
     """The machine is asked for the release's doorway after the ceiling re-check has settled the
     target, and before the pass bridges history, stages prose or launches its worker."""
-    commands = _fenced_commands(_skill_section("## 3. Dispatch the worker"))
+    step_3 = _skill_section("## 3. Dispatch the worker")
     order = [
-        _first_index(commands, 'resolve-target --local-tags --override "$REF"'),
-        _first_index(commands, 'update-machine --ref "$REF"'),
-        _first_index(commands, 'bridge-history --ref "$REF"'),
-        _first_index(commands, 'stage-shared-prose --ref "$REF"'),
-        _first_index(commands, "create_worker.py launch"),
+        step_3.index('resolve-target --local-tags --override "$REF"'),
+        step_3.index("references/asking-the-machine.md"),
+        step_3.index('bridge-history --ref "$REF"'),
+        step_3.index('stage-shared-prose --ref "$REF"'),
+        step_3.index("references/launching-the-worker.md"),
     ]
     assert order == sorted(order)
+    assert 'update-machine --ref "$REF"' in " ".join(
+        _fenced_commands(_reference("asking-the-machine.md"))
+    )
+    assert "create_worker.py launch" in " ".join(
+        _fenced_commands(_reference("launching-the-worker.md"))
+    )
 
 
 def test_step_4_ends_a_hold_with_a_decision_keeping_the_worker() -> None:
     """A customization the update cannot keep ends the pass: the verdict, the worker stopped and kept,
     and the chats brought back by Step 6's opening, which runs on every terminal path."""
-    commands = _fenced_commands(_skill_section("## 4. Proxy the `question` gate"))
+    assert "references/question-gates.md" in _skill_section(
+        "## 4. Proxy the `question` gate"
+    )
+    gates = _reference("question-gates.md")
+    hold = _section(gates, "## A hold ends the pass with a decision")
+    commands = _fenced_commands(hold)
     verdict = _first_index(commands, "run-status verdict NEEDS_DECISION")
     stop = _first_index(commands, "mngr stop update-self")
     assert verdict < stop
-    # The hold's own report is consumed, so the re-land's re-armed poll waits for the reply.
-    assert stop < _first_index(commands, "reports/consumed/")
-    assert not any(
-        "mngr destroy" in command or "git branch" in command for command in commands
-    )
-    assert not any("run-status hold" in command for command in commands)
+    # The hold's own report is consumed, so the re-land's re-armed poll waits for the reply. A
+    # launcher that left it in place is an older workspace's, so the command is in that reference,
+    # and the hold sends the lead to it once the worker is stopped.
+    older = _reference("older-workspaces.md")
+    consuming = '"Consuming a report by hand"'
+    assert hold.index("mngr stop update-self") < hold.index(consuming)
     _first_index(
-        _fenced_commands(_skill_section("## 6. Teardown")), "run-status resume-chats"
+        _fenced_commands(_section(older, "## Consuming a report by hand")),
+        "reports/consumed/",
     )
+    # No gate destroys the worker, deletes its branch, or waits on the user holding the pass.
+    every_gate_command = _fenced_commands(gates)
+    assert not any(
+        "mngr destroy" in command or "git branch" in command
+        for command in every_gate_command
+    )
+    assert not any("run-status hold" in command for command in every_gate_command)
+    assert "references/teardown.md" in _skill_section("## 6. Teardown")
+    teardown_opening = _section(_reference("teardown.md"), "## Every ending")
+    assert '"Every ending"' in hold
+    _first_index(_fenced_commands(teardown_opening), "run-status resume-chats")
 
-    relanding = _fenced_commands(
-        (_SKILL_DIR / "references" / "resuming-after-a-decision.md").read_text(
-            encoding="utf-8"
-        )
-    )
+    relanding = _fenced_commands(_reference("resuming-after-a-decision.md"))
     order = [
         _first_index(relanding, "run-status start"),
         _first_index(relanding, "git merge-base --is-ancestor HEAD mngr/update-self"),
-        _first_index(relanding, "worker_agent_id"),
-        _first_index(relanding, 'message_chat.py "$WORKER_ID"'),
+        _first_index(relanding, "worker_chat_id"),
+        _first_index(relanding, 'message_chat.py "$WORKER_ID" -m "$MESSAGE"'),
     ]
     assert order == sorted(order)
     # The stopped worker is reached the way 5b's catch-up reaches it: by its id, through a sender
-    # that starts it, never by its mngr name.
-    assert _first_index(relanding, '--start -m "$DECISION"') > order[-1]
+    # that starts it, never by its mngr name. A workspace with no message_chat.py takes the sender
+    # in the older-workspaces reference, which every sender reaches through the apply reference.
+    applying = _reference("applying-the-update.md")
+    assert "applying-the-update.md" in _reference("resuming-after-a-decision.md")
+    assert "older-workspaces.md" in _section(applying, "## Messaging the worker")
+    without_messenger = _fenced_commands(
+        _section(older, "## Sending the worker a message without `message_chat.py`")
+    )
+    _first_index(
+        without_messenger,
+        'mngr message "${WORKER_ID:-update-self}" --start -m "$MESSAGE"',
+    )
     assert not any(
         "mngr start update-self" in command or "mngr message update-self" in command
-        for command in relanding
+        for command in [*relanding, *without_messenger, *_fenced_commands(applying)]
     )
+
+
+def _list_item(text: str, label: str) -> str:
+    """One top-level ``- **<label>**`` item of a markdown list, its nested lines included."""
+    start = text.index(f"\n- **{label}**")
+    end = text.find("\n- ", start + 1)
+    return text[start : None if end == -1 else end]
+
+
+_CODE_SPAN = re.compile(r"`([^`\n]+)`")
+
+
+def _code_spans(text: str) -> set[str]:
+    return set(_CODE_SPAN.findall(text))
+
+
+def test_the_apply_takes_the_critical_app_leases_for_any_frontend_it_rebuilds() -> None:
+    """One build emits every bundle, the critical apps' included, so a change under any frontend
+    or a library they compile in must take the leases."""
+    named = _code_spans(
+        _section(
+            _reference("applying-the-update.md"), "## 4. Take the critical-app leases"
+        )
+    )
+    assert [
+        directory
+        for directory in _LAYOUT.source_dirs
+        if not any(
+            f"{directory}/".startswith(path) for path in named if path.endswith("/")
+        )
+    ] == []
+
+
+def _passage(text: str, start: str, end: str) -> str:
+    """``text`` from ``start`` up to the next ``end`` after it."""
+    begin = text.index(start)
+    return text[begin : text.index(end, begin + len(start))]
+
+
+@pytest.mark.parametrize(
+    ("document", "start", "end"),
+    [
+        (
+            "update-app/SKILL.md",
+            "- **A critical app, or a library the critical apps share",
+            "\n- ",
+        ),
+        ("update-app/references/critical-app.md", "## The hard rule", "\n## "),
+        (
+            "update-app/references/critical-app.md",
+            "- **One lease per critical app the pass touches",
+            "\n- ",
+        ),
+        (
+            "update-app/references/critical-app.md",
+            'git diff --name-only "$BASE" HEAD --',
+            "```",
+        ),
+    ],
+    ids=["routing", "hard-rule", "leases", "freshness"],
+)
+def test_the_critical_app_flow_covers_every_library_the_frontends_compile_in(
+    document: str, start: str, end: str
+) -> None:
+    """A library the careful flow does not name is edited in the served tree, takes no lease, and
+    is missed by the go-live freshness check, which then lands a pass built before it changed."""
+    passage = _passage(
+        (_WORKSPACE_ROOT / ".agents/skills" / document).read_text(encoding="utf-8"),
+        start,
+        end,
+    )
+    assert [
+        directory
+        for directory in _LAYOUT.library_dirs
+        if f"{directory}/" not in passage
+    ] == []
+
+
+def _run_prose(repo: Path, script: str) -> str:
+    """Run commands lifted from the skill's prose in ``repo``; their stdout."""
+    return subprocess.run(
+        ["bash", "-c", script], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout
+
+
+_STAMPED_SKILL = (
+    "---\nname: mine\nmetadata:\n  exempt-checks: size\n"
+    "  exempt-reason: predates-checks\n---\nbody\n"
+)
+
+
+def _workspace_with_a_landed_update(tmp_path: Path) -> tuple[Path, str]:
+    """A workspace holding a skill and an app of the user's, with a release merged into it under
+    the update's subject. Returns the repo and the merge."""
+    repo = tmp_path / "workspace"
+    skill_md = repo / ".agents" / "skills" / "mine" / "SKILL.md"
+    skill_md.parent.mkdir(parents=True)
+    skill_md.write_text("---\nname: mine\n---\nbody\n")
+    (repo / "app.py").write_text("base\n")
+    _git_in(tmp_path, "init", "-q", "-b", "main", str(repo))
+    _git_in(repo, "config", "user.email", "t@example.com")
+    _git_in(repo, "config", "user.name", "t")
+    _git_in(repo, "add", "-A")
+    _git_in(repo, "commit", "-q", "-m", "base")
+    _git_in(repo, "checkout", "-q", "-b", "release")
+    (repo / "release.txt").write_text("release\n")
+    _git_in(repo, "add", "-A")
+    _git_in(repo, "commit", "-q", "-m", "release")
+    _git_in(repo, "checkout", "-q", "main")
+    _git_in(
+        repo,
+        "merge",
+        "-q",
+        "--no-ff",
+        "release",
+        "-m",
+        "update-self: merge upstream template (release)",
+    )
+    return repo, _git_in(repo, "rev-parse", "HEAD")
+
+
+def _own_edits(repo: Path, merge: str) -> list[str]:
+    """What the suites recipe lists as the worker's own edits: its lookup of the skill-exemption
+    commit, and the lines that close the group gathering the paths, run as written."""
+    [recipe] = [
+        block
+        for block in _FENCED_BLOCK.findall(_reference("worker/validation.md"))
+        if "validate-paths.txt" in block
+    ]
+    group = recipe.replace("\\\n", " ").partition("; } |")[0].splitlines()
+    last_other_source = next(
+        index for index, line in enumerate(group) if "impacted-paths.txt" in line
+    )
+    lines = [
+        f'MERGE="{merge}"',
+        *(line for line in group if line.startswith("STAMP=")),
+        *group[last_other_source + 1 :],
+    ]
+    return sorted(set(_run_prose(repo, "\n".join(lines)).split()))
+
+
+def test_the_skill_exemption_commit_is_not_read_as_an_edit_of_the_workers(
+    tmp_path: Path,
+) -> None:
+    """The stamp writes two frontmatter lines into a user's failing skill, and the worker commits
+    them. That commit must not select a suite, and must not end the clean-pull skip, or the first
+    update into the release with the checks runs the review gates over every such workspace. The
+    prose says so by rule; this runs its own commands to hold it to that, and to hold that
+    nothing else rides out under the same exception."""
+    guide = _reference("worker.md")
+    [stamp_block] = [
+        block for block in _FENCED_BLOCK.findall(guide) if "--stamp" in block
+    ]
+    stamp_lines = stamp_block.splitlines()
+    stamp_at = next(i for i, line in enumerate(stamp_lines) if "--stamp" in line)
+    # The stamp runs on a clean tree, so its commit holds only what it wrote.
+    assert any("git status --porcelain" in line for line in stamp_lines[:stamp_at])
+    commit_the_stamp = "\n".join(stamp_lines[stamp_at + 1 :])
+    [gate_block] = [
+        block
+        for block in _FENCED_BLOCK.findall(_reference("worker/review-gates.md"))
+        if "M=<merge-sha>" in block
+    ]
+
+    repo, merge = _workspace_with_a_landed_update(tmp_path)
+
+    def _gate() -> str:
+        return _run_prose(repo, gate_block.replace("<merge-sha>", merge))
+
+    # With no stamp commit both rules read the plain diff, and it is empty.
+    assert _own_edits(repo, merge) == []
+    assert _gate() == ""
+
+    # What the stamp writes into a user's failing skill, committed by the guide's own lines.
+    (repo / ".agents" / "skills" / "mine" / "SKILL.md").write_text(_STAMPED_SKILL)
+    _run_prose(repo, commit_the_stamp)
+    assert _git_in(repo, "status", "--porcelain") == ""
+    assert _git_in(repo, "rev-list", "--count", f"{merge}..HEAD") == "1"
+
+    # It selects nothing, and the gate's test prints the stamped file's name and no diff.
+    assert _own_edits(repo, merge) == []
+    assert _gate().split() == [".agents/skills/mine/SKILL.md"]
+
+    # A real edit on top is still an edit, for both rules.
+    (repo / "app.py").write_text("fixed\n")
+    _git_in(repo, "commit", "-q", "-am", "Re-fit the app")
+    assert _own_edits(repo, merge) == ["app.py"]
+    assert "diff --git a/app.py b/app.py" in _gate()
+
+    # So is a second commit that borrows the stamp's subject: the gate's test reads the newest as
+    # the stamp and shows the file it must not touch, with the real edit before it.
+    (repo / "app.py").write_text("slipped in\n")
+    _git_in(repo, "commit", "-q", "-am", "Record skill-check exemptions")
+    names, _, diffs = _gate().partition("diff --git")
+    assert names.split() == ["app.py"]
+    assert "a/app.py b/app.py" in diffs
+
+
+def test_a_retry_of_a_rolled_back_release_does_not_read_the_release_as_the_workers_edits(
+    tmp_path: Path,
+) -> None:
+    """A fresh pass that retries a release whose apply rolled back has nothing to merge, so the
+    merge the suites recipe finds is the landed attempt's, and the rollback and the worker's revert
+    of it both come after it. Each touches every file of the release and together they change
+    nothing, so they select nothing: only what the workspace committed in between is listed."""
+    repo, merge = _workspace_with_a_landed_update(tmp_path)
+    (repo / ".agents" / "skills" / "mine" / "SKILL.md").write_text(_STAMPED_SKILL)
+    _git_in(repo, "commit", "-q", "-am", "Record skill-check exemptions")
+    # The apply's rollback is a forward commit that puts the tree from before the merge back.
+    _git_in(repo, "read-tree", "-u", "--reset", f"{merge}^1")
+    _git_in(repo, "commit", "-q", "-m", "Roll back update apply (restore to base)")
+    rollback = _git_in(repo, "rev-parse", "HEAD")
+    assert not (repo / "release.txt").exists()
+    (repo / "notes.py").write_text("the workspace's own work\n")
+    _git_in(repo, "add", "-A")
+    _git_in(repo, "commit", "-q", "-m", "Work done after the rollback")
+    _git_in(repo, "revert", "--no-edit", rollback)
+    assert (repo / "release.txt").exists()
+
+    assert _own_edits(repo, merge) == ["notes.py"]
 
 
 # The atomic apply
@@ -2053,12 +2446,20 @@ _ASSET_NAME = "index-abc123.js"
 _TODAY = "2026-08-19"
 
 
+def _bundles_the_build_writes(
+    repo_root: Path,
+) -> tuple[update_frontend_layout.FrontendBundle, ...]:
+    """Every bundle the tree's npm workspace builds; the shell's alone in a tree without one."""
+    layout = update_frontend_layout.read_frontend_layout(repo_root)
+    return layout.bundles if layout.is_npm_workspace else (_SHELL_BUNDLE,)
+
+
 def _write_bundle(repo_root: Path, stamp: str | None = None) -> None:
-    """Write every bundle the apply serves (the shell's and the chat's), as one build does."""
-    for bundle in update_layout.FRONTEND_BUNDLES:
+    """Write every bundle the tree builds, as one build does."""
+    for bundle in _bundles_the_build_writes(repo_root):
         static = repo_root / bundle.static_dir
         (static / "assets").mkdir(parents=True, exist_ok=True)
-        (repo_root / bundle.index_path).write_text(
+        (static / "index.html").write_text(
             f'<!doctype html><html><head><script type="module" src="/assets/{_ASSET_NAME}">'
             "</script></head><body></body></html>"
         )
@@ -2069,15 +2470,15 @@ def _write_bundle(repo_root: Path, stamp: str | None = None) -> None:
 
 def _bundle_exists(repo_root: Path) -> bool:
     return all(
-        (repo_root / bundle.index_path).exists()
-        for bundle in update_layout.FRONTEND_BUNDLES
+        (repo_root / bundle.static_dir / "index.html").exists()
+        for bundle in update_frontend_layout.read_frontend_layout(repo_root).bundles
     )
 
 
 def _installed_stamp(repo_root: Path) -> str | None:
     """The served bundle's source stamp: what tells the pre-apply copy (the
     fixture writes none) from a bundle the emulated build produced."""
-    return update_apply._read_bundle_stamp(repo_root / update_layout.STATIC_DIR)
+    return update_apply._read_bundle_stamp(repo_root / _SHELL_BUNDLE.static_dir)
 
 
 _MNGR_GIT = "https://github.com/imbue-ai/mngr"
@@ -2112,21 +2513,78 @@ def _write_app(
     )
 
 
-def _finish_npm_install(node_modules: Path) -> None:
-    """Leave ``node_modules`` as a completed npm install does: holding npm's hidden lockfile."""
+def _finish_npm_install(
+    node_modules: Path, packages: Mapping[str, object] | None = None
+) -> None:
+    """Leave ``node_modules`` as a completed npm install of ``packages`` does: holding
+    npm's hidden lockfile, which records the tree it installed."""
     node_modules.mkdir(parents=True, exist_ok=True)
-    (node_modules / ".package-lock.json").write_text("{}")
+    (node_modules / ".package-lock.json").write_text(
+        json.dumps({"lockfileVersion": 3, "packages": dict(packages or {})})
+    )
+
+
+_LEFT_PAD = {
+    "node_modules/left-pad": {
+        "version": "1.3.0",
+        "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz",
+    }
+}
+
+# A dependency a later release's lockfile adds.
+_QUERY_CORE = {
+    "node_modules/@tanstack/query-core": {
+        "version": "5.90.2",
+        "resolved": "https://registry.npmjs.org/@tanstack/query-core/-/query-core-5.90.2.tgz",
+    }
+}
+
+
+def _write_npm_lockfile(npm_root: Path, packages: Mapping[str, object]) -> None:
+    (npm_root / "package-lock.json").write_text(
+        json.dumps(
+            {"lockfileVersion": 3, "packages": {"": {"name": "system"}, **packages}}
+        )
+    )
+
+
+def _npm_ci_installs(
+    npm_root: Path, packages: Mapping[str, object]
+) -> Callable[[list[str]], None]:
+    """An ``on_command`` that makes ``npm ci`` leave a finished install of ``packages``."""
+
+    def install(argv: list[str]) -> None:
+        if argv[:2] == ["npm", "ci"]:
+            _finish_npm_install(npm_root / "node_modules", packages)
+
+    return install
+
+
+def _install_from_an_older_lockfile(node_modules: Path) -> None:
+    """What an earlier worker-bundle apply left: a finished install of the lockfile its
+    merge replaced."""
+    _write_npm_lockfile(node_modules.parent, _LEFT_PAD | _QUERY_CORE)
+    _finish_npm_install(node_modules, _LEFT_PAD)
+
+
+def _copy_npm_workspace(repo_root: Path) -> None:
+    """The workspace's real npm root manifest under ``repo_root``, and each frontend and library
+    directory holding its real package.json."""
+    for directory in (update_layout.NPM_ROOT_DIR, *_LAYOUT.source_dirs):
+        (repo_root / directory).mkdir(parents=True, exist_ok=True)
+        shutil.copy(
+            _WORKSPACE_ROOT / directory / "package.json",
+            repo_root / directory / "package.json",
+        )
 
 
 def _make_apply_repo(tmp_path: Path) -> Path:
     """A repo root shaped like the live tree: the npm workspace at ``system/`` over every app's frontend."""
     repo_root = tmp_path / "repo"
-    for bundle in update_layout.FRONTEND_BUNDLES:
-        (repo_root / bundle.frontend_dir).mkdir(parents=True)
-        (repo_root / bundle.frontend_dir / "package.json").write_text("{}")
-    (repo_root / update_layout.NPM_ROOT_DIR / "package.json").write_text("{}")
-    # A live workspace has its dependencies installed; a tree without them is the
-    # exception, and the tests that want it remove this.
+    _copy_npm_workspace(repo_root)
+    # A live workspace has its dependencies installed from its lockfile; a tree without
+    # them is the exception, and the tests that want it remove this.
+    _write_npm_lockfile(repo_root / update_layout.NPM_ROOT_DIR, {})
     _finish_npm_install(repo_root / update_layout.NPM_ROOT_DIR / "node_modules")
     # The workspace's mngr pin, as build_workspace.sh and the refresh both read it, and
     # its built-in apps named as root members, so any other app here is a user package.
@@ -2248,11 +2706,12 @@ class _RecordingRunner(update_runtime.Runner):
         assert self.repo_root is not None
         # vite's `emptyOutDir: true` -- each bundle's output is destroyed before any
         # new output is written, so a failure part-way through leaves nothing.
-        for bundle in update_layout.FRONTEND_BUNDLES:
+        bundles = _bundles_the_build_writes(self.repo_root)
+        for bundle in bundles:
             shutil.rmtree(self.repo_root / bundle.static_dir, ignore_errors=True)
         if is_successful and self.is_build_output_written:
             _write_bundle(self.repo_root, self.build_stamp)
-            for bundle in update_layout.FRONTEND_BUNDLES:
+            for bundle in bundles:
                 if bundle.app in self.unwritten_bundle_apps:
                     shutil.rmtree(self.repo_root / bundle.static_dir)
 
@@ -2468,7 +2927,7 @@ def _apply(
     *,
     merge_ref: str = _MERGE_REF,
     ff_only: bool = True,
-    worker_bundles: dict[str, str] | None = None,
+    worker_tree: Path | None = None,
     target_ref: str | None = None,
     is_pid_live: Callable[[int], bool] = lambda pid: False,
     expend: Callable[[Sequence[str]], list[str]] = _tagging_expend,
@@ -2480,7 +2939,7 @@ def _apply(
         merge_ref,
         repo_root,
         ff_only=ff_only,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
         target_ref=target_ref,
         runner=runner,
         http=http,
@@ -2563,7 +3022,7 @@ def _plant_marker(
         merge_ref=merge_ref,
         target_ref=None,
         ff_only=True,
-        worker_bundles=None,
+        worker_tree=None,
         phase=phase,
         pid=pid,
         started_at=updated_at - 10,
@@ -2592,6 +3051,22 @@ def _plant_snapshotted_marker(repo_root: Path, **kwargs) -> list:
     )
     _plant_marker(repo_root, snapshots=snapshots, **kwargs)
     return snapshots
+
+
+def _named_as_an_older_apply(
+    snapshots: Sequence[update_apply_contract.SnapshotRecord],
+) -> list[update_apply_contract.SnapshotRecord]:
+    """``snapshots`` with the shell's copy renamed ``bundle``, as an older apply named it."""
+    renamed = []
+    for record in snapshots:
+        if record.name == _SHELL_BUNDLE.snapshot_name:
+            older_copy = Path(record.copy).with_name("bundle")
+            Path(record.copy).rename(older_copy)
+            record = update_apply_contract.SnapshotRecord(
+                name="bundle", source=record.source, copy=str(older_copy)
+            )
+        renamed.append(record)
+    return renamed
 
 
 def _read_emergency(repo_root: Path) -> dict:
@@ -2624,7 +3099,9 @@ _USER_APP = "system/apps/weather_dashboard"
 
 
 def _plan(paths: list[str]) -> update_classification.ApplyPlan:
-    return update_classification.plan_apply(paths, _PROVISIONER_INPUTS, [_USER_APP])
+    return update_classification.plan_apply(
+        paths, _PROVISIONER_INPUTS, [_USER_APP], _LAYOUT
+    )
 
 
 @pytest.mark.parametrize(
@@ -2723,6 +3200,7 @@ def test_plan_apply_rebuilds_the_frontends_when_the_mngr_pin_moves() -> None:
         "system/apps/routines/frontend/index.html",
         "system/apps/style_guide/frontend/src/views/StyleGuidePage.ts",
         "system/apps/onboarding_checklist/frontend/src/views/ChecklistPage.ts",
+        "system/apps/system_monitor/frontend/src/views/App.ts",
         "system/libs/workspace_ui/src/base.css",
         "system/tsconfig.base.json",
     ],
@@ -2737,18 +3215,44 @@ def test_plan_apply_counts_every_frontend_file_not_just_src(path: str) -> None:
     [
         "system/package.json",
         "system/package-lock.json",
-        "system/apps/chat/frontend/package.json",
-        "system/apps/getting_started/frontend/package.json",
-        "system/apps/files/frontend/package.json",
-        "system/apps/routines/frontend/package.json",
-        "system/apps/style_guide/frontend/package.json",
-        "system/apps/onboarding_checklist/frontend/package.json",
-        "system/libs/workspace_ui/package.json",
     ],
 )
-def test_plan_apply_reads_every_npm_manifest_of_the_workspace(path: str) -> None:
+def test_plan_apply_reads_the_npm_root_manifest_and_lockfile(path: str) -> None:
     plan = _plan([path])
     assert plan.frontend_manifest and not plan.frontend_src
+
+
+def _npm_workspace_packages() -> list[str]:
+    """Every package of the frontends' npm workspace, as ``system/package.json`` declares it."""
+    manifest = json.loads(
+        (_WORKSPACE_ROOT / update_layout.NPM_ROOT_DIR / "package.json").read_text()
+    )
+    return [
+        f"{update_layout.NPM_ROOT_DIR}/{package}" for package in manifest["workspaces"]
+    ]
+
+
+@pytest.mark.parametrize("package", _npm_workspace_packages())
+def test_plan_apply_rebuilds_on_a_change_to_any_package_the_build_compiles(
+    package: str,
+) -> None:
+    """A package of the npm workspace the plan does not know is one whose change lands without a
+    rebuild, leaving every page on the bundle built before it."""
+    assert _plan([f"{package}/src/index.ts"]).frontend_src
+    manifest_plan = _plan([f"{package}/package.json"])
+    assert manifest_plan.frontend_manifest and not manifest_plan.frontend_src
+
+
+def test_every_app_the_npm_build_emits_has_a_bundle_the_apply_can_find() -> None:
+    """An app whose ``postbuild`` writes no stamp the apply can read has a bundle the apply cannot
+    locate, so every frontend apply builds live and none installs the worker's tested bundles."""
+    apps = {
+        package
+        for package in _npm_workspace_packages()
+        if package.startswith(f"{update_layout.APPS_DIR}/")
+    }
+    assert _LAYOUT.unlocated == ()
+    assert apps == {bundle.frontend_dir for bundle in _LAYOUT.bundles}
 
 
 @pytest.mark.parametrize(
@@ -2785,7 +3289,7 @@ def test_apply_frontend_only_builds_refreshes_and_restarts(
     assert _bundle_exists(apply_repo)
     # Every exit path clears the marker; success also discards the snapshots.
     assert not _marker_exists(apply_repo)
-    assert not _snapshot_copy(apply_repo, "bundle").parent.exists()
+    assert not _snapshot_copy(apply_repo, _SHELL_BUNDLE.snapshot_name).parent.exists()
 
 
 def test_apply_backend_change_preflights_restarts_and_probes(
@@ -2823,13 +3327,14 @@ _SCRATCH_FOLDER = _AbsoluteFolder()
 
 
 def _shell_preflight_argv(repo_root: Path) -> list[object]:
-    """The shell's pre-flight boot: its console script, with its state and presence in a scratch folder."""
+    """The shell's pre-flight boot: its console script as a preview, with its state and presence in a scratch folder."""
     return [
         _venv_entry_point(repo_root, "system-interface"),
         "--state-dir",
         _SCRATCH_FOLDER,
         "--presence-dir",
         _SCRATCH_FOLDER,
+        "--preview",
     ]
 
 
@@ -2857,7 +3362,13 @@ def _supervisord_exec_target(program_conf: Path) -> list[str]:
         (
             "system_interface.conf",
             update_probes.preflight,
-            ["--state-dir", _SCRATCH_FOLDER, "--presence-dir", _SCRATCH_FOLDER],
+            [
+                "--state-dir",
+                _SCRATCH_FOLDER,
+                "--presence-dir",
+                _SCRATCH_FOLDER,
+                "--preview",
+            ],
         ),
         ("chat.conf", update_probes.preflight_chat, ["--preflight"]),
     ],
@@ -3689,13 +4200,180 @@ def test_apply_unresolvable_merge_ref_leaves_no_marker_behind(
     assert not _marker_exists(apply_repo)
 
 
+# apply: bundle stamps
+
+
+def _frontend_manifest(bundle: update_frontend_layout.FrontendBundle) -> dict:
+    return json.loads(
+        (_WORKSPACE_ROOT / bundle.frontend_dir / "package.json").read_text()
+    )
+
+
+@pytest.mark.parametrize("bundle", _LAYOUT.bundles, ids=lambda bundle: bundle.app)
+def test_a_bundles_stamp_covers_every_workspace_library_it_compiles_in(
+    bundle: update_frontend_layout.FrontendBundle,
+) -> None:
+    """A library the stamp leaves out can change under a worker's bundle without the apply
+    seeing it, and the apply would install that stale bundle as if it were the merged source.
+    One reached through another library is compiled in all the same."""
+    workspace = npm_workspace.read_npm_workspace(_WORKSPACE_ROOT)
+    assert workspace is not None
+    compiled_in = set(
+        npm_workspace.workspace_dependencies(workspace.packages)[bundle.frontend_dir]
+    )
+    stamped_dirs = {
+        os.path.normpath(os.path.join(bundle.frontend_dir, path))
+        for path in bundle.stamped_paths
+    }
+    assert compiled_in - stamped_dirs == set()
+
+
+def _unstamp_the_chat_build(repo_root: Path) -> None:
+    """Give the chat frontend a ``postbuild`` that writes no stamp the apply can read."""
+    chat_manifest = repo_root / _CHAT_BUNDLE.frontend_dir / "package.json"
+    manifest = json.loads(chat_manifest.read_text())
+    manifest["scripts"]["postbuild"] = "node scripts/stamp.js"
+    chat_manifest.write_text(json.dumps(manifest))
+
+
+def test_a_worker_bundle_whose_merged_build_writes_no_stamp_is_not_trusted(
+    apply_repo: Path, tmp_path: Path, capsys
+) -> None:
+    """A merged ``postbuild`` that writes no stamp the apply can read says neither where the
+    bundle goes nor what to check the worker's against, so the apply builds live rather than
+    install the others and leave that one unserved."""
+    _unstamp_the_chat_build(apply_repo)
+    runner = _verifiable_runner(_FRONTEND_DIFF, apply_repo)
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        worker_tree=_make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH),
+    )
+
+    assert code == 0
+    assert runner.ran("npm", "run", "build")
+    assert "postbuild writes no stamp" in capsys.readouterr().err
+    # The others the build stamped are still verified against the merged source.
+    assert _installed_stamp(apply_repo) == _FRONTEND_TREE_HASH
+
+
+def test_a_worker_tree_that_is_the_served_checkout_is_built_live_not_copied_over_itself(
+    apply_repo: Path, capsys
+) -> None:
+    """The served bundles can still match the merged source (a change to the shared tooling
+    leaves every stamped tree as it was), and installing them from where they already are
+    would delete each before copying it."""
+    _write_bundle(apply_repo, _FRONTEND_TREE_HASH)
+    runner = _verifiable_runner(_FRONTEND_DIFF, apply_repo)
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        worker_tree=apply_repo,
+    )
+
+    assert code == 0
+    assert runner.ran("npm", "run", "build")
+    assert "is the served checkout itself" in capsys.readouterr().err
+    assert _bundle_exists(apply_repo)
+
+
+def test_a_critical_app_whose_bundle_cannot_be_located_is_still_in_the_rollback(
+    apply_repo: Path,
+) -> None:
+    """The live build rebuilds a bundle the apply cannot locate like any other, so its
+    critical app is restarted and probed on a rollback all the same."""
+    _write_openable_app(apply_repo, "chat")
+    _write_registry(apply_repo, {"chat": _CHAT_ROW_URL})
+    _unstamp_the_chat_build(apply_repo)
+    runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
+
+    assert _apply_keeping_the_rollback_point(runner, apply_repo) == 0
+
+    record = _rollback_point(apply_repo)
+    assert record is not None
+    assert record.programs == ["chat", "system_interface"]
+
+
+def _commit_all(repo: Path, message: str) -> None:
+    _git_in(repo, "add", "-A")
+    _git_in(
+        repo,
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-q",
+        "-m",
+        message,
+    )
+
+
+def _stamps_the_builds_write(repo: Path) -> dict[str, str]:
+    """Run each frontend's real ``postbuild`` and read back the stamp it wrote."""
+    stamps = {}
+    for bundle in update_frontend_layout.read_frontend_layout(repo).bundles:
+        (repo / bundle.static_dir).mkdir(parents=True, exist_ok=True)
+        postbuild = _frontend_manifest(bundle)["scripts"]["postbuild"]
+        subprocess.run(
+            ["sh", "-c", postbuild], cwd=repo / bundle.frontend_dir, check=True
+        )
+        stamps[bundle.app] = (
+            (repo / bundle.static_dir / update_layout.BUNDLE_STAMP_FILENAME)
+            .read_text()
+            .strip()
+        )
+    return stamps
+
+
+def _expected_stamps(repo: Path) -> dict[str, str | None]:
+    expected: dict[str, str | None] = {}
+    for bundle in update_frontend_layout.read_frontend_layout(repo).bundles:
+        expected[bundle.app] = update_apply._expected_frontend_tree_hash(
+            repo, update_runtime.Runner(), bundle
+        )
+    return expected
+
+
+def test_the_apply_expects_the_stamp_each_build_writes_and_sees_a_library_change(
+    tmp_path: Path,
+) -> None:
+    """The apply's expectation is the build's own stamp, so a chat bundle built before a change to
+    the dictation library only the chat compiles in no longer passes for the merged source."""
+    repo = tmp_path / "repo"
+    _copy_npm_workspace(repo)
+    for directory in _LAYOUT.library_dirs:
+        (repo / directory / "src").mkdir(parents=True)
+        (repo / directory / "src" / "index.ts").write_text("export {};\n")
+    (repo / update_layout.NPM_LOCKFILE).write_text("{}\n")
+    _git_in(tmp_path, "init", "-q", str(repo))
+    _commit_all(repo, "base")
+    before = _expected_stamps(repo)
+    assert before == _stamps_the_builds_write(repo)
+
+    (repo / "system/libs/workspace_voice/src/index.ts").write_text(
+        "export const changed = true;\n"
+    )
+    _commit_all(repo, "voice change")
+    after = _expected_stamps(repo)
+
+    assert after == _stamps_the_builds_write(repo)
+    assert [app for app in after if after[app] != before[app]] == ["chat"]
+
+
 # apply: worker bundle
 
 
 def test_apply_installs_the_workers_bundles_instead_of_building(
     apply_repo: Path, tmp_path: Path
 ) -> None:
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=None)
+    worker_tree = _make_worker_tree(tmp_path, stamp=None)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
 
     code = _apply(
@@ -3703,20 +4381,46 @@ def test_apply_installs_the_workers_bundles_instead_of_building(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 0
     # The worker's validated artifacts are installed as-is; no live build runs.
     assert not runner.ran("npm", "run", "build")
-    for bundle in update_layout.FRONTEND_BUNDLES:
+    for bundle in _LAYOUT.bundles:
         installed = (
             apply_repo / bundle.static_dir / "assets" / _ASSET_NAME
         ).read_text()
         assert installed == "console.log('worker');"
 
 
-def test_apply_falls_back_to_a_live_build_when_a_bundle_path_is_empty(
+def test_an_installed_worker_bundle_is_stamped_no_earlier_than_the_apply(
+    apply_repo: Path, tmp_path: Path
+) -> None:
+    # ensure-frontends reads a stamp older than the apply's mngr-assets fetch or its
+    # merge as stale, so a stamp keeping the worker's build time would have the live
+    # workspace's next gate rebuild every bundle the worker already built.
+    worker_tree = _make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH)
+    for bundle in _LAYOUT.bundles:
+        stamp = worker_tree / bundle.static_dir / update_layout.BUNDLE_STAMP_FILENAME
+        os.utime(stamp, (1_000, 1_000))
+    applied_from = time.time() - 1
+
+    code = _apply(
+        _verifiable_runner(_FRONTEND_DIFF, apply_repo),
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        worker_tree=worker_tree,
+    )
+
+    assert code == 0
+    for bundle in _LAYOUT.bundles:
+        stamp = apply_repo / bundle.static_dir / update_layout.BUNDLE_STAMP_FILENAME
+        assert stamp.stat().st_mtime >= applied_from
+
+
+def test_apply_falls_back_to_a_live_build_when_the_worker_tree_built_nothing(
     apply_repo: Path, tmp_path: Path
 ) -> None:
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
@@ -3726,22 +4430,20 @@ def test_apply_falls_back_to_a_live_build_when_a_bundle_path_is_empty(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles={
-            "system_interface": str(tmp_path / "not-built"),
-            "chat": str(tmp_path / "not-built"),
-        },
+        worker_tree=tmp_path / "not-built",
     )
 
     assert code == 0
     assert runner.ran("npm", "run", "build")
 
 
-def test_apply_builds_live_when_the_worker_names_only_one_of_the_bundles(
+def test_apply_builds_live_when_the_worker_tree_lacks_one_of_the_bundles(
     apply_repo: Path, tmp_path: Path, capsys
 ) -> None:
-    # The bundles are built together from one tree, so the shell's alone is not
-    # installed over a chat bundle nothing vouches for: one live build emits both.
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=None)
+    # The bundles are built together from one tree, so the others are not installed
+    # over a missing chat bundle nothing vouches for: one live build emits them all.
+    worker_tree = _make_worker_tree(tmp_path, stamp=None)
+    shutil.rmtree(worker_tree / _CHAT_BUNDLE.static_dir)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
 
     code = _apply(
@@ -3749,33 +4451,36 @@ def test_apply_builds_live_when_the_worker_names_only_one_of_the_bundles(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles={"system_interface": worker_bundles["system_interface"]},
+        worker_tree=worker_tree,
     )
 
     assert code == 0
     assert runner.ran("npm", "run", "build")
-    assert "names no bundle for chat" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert f"the worker's chat bundle at {worker_tree / _CHAT_BUNDLE.static_dir}" in err
+    assert "holds no built bundle" in err
 
 
 _FRONTEND_TREE_HASH = "f1e2d3c4b5a6978877665544332211ffeeddccbb"
 
 
-def _make_worker_bundles(tmp_path: Path, stamp: str | None) -> dict[str, str]:
-    """A worker's built static/ directory per app, keyed the way ``--worker-bundle`` is."""
-    bundles: dict[str, str] = {}
-    for bundle in update_layout.FRONTEND_BUNDLES:
-        worker_bundle = tmp_path / f"worker-{bundle.app}-static"
-        (worker_bundle / "assets").mkdir(parents=True)
-        (worker_bundle / Path(bundle.index_path).name).write_text(
+def _make_worker_tree(
+    tmp_path: Path,
+    stamp: str | None,
+    bundles: Sequence[update_frontend_layout.FrontendBundle] = _LAYOUT.bundles,
+) -> Path:
+    """A worker's checkout holding every app's built bundle where its own build writes it."""
+    worker_tree = tmp_path / "worker"
+    for bundle in bundles:
+        static = worker_tree / bundle.static_dir
+        (static / "assets").mkdir(parents=True)
+        (static / "index.html").write_text(
             f'<!doctype html><script type="module" src="/assets/{_ASSET_NAME}"></script>'
         )
-        (worker_bundle / "assets" / _ASSET_NAME).write_text("console.log('worker');")
+        (static / "assets" / _ASSET_NAME).write_text("console.log('worker');")
         if stamp is not None:
-            (worker_bundle / update_layout.BUNDLE_STAMP_FILENAME).write_text(
-                stamp + "\n"
-            )
-        bundles[bundle.app] = str(worker_bundle)
-    return bundles
+            (static / update_layout.BUNDLE_STAMP_FILENAME).write_text(stamp + "\n")
+    return worker_tree
 
 
 def _verifiable_runner(name_status: str, repo_root: Path) -> _RecordingRunner:
@@ -3783,17 +4488,105 @@ def _verifiable_runner(name_status: str, repo_root: Path) -> _RecordingRunner:
     so bundle stamps are actually compared (and whose emulated build stamps
     its output like the real postbuild step)."""
     runner = _apply_runner(name_status, repo_root)
-    for bundle in update_layout.FRONTEND_BUNDLES:
-        runner.respond(
-            ("git", "rev-parse", f"HEAD:{bundle.frontend_dir}"),
-            _Result(stdout=_FRONTEND_TREE_HASH + "\n"),
-        )
+    runner.respond(
+        ("git", "rev-parse", "HEAD:./"), _Result(stdout=_FRONTEND_TREE_HASH + "\n")
+    )
     runner.build_stamp = _FRONTEND_TREE_HASH
     return runner
 
 
 def _installed_asset(repo_root: Path) -> str:
-    return (repo_root / update_layout.STATIC_DIR / "assets" / _ASSET_NAME).read_text()
+    return (repo_root / _SHELL_BUNDLE.static_dir / "assets" / _ASSET_NAME).read_text()
+
+
+def _add_frontend_app(
+    repo_root: Path, app: str
+) -> update_frontend_layout.FrontendBundle:
+    """Add an app to the tree's npm workspace as a release or a pass would: a frontend that
+    compiles in the UI library and whose ``postbuild`` stamps the bundle its server serves."""
+    root_manifest = repo_root / npm_workspace.NPM_ROOT_MANIFEST
+    manifest = json.loads(root_manifest.read_text())
+    manifest["workspaces"].append(f"apps/{app}/frontend")
+    root_manifest.write_text(json.dumps(manifest))
+    frontend = repo_root / update_layout.APPS_DIR / app / "frontend"
+    frontend.mkdir(parents=True)
+    stamp = f"../src/{app}/static/.source-tree-hash"
+    (frontend / "package.json").write_text(
+        json.dumps(
+            {
+                "name": f"{app}-frontend",
+                "scripts": {
+                    "build": "tsc --noEmit && vite build",
+                    "postbuild": f"git rev-parse HEAD:./ HEAD:../../../libs/workspace_ui "
+                    f"HEAD:../../../package-lock.json > {stamp} 2>/dev/null || rm -f {stamp}",
+                },
+                "dependencies": {"@imbue/workspace-ui": "0.1.0"},
+            }
+        )
+    )
+    return next(
+        bundle
+        for bundle in update_frontend_layout.read_frontend_layout(repo_root).bundles
+        if bundle.app == app
+    )
+
+
+def test_an_app_no_list_names_is_installed_copied_aside_and_verified(
+    apply_repo: Path, tmp_path: Path
+) -> None:
+    """The bundles are read off the merged tree, so an app this code has never named is handled
+    like every other; one it missed would fall back to a live build that a workspace short on
+    memory can lose."""
+    added = _add_frontend_app(apply_repo, "added_app")
+    _write_bundle(apply_repo)
+    layout = update_frontend_layout.read_frontend_layout(apply_repo)
+    worker_tree = _make_worker_tree(
+        tmp_path, stamp=_FRONTEND_TREE_HASH, bundles=layout.bundles
+    )
+    runner = _verifiable_runner(_FRONTEND_DIFF, apply_repo)
+
+    code = _apply_keeping_the_rollback_point(
+        runner, apply_repo, worker_tree=worker_tree
+    )
+
+    assert code == 0
+    assert not runner.ran("npm", "run", "build")
+    assert (
+        apply_repo / added.static_dir / "assets" / _ASSET_NAME
+    ).read_text() == "console.log('worker');"
+    record = _rollback_point(apply_repo)
+    assert record is not None
+    assert added.snapshot_name in {snapshot.name for snapshot in record.snapshots}
+
+
+def test_a_stale_bundle_of_an_app_no_list_names_is_rebuilt_live(
+    apply_repo: Path, tmp_path: Path, capsys
+) -> None:
+    added = _add_frontend_app(apply_repo, "added_app")
+    _write_bundle(apply_repo)
+    layout = update_frontend_layout.read_frontend_layout(apply_repo)
+    worker_tree = _make_worker_tree(
+        tmp_path, stamp=_FRONTEND_TREE_HASH, bundles=layout.bundles
+    )
+    (worker_tree / added.static_dir / update_layout.BUNDLE_STAMP_FILENAME).write_text(
+        "0000000000000000000000000000000000000000\n"
+    )
+    runner = _verifiable_runner(_FRONTEND_DIFF, apply_repo)
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        worker_tree=worker_tree,
+    )
+
+    assert code == 0
+    assert runner.ran("npm", "run", "build")
+    assert f"the worker's added_app bundle at {worker_tree / added.static_dir}" in (
+        capsys.readouterr().err
+    )
+    assert _installed_stamp(apply_repo) == _FRONTEND_TREE_HASH
 
 
 def test_a_verified_worker_bundle_is_installed_without_the_npm_refresh(
@@ -3803,7 +4596,7 @@ def test_a_verified_worker_bundle_is_installed_without_the_npm_refresh(
     # node_modules, so with a manifest change in the plan the `npm ci` --
     # the slowest, most memory-hungry step, and one whose shed rolls the
     # whole update back -- is dead work on the critical path and must not run.
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH)
+    worker_tree = _make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH)
     runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
 
     code = _apply(
@@ -3811,13 +4604,71 @@ def test_a_verified_worker_bundle_is_installed_without_the_npm_refresh(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 0
     assert not runner.ran("npm", "ci")
     assert not runner.ran("npm", "run", "build")
     assert _installed_asset(apply_repo) == "console.log('worker');"
+
+
+def _apply_worker_bundles_over_an_older_install(
+    apply_repo: Path, tmp_path: Path, runner: _RecordingRunner
+) -> int:
+    """Apply the worker's bundles for a merge whose lockfile added a dependency the
+    live install lacks."""
+    _install_from_an_older_lockfile(
+        apply_repo / update_layout.NPM_ROOT_DIR / "node_modules"
+    )
+    return _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        worker_tree=_make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH),
+        target_ref="minds-v0.4.2",
+    )
+
+
+def test_a_worker_bundle_apply_brings_the_live_install_up_to_the_lockfile_after_landing(
+    apply_repo: Path, tmp_path: Path
+) -> None:
+    # Installing the worker's bundles skips the pre-build `npm ci`, so the install
+    # catches up with the moved lockfile once the update is live and recorded, as an
+    # expendable step, and the next build in this tree has every dependency.
+    runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
+    runner.on_command = _npm_ci_installs(
+        apply_repo / update_layout.NPM_ROOT_DIR, _LEFT_PAD | _QUERY_CORE
+    )
+
+    code = _apply_worker_bundles_over_an_older_install(apply_repo, tmp_path, runner)
+
+    assert code == 0
+    assert _installed_asset(apply_repo) == "console.log('worker');"
+    assert not runner.ran("npm", "run", "build")
+    assert runner.argvs_starting("npm") == [["npm", "ci"]]
+    assert runner.calls.index(["npm", "ci"]) > runner.calls.index(
+        ["uv", "run", "--no-sync", "env-converge", "upgrade"]
+    )
+    assert ["sh", "-c", "expendable-tag", "sh", "npm", "ci"] in runner.raw_calls
+
+
+def test_a_failed_install_after_landing_leaves_the_update_applied(
+    apply_repo: Path, tmp_path: Path, capsys
+) -> None:
+    # The update is live and serving the worker's bundles by then, so an install that
+    # fails (no registry, a shed) is a warning for the lead, never a rollback.
+    runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
+    runner.respond(("npm", "ci"), _Result(returncode=1, stderr="npm ERR! network"))
+
+    code = _apply_worker_bundles_over_an_older_install(apply_repo, tmp_path, runner)
+
+    assert code == 0
+    assert _installed_asset(apply_repo) == "console.log('worker');"
+    err = capsys.readouterr().err
+    assert "reinstalling it failed" in err
+    assert "rolling back" not in err
 
 
 def test_a_build_into_a_tree_with_no_node_modules_installs_first(
@@ -3844,6 +4695,9 @@ def test_a_build_over_installed_node_modules_skips_the_refresh(
     # The refresh is the slowest, most memory-hungry step of the apply, and shedding
     # it rolls the whole update back -- so a tree that already has its dependencies,
     # with no manifest change to act on, must not pay for it.
+    npm_root = apply_repo / update_layout.NPM_ROOT_DIR
+    _write_npm_lockfile(npm_root, _LEFT_PAD | _QUERY_CORE)
+    _finish_npm_install(npm_root / "node_modules", _LEFT_PAD | _QUERY_CORE)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
 
     code = _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo)
@@ -3853,15 +4707,113 @@ def test_a_build_over_installed_node_modules_skips_the_refresh(
     assert runner.ran("npm", "run", "build")
 
 
+def test_a_build_over_an_install_from_an_older_lockfile_installs_first(
+    apply_repo: Path,
+) -> None:
+    # A finished install can still lag its lockfile (an earlier worker-bundle apply
+    # skipped `npm ci` over a merge that added a dependency); a build over it misses
+    # that dependency.
+    npm_root = apply_repo / update_layout.NPM_ROOT_DIR
+    _install_from_an_older_lockfile(npm_root / "node_modules")
+    runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
+    runner.on_command = _npm_ci_installs(npm_root, _LEFT_PAD | _QUERY_CORE)
+
+    code = _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo)
+
+    assert code == 0
+    # Once, before the build: the install it leaves matches, so nothing reinstalls
+    # after landing.
+    assert runner.argvs_starting("npm") == [["npm", "ci"], ["npm", "run", "build"]]
+
+
+_OLDER_LEFT_PAD = {
+    "node_modules/left-pad": {
+        "version": "1.2.0",
+        "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.2.0.tgz",
+    }
+}
+
+# npm skips another platform's builds, whether optional for everything or only for
+# the dev tree's optional half.
+_OTHER_PLATFORM_BUILDS = {
+    "node_modules/@esbuild/darwin-arm64": {"version": "0.25.0", "optional": True},
+    "node_modules/fsevents": {"version": "2.3.3", "devOptional": True},
+}
+
+# A dependency hoisting could not share, installed under one workspace member.
+_MEMBER_LOCAL = {
+    "apps/chat/frontend/node_modules/left-pad": {
+        "version": "1.1.0",
+        "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.1.0.tgz",
+    }
+}
+
+_MEMBER_LINK = {
+    "node_modules/chat-frontend": {"resolved": "apps/chat/frontend", "link": True}
+}
+
+_MEMBER_PACKAGE = {"apps/chat/frontend": {"name": "chat-frontend", "version": "0.0.0"}}
+
+
+@pytest.mark.parametrize(
+    ("lockfile", "installed", "is_stale"),
+    [
+        pytest.param(_LEFT_PAD, _LEFT_PAD, False, id="installed-from-this-lockfile"),
+        pytest.param(
+            _LEFT_PAD | _QUERY_CORE, _LEFT_PAD, True, id="lacks-an-added-dependency"
+        ),
+        pytest.param(_LEFT_PAD, _OLDER_LEFT_PAD, True, id="holds-an-older-version"),
+        pytest.param(
+            _LEFT_PAD | _OTHER_PLATFORM_BUILDS,
+            _LEFT_PAD,
+            False,
+            id="skipped-another-platforms-builds",
+        ),
+        pytest.param(
+            _LEFT_PAD | _MEMBER_LOCAL, _LEFT_PAD, True, id="lacks-a-member-local-one"
+        ),
+        pytest.param(
+            _LEFT_PAD | _MEMBER_LINK | _MEMBER_PACKAGE,
+            _LEFT_PAD | _MEMBER_LINK,
+            False,
+            id="links-the-workspace-members",
+        ),
+        # The check runs after the update has landed, where it must not raise.
+        pytest.param(
+            _LEFT_PAD,
+            {"node_modules/left-pad": "1.3.0"},
+            True,
+            id="records-an-entry-it-cannot-read",
+        ),
+        pytest.param(
+            _LEFT_PAD | {"node_modules/odd": "1.0.0"},
+            _LEFT_PAD,
+            False,
+            id="asks-for-an-entry-it-cannot-read",
+        ),
+    ],
+)
+def test_an_install_is_stale_when_it_lags_its_lockfile(
+    tmp_path: Path,
+    lockfile: Mapping[str, object],
+    installed: Mapping[str, object],
+    is_stale: bool,
+) -> None:
+    _write_npm_lockfile(tmp_path, lockfile)
+    _finish_npm_install(tmp_path / "node_modules", installed)
+
+    assert update_apply._is_npm_install_stale(tmp_path) is is_stale
+
+
 def test_a_stale_worker_bundle_falls_back_to_a_refreshed_live_build(
     apply_repo: Path, tmp_path: Path, capsys
 ) -> None:
-    # A --worker-bundle that was built from some other frontend source than
+    # A worker bundle that was built from some other frontend source than
     # the merged tree's (a wrong path, an old worker's leftovers) is exactly
     # the "source updated, UI didn't" state a user once caught by eye. It must
     # never be served: the live build runs instead -- with its npm refresh,
     # since the copy-only shortcut no longer applies.
-    worker_bundles = _make_worker_bundles(tmp_path, stamp="0" * 40)
+    worker_tree = _make_worker_tree(tmp_path, stamp="0" * 40)
     runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
 
     code = _apply(
@@ -3869,7 +4821,7 @@ def test_a_stale_worker_bundle_falls_back_to_a_refreshed_live_build(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 0
@@ -3887,10 +4839,10 @@ def test_a_stale_chat_bundle_rejects_the_worker_pair(
     # The bundles are built together from one tree, so they are installed only as a
     # pair: a chat bundle from another source (its stamp alone stale) means a live
     # build for both, and the note names the bundle that was rejected, not the other.
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH)
-    (Path(worker_bundles["chat"]) / update_layout.BUNDLE_STAMP_FILENAME).write_text(
-        "0" * 40 + "\n"
-    )
+    worker_tree = _make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH)
+    (
+        worker_tree / _CHAT_BUNDLE.static_dir / update_layout.BUNDLE_STAMP_FILENAME
+    ).write_text("0" * 40 + "\n")
     runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
 
     code = _apply(
@@ -3898,18 +4850,18 @@ def test_a_stale_chat_bundle_rejects_the_worker_pair(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 0
     assert runner.ran("npm", "run", "build")
     assert _installed_asset(apply_repo) == "console.log('app');"
-    chat_asset = apply_repo / update_layout.CHAT_STATIC_DIR / "assets" / _ASSET_NAME
+    chat_asset = apply_repo / _CHAT_BUNDLE.static_dir / "assets" / _ASSET_NAME
     assert chat_asset.read_text() == "console.log('app');"
     err = capsys.readouterr().err
-    assert "--worker-bundle chat=" in err
+    assert "the worker's chat bundle at" in err
     assert "it is stale" in err
-    assert "--worker-bundle system_interface=" not in err
+    assert "the worker's system_interface bundle" not in err
 
 
 def test_a_build_that_writes_only_the_shell_bundle_is_a_failure(
@@ -3931,7 +4883,7 @@ def test_a_build_that_writes_only_the_shell_bundle_is_a_failure(
 def test_an_unstamped_worker_bundle_is_not_trusted_over_a_verifiable_tree(
     apply_repo: Path, tmp_path: Path, capsys
 ) -> None:
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=None)
+    worker_tree = _make_worker_tree(tmp_path, stamp=None)
     runner = _verifiable_runner(_FRONTEND_DIFF, apply_repo)
 
     code = _apply(
@@ -3939,7 +4891,7 @@ def test_an_unstamped_worker_bundle_is_not_trusted_over_a_verifiable_tree(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 0
@@ -3965,16 +4917,16 @@ def test_a_live_build_whose_bundle_does_not_match_the_merged_source_rolls_back(
     assert _installed_stamp(apply_repo) is None
 
 
-def test_a_bundle_the_tree_cannot_vouch_for_is_accepted_on_the_index_alone(
+def test_a_bundle_the_tree_cannot_vouch_for_is_accepted_on_its_page_alone(
     apply_repo: Path, tmp_path: Path, capsys
 ) -> None:
     # When git cannot resolve the merged frontend tree there is nothing to
     # compare a stamp against, and an apply must not be blocked on a read
-    # failure: the pre-stamp acceptance (index.html present) is what is left.
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=None)
+    # failure: the pre-stamp acceptance (an HTML document present) is what is left.
+    worker_tree = _make_worker_tree(tmp_path, stamp=None)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
     runner.respond(
-        ("git", "rev-parse", f"HEAD:{update_layout.FRONTEND_DIR}"),
+        ("git", "rev-parse", "HEAD:./"),
         _Result(returncode=128, stderr="fatal: not a tree"),
     )
 
@@ -3983,7 +4935,7 @@ def test_a_bundle_the_tree_cannot_vouch_for_is_accepted_on_the_index_alone(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 0
@@ -4990,7 +5942,7 @@ def test_emergency_when_rollback_cannot_restore_health(
 
     assert code == 3
     # The pre-apply copies are the operator's way back: kept, and named.
-    bundle_copy = _snapshot_copy(apply_repo, "bundle")
+    bundle_copy = _snapshot_copy(apply_repo, _SHELL_BUNDLE.snapshot_name)
     assert bundle_copy.exists()
     assert str(bundle_copy) in capsys.readouterr().err
     assert not _marker_exists(apply_repo)
@@ -5169,7 +6121,7 @@ def test_a_rollback_whose_own_git_fails_is_an_emergency_that_keeps_the_copies(
     assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 3
 
     assert _read_emergency(apply_repo)["reason"]
-    kept = _snapshot_copy(apply_repo, "bundle")
+    kept = _snapshot_copy(apply_repo, _SHELL_BUNDLE.snapshot_name)
     assert (kept / "index.html").exists()
     assert str(kept) in capsys.readouterr().err
 
@@ -6658,11 +7610,11 @@ def test_snapshots_roundtrip_bundles_and_node_modules_but_never_copy_the_venv(
     )
 
     assert {record.name for record in snapshots} == {
-        *(bundle.snapshot_name for bundle in update_layout.FRONTEND_BUNDLES),
+        *(bundle.snapshot_name for bundle in _LAYOUT.bundles),
         "node_modules",
     }
     # Destroy the originals, as the failed forward steps would.
-    for bundle in update_layout.FRONTEND_BUNDLES:
+    for bundle in _LAYOUT.bundles:
         shutil.rmtree(repo_root / bundle.static_dir)
     (repo_root / ".venv" / "marker.txt").write_text("wrecked")
     shutil.rmtree(repo_root / update_layout.NPM_ROOT_DIR / "node_modules")
@@ -6688,13 +7640,35 @@ def test_existing_snapshot_copies_are_reused_not_overwritten(tmp_path: Path) -> 
         plan, _RecordingRunner()
     )
     first = update_environment.take_snapshots(plan, repo_root, destinations, [])
-    (repo_root / update_layout.FRONTEND_BUILD_INDEX).write_text("wrecked mid-apply")
+    (repo_root / _SHELL_PAGE).write_text("wrecked mid-apply")
 
     second = update_environment.take_snapshots(plan, repo_root, destinations, first)
 
     assert [record.copy for record in second] == [record.copy for record in first]
     copy_index = Path(first[0].copy) / "index.html"
     assert "wrecked" not in copy_index.read_text()
+
+
+def test_a_copy_an_older_apply_named_its_own_way_is_reused_not_retaken(
+    tmp_path: Path,
+) -> None:
+    """A marker an older apply wrote names the shell's copy ``bundle``. A resume that took the
+    shell's part-destroyed bundle again under its own name would restore that over the good
+    copy."""
+    repo_root = _make_apply_repo(tmp_path)
+    _write_bundle(repo_root)
+    plan = _plan(["system/apps/system_interface/frontend/src/App.ts"])
+    destinations = update_environment.resolve_tool_destinations(
+        plan, _RecordingRunner()
+    )
+    older = _named_as_an_older_apply(
+        update_environment.take_snapshots(plan, repo_root, destinations, [])
+    )
+    (repo_root / _SHELL_PAGE).write_text("wrecked mid-apply")
+
+    resumed = update_environment.take_snapshots(plan, repo_root, destinations, older)
+
+    assert resumed == older
 
 
 def test_a_missing_snapshot_target_degrades_to_a_note(tmp_path: Path, capsys) -> None:
@@ -6738,7 +7712,10 @@ def test_a_copy_that_cannot_be_taken_degrades_to_a_warning(
     )
 
     assert snapshots == []
-    assert "could not copy 'bundle' aside" in capsys.readouterr().err
+    assert (
+        f"could not copy '{_SHELL_BUNDLE.snapshot_name}' aside"
+        in capsys.readouterr().err
+    )
     assert _bundle_exists(repo_root)  # the original is untouched
 
 
@@ -6750,8 +7727,10 @@ def test_the_recovery_rebuild_does_not_run_npm_ci_over_a_restored_node_modules(
     # rollback restored -- and then need a registry to get it back. This
     # workspace has never built a bundle, so recovery takes the rebuild branch
     # (there is no bundle copy to restore) with node_modules already back.
-    node_modules = unbuilt_apply_repo / update_layout.NPM_ROOT_DIR / "node_modules"
-    node_modules.mkdir(parents=True, exist_ok=True)
+    npm_root = unbuilt_apply_repo / update_layout.NPM_ROOT_DIR
+    node_modules = npm_root / "node_modules"
+    _write_npm_lockfile(npm_root, _LEFT_PAD)
+    _finish_npm_install(node_modules, _LEFT_PAD)
     (node_modules / "left-pad.js").write_text("restored")
     runner = _apply_runner(_FRONTEND_MANIFEST_DIFF + _FRONTEND_DIFF, unbuilt_apply_repo)
     # Only the forward build fails; recovery's rebuild of the known-good tree
@@ -6770,26 +7749,37 @@ def test_the_recovery_rebuild_does_not_run_npm_ci_over_a_restored_node_modules(
     assert (node_modules / "left-pad.js").read_text() == "restored"
 
 
+def _remove_node_modules(node_modules: Path) -> None:
+    shutil.rmtree(node_modules)
+
+
+def _empty_node_modules(node_modules: Path) -> None:
+    """What a dead `npm ci` leaves: it empties node_modules but keeps the directory."""
+    shutil.rmtree(node_modules)
+    node_modules.mkdir()
+
+
 @pytest.mark.parametrize(
-    "is_directory_left_standing",
+    "leave_install",
     [
-        pytest.param(False, id="no-node-modules"),
-        # What a dead `npm ci` leaves: it empties node_modules but keeps the directory.
-        pytest.param(True, id="emptied-by-a-dead-npm-ci"),
+        pytest.param(_remove_node_modules, id="no-node-modules"),
+        pytest.param(_empty_node_modules, id="emptied-by-a-dead-npm-ci"),
+        pytest.param(_install_from_an_older_lockfile, id="from-an-older-lockfile"),
     ],
 )
-def test_a_rollback_rebuild_into_a_tree_with_no_node_modules_installs_first(
-    unbuilt_apply_repo: Path, tmp_path: Path, is_directory_left_standing: bool
+def test_a_rollback_rebuild_into_a_tree_with_no_usable_node_modules_installs_first(
+    unbuilt_apply_repo: Path,
+    tmp_path: Path,
+    leave_install: Callable[[Path], None],
 ) -> None:
     # The forward pass installed the worker's bundles, so it never ran `npm ci`, and no
-    # manifest changed -- yet the tree has no installed node_modules. With no bundle
-    # copy to put back, recovery has to build, and a build with no dependencies dies on
-    # `tsc: not found`: an emergency instead of the clean rollback it should be.
+    # manifest changed -- yet the tree has no usable node_modules. With no bundle copy
+    # to put back, recovery has to build, and a build with no dependencies, or without
+    # one the lockfile added, dies: an emergency instead of the clean rollback it
+    # should be.
     node_modules = unbuilt_apply_repo / update_layout.NPM_ROOT_DIR / "node_modules"
-    shutil.rmtree(node_modules)
-    if is_directory_left_standing:
-        node_modules.mkdir()
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH)
+    leave_install(node_modules)
+    worker_tree = _make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH)
     runner = _verifiable_runner(_FRONTEND_DIFF, unbuilt_apply_repo)
     runner.respond(
         ("npm", "run", "build"), _Result(returncode=127, stderr="sh: 1: tsc: not found")
@@ -6815,7 +7805,7 @@ def test_a_rollback_rebuild_into_a_tree_with_no_node_modules_installs_first(
         _FakeHttp(shell_unhealthy_until_recovery),
         _FakeSpawner(),
         unbuilt_apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 2
@@ -6824,14 +7814,44 @@ def test_a_rollback_rebuild_into_a_tree_with_no_node_modules_installs_first(
     assert runner.cwds_of("npm") == [npm_root, npm_root]
 
 
-def _make_pre_split_tree(repo_root: Path) -> None:
-    """Shape the tree like one without the npm workspace: no ``system/package.json`` and no
-    other app's frontend or bundle, just the shell's frontend directory."""
-    (repo_root / update_layout.NPM_ROOT_DIR / "package.json").unlink()
-    for bundle in update_layout.FRONTEND_BUNDLES:
-        if bundle.frontend_dir != update_layout.FRONTEND_DIR:
-            shutil.rmtree(repo_root / bundle.frontend_dir)
+def _serve_only_the_shell_bundle(repo_root: Path) -> None:
+    """What a tree without the npm workspace served before the apply: the shell's bundle alone."""
+    for bundle in _LAYOUT.bundles:
+        if bundle != _SHELL_BUNDLE:
             shutil.rmtree(repo_root / bundle.static_dir, ignore_errors=True)
+
+
+def _restore_into_a_pre_split_tree(runner: _RecordingRunner, repo_root: Path) -> None:
+    """Make the rollback's tree restore land on a tree without the npm workspace: no
+    ``system/package.json`` and no other app's frontend, just the shell's. The merged tree
+    the apply reads before then has the workspace, as every release since it does. What git
+    does not track under a removed frontend (its ``node_modules``) stays, as git leaves it."""
+    observe = runner.on_command
+    is_restored = False
+
+    def restore(argv: list[str]) -> None:
+        nonlocal is_restored
+        if observe is not None:
+            observe(argv)
+        if is_restored or argv[:2] not in (["git", "rm"], ["git", "checkout"]):
+            return
+        is_restored = True
+        (repo_root / update_layout.NPM_ROOT_DIR / "package.json").unlink()
+        for bundle in _LAYOUT.bundles:
+            if bundle == _SHELL_BUNDLE:
+                continue
+            frontend = repo_root / bundle.frontend_dir
+            for entry in frontend.iterdir():
+                if entry.name == "node_modules":
+                    continue
+                if entry.is_dir():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink()
+            if not any(frontend.iterdir()):
+                frontend.rmdir()
+
+    runner.on_command = restore
 
 
 def test_a_rollback_into_a_pre_split_tree_restores_the_shell_bundle_without_a_rebuild(
@@ -6841,8 +7861,9 @@ def test_a_rollback_into_a_pre_split_tree_restores_the_shell_bundle_without_a_re
     # shell's bundle was copied aside,
     # and that is every bundle the restored tree serves -- so recovery puts it back
     # and rebuilds nothing, rather than running npm at a root the tree does not have.
-    _make_pre_split_tree(apply_repo)
+    _serve_only_the_shell_bundle(apply_repo)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
+    _restore_into_a_pre_split_tree(runner, apply_repo)
     runner.respond(("npm", "run", "build"), _Result(returncode=1, stderr="boom"))
 
     code = _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo)
@@ -6851,8 +7872,8 @@ def test_a_rollback_into_a_pre_split_tree_restores_the_shell_bundle_without_a_re
     assert (
         len(runner.argvs_starting("npm", "run", "build")) == 1
     )  # the forward build only
-    assert (apply_repo / update_layout.FRONTEND_BUILD_INDEX).exists()
-    assert not (apply_repo / update_layout.CHAT_STATIC_DIR).exists()
+    assert (apply_repo / _SHELL_PAGE).exists()
+    assert not (apply_repo / _CHAT_BUNDLE.static_dir).exists()
 
 
 def test_a_rollback_into_a_pre_split_tree_ignores_the_chat_frontend_directory_git_left_behind(
@@ -6864,11 +7885,12 @@ def test_a_rollback_into_a_pre_split_tree_ignores_the_chat_frontend_directory_gi
     # That is no chat frontend: recovery must not count a chat bundle the restored tree
     # cannot build, which would rebuild where restoring the shell's copy was the whole
     # job and then fail on the chat bundle that never comes.
-    _make_pre_split_tree(apply_repo)
-    (
-        apply_repo / update_layout.CHAT_FRONTEND_DIR / "node_modules" / ".vite-temp"
-    ).mkdir(parents=True)
+    _serve_only_the_shell_bundle(apply_repo)
+    (apply_repo / _CHAT_BUNDLE.frontend_dir / "node_modules" / ".vite-temp").mkdir(
+        parents=True
+    )
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
+    _restore_into_a_pre_split_tree(runner, apply_repo)
     runner.respond(("npm", "run", "build"), _Result(returncode=1, stderr="boom"))
 
     code = _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo)
@@ -6877,8 +7899,8 @@ def test_a_rollback_into_a_pre_split_tree_ignores_the_chat_frontend_directory_gi
     assert (
         len(runner.argvs_starting("npm", "run", "build")) == 1
     )  # the forward build only
-    assert (apply_repo / update_layout.FRONTEND_BUILD_INDEX).exists()
-    assert not (apply_repo / update_layout.CHAT_STATIC_DIR).exists()
+    assert (apply_repo / _SHELL_PAGE).exists()
+    assert not (apply_repo / _CHAT_BUNDLE.static_dir).exists()
 
 
 def test_a_rollback_into_a_pre_split_tree_removes_the_chat_bundle_the_forward_build_wrote(
@@ -6889,7 +7911,7 @@ def test_a_rollback_into_a_pre_split_tree_removes_the_chat_bundle_the_forward_bu
     # restore only touches tracked paths, and a tree without the chat frontend neither
     # tracks nor ignores it -- so recovery must remove it, or the rolled-back tree is dirty and
     # the retry the rollback promises is refused.
-    _make_pre_split_tree(apply_repo)
+    _serve_only_the_shell_bundle(apply_repo)
     _write_openable_app(apply_repo, "chat")
     _write_registry(apply_repo, {"chat": _CHAT_ROW_URL})
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
@@ -6905,6 +7927,7 @@ def test_a_rollback_into_a_pre_split_tree_removes_the_chat_bundle_the_forward_bu
             restarts["seen"] += 1
 
     runner.on_command = count_restarts
+    _restore_into_a_pre_split_tree(runner, apply_repo)
 
     code = _apply(
         runner,
@@ -6914,8 +7937,8 @@ def test_a_rollback_into_a_pre_split_tree_removes_the_chat_bundle_the_forward_bu
     )
 
     assert code == 2
-    assert (apply_repo / update_layout.FRONTEND_BUILD_INDEX).exists()
-    assert not (apply_repo / update_layout.CHAT_STATIC_DIR).exists()
+    assert (apply_repo / _SHELL_PAGE).exists()
+    assert not (apply_repo / _CHAT_BUNDLE.static_dir).exists()
 
 
 def test_a_rollback_into_a_tree_from_before_an_apps_frontend_does_not_rebuild_its_bundle(
@@ -6926,11 +7949,7 @@ def test_a_rollback_into_a_tree_from_before_an_apps_frontend_does_not_rebuild_it
     # Counting it as one of the restored tree's bundles sent recovery into a rebuild
     # that cannot write it, and the rollback ended in an emergency over a bundle that
     # tree never had -- where restoring the shell's and chat's copies was the whole job.
-    getting_started = next(
-        bundle
-        for bundle in update_layout.FRONTEND_BUNDLES
-        if bundle.app == "getting_started"
-    )
+    getting_started = _layout_bundle("getting_started")
     shutil.rmtree(apply_repo / getting_started.static_dir)
     runner = _apply_runner(
         _FRONTEND_DIFF + f"A\t{getting_started.frontend_dir}/package.json\n", apply_repo
@@ -6954,8 +7973,8 @@ def test_a_rollback_into_a_tree_from_before_an_apps_frontend_does_not_rebuild_it
     assert (
         len(runner.argvs_starting("npm", "run", "build")) == 1
     )  # the forward build only
-    assert (apply_repo / update_layout.FRONTEND_BUILD_INDEX).exists()
-    assert (apply_repo / update_layout.CHAT_FRONTEND_BUILD_INDEX).exists()
+    assert (apply_repo / _SHELL_PAGE).exists()
+    assert (apply_repo / _CHAT_PAGE).exists()
     assert not (apply_repo / getting_started.static_dir).exists()
 
 
@@ -7013,8 +8032,8 @@ def test_a_rollback_into_a_pre_split_tree_rebuilds_at_the_shell_frontend(
     # Nothing was copied aside (the tree never built a bundle), so recovery rebuilds --
     # from the shell's own frontend directory, where a tree without the npm workspace
     # keeps its manifest and node_modules, not from the merged tree's npm root.
-    _make_pre_split_tree(unbuilt_apply_repo)
     runner = _apply_runner(_FRONTEND_MANIFEST_DIFF + _FRONTEND_DIFF, unbuilt_apply_repo)
+    _restore_into_a_pre_split_tree(runner, unbuilt_apply_repo)
     runner.respond(
         ("npm", "run", "build"), [_Result(returncode=1, stderr="boom"), _Result()]
     )
@@ -7023,7 +8042,7 @@ def test_a_rollback_into_a_pre_split_tree_rebuilds_at_the_shell_frontend(
 
     assert code == 2
     npm_root = str(unbuilt_apply_repo / update_layout.NPM_ROOT_DIR)
-    shell_frontend = str(unbuilt_apply_repo / update_layout.FRONTEND_DIR)
+    shell_frontend = str(unbuilt_apply_repo / _SHELL_BUNDLE.frontend_dir)
     # The forward pass ran at the merged tree's npm root; recovery at the restored tree's.
     assert runner.cwds_of("npm", "ci") == [npm_root, shell_frontend]
     assert runner.cwds_of("npm", "run", "build") == [npm_root, shell_frontend]
@@ -7037,10 +8056,10 @@ def test_a_rollback_into_a_pre_split_tree_reinstalls_the_shell_frontends_node_mo
     # there -- so the directory standing is no sign of an install. Nothing copied it aside
     # (only the workspace root's is), so recovery's rebuild at the shell frontend must
     # reinstall from the restored lockfile first.
-    _make_pre_split_tree(unbuilt_apply_repo)
-    shell_frontend = unbuilt_apply_repo / update_layout.FRONTEND_DIR
+    shell_frontend = unbuilt_apply_repo / _SHELL_BUNDLE.frontend_dir
     (shell_frontend / "node_modules" / ".vite-temp").mkdir(parents=True)
     runner = _apply_runner(_FRONTEND_MANIFEST_DIFF + _FRONTEND_DIFF, unbuilt_apply_repo)
+    _restore_into_a_pre_split_tree(runner, unbuilt_apply_repo)
     runner.respond(
         ("npm", "run", "build"), [_Result(returncode=1, stderr="boom"), _Result()]
     )
@@ -7434,40 +8453,6 @@ def _commit_count(repo: Path) -> int:
     return int(out)
 
 
-def test_the_starter_this_recreates_is_the_one_the_template_ships() -> None:
-    # A deleted ledger is recreated from this constant, meant to be
-    # byte-identical to the shipped root file. Nothing else compares the two,
-    # so a preamble edited on one side alone would hand a recreated ledger a
-    # different header.
-    ledger = _WORKSPACE_ROOT / update_ledger._VERSION_HISTORY_REL
-    # This file ships into every workspace made from the template, and there
-    # the same path is that workspace's own ledger: entries are appended to it
-    # (and a published template drops it entirely). The starter block is what
-    # is left once the entry lines are taken back out, so the comparison
-    # holds in a live workspace too rather than skipping for good after its
-    # first update.
-    if not ledger.exists():
-        pytest.skip("no ledger here: a published template drops it")
-    shipped = ledger.read_text()
-
-    assert _without_ledger_entries(shipped) == _without_ledger_entries(
-        update_ledger.VERSION_HISTORY_STARTER
-    )
-
-
-def _without_ledger_entries(text: str) -> list[str]:
-    """The ledger's prose and headings, entry lines removed and blank runs
-    collapsed -- what a workspace's appended entries leave untouched."""
-    kept: list[str] = []
-    for line in text.splitlines():
-        if line.startswith(("- ", "### ")):
-            continue
-        if line.strip() == "" and kept and kept[-1] == "":
-            continue
-        kept.append(line)
-    return kept
-
-
 def test_ledger_creates_starter_seeds_origin_and_appends_idempotently(
     tmp_path: Path,
 ) -> None:
@@ -7765,8 +8750,8 @@ def _lists_agent_a_stopped(runner: _RecordingRunner) -> None:
     runner.respond(
         ("mngr", "list"),
         _Result(
-            stdout="agent-services|system-services|RUNNING|true||||\n"
-            "agent-a|a|STOPPED||true|||\n"
+            stdout="agent-services|system-services|RUNNING|true||||||\n"
+            "agent-a|a|STOPPED||true|||||\n"
         ),
     )
 
@@ -8024,7 +9009,7 @@ def test_recover_restores_snapshots_and_restarts_when_the_apply_had(
 ) -> None:
     _plant_snapshotted_marker(apply_repo, live_service_restarted=True)
     # Wreck the bundle, as a kill mid-build leaves it.
-    shutil.rmtree(apply_repo / update_layout.STATIC_DIR)
+    shutil.rmtree(apply_repo / _SHELL_BUNDLE.static_dir)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
 
     code = _recover(runner, _FakeHttp(_all_healthy), apply_repo)
@@ -8036,11 +9021,282 @@ def test_recover_restores_snapshots_and_restarts_when_the_apply_had(
     assert not _marker_exists(apply_repo)
 
 
+def _write_program(repo_root: Path, name: str, *, autostart: bool) -> None:
+    dropins = repo_root / update_layout.SUPERVISORD_DROPIN_DIR
+    dropins.mkdir(parents=True, exist_ok=True)
+    (dropins / f"{name}.conf").write_text(
+        f"[program:{name}]\ncommand=sleep 70913\n"
+        f"autostart={'true' if autostart else 'false'}  ; started by hand\n"
+    )
+
+
+@dataclass
+class _RestartStopsRunner(_RecordingRunner):
+    """``supervisorctl status`` (all programs) answers ``before`` until the services
+    restart has run and ``after`` from then on, as supervisord does once a restart
+    has replaced it; the settled verdict's per-program status keeps its canned answer."""
+
+    before: str = ""
+    after: str = ""
+
+    def _canned_result(self, argv_list: list[str]) -> _Result:
+        if argv_list == ["supervisorctl", "status"]:
+            return _Result(
+                returncode=3, stdout=self.after if self.ran(*_RESTART) else self.before
+            )
+        return super()._canned_result(argv_list)
+
+
+def _restart_stops_runner(
+    repo_root: Path, before: str, after: str
+) -> _RestartStopsRunner:
+    runner = _RestartStopsRunner(repo_root=repo_root, before=before, after=after)
+    for prefix, result in _apply_runner(_SETTINGS_DIFF, repo_root)._responses.items():
+        runner.respond(prefix, result)
+    return runner
+
+
+# supervisorctl names a program in a [group:...] by ``<group>:<program>``.
+_STATUS_BEFORE_RESTART = (
+    "vote                             RUNNING   pid 811, uptime 3 days, 2:01:13\n"
+    "jobs:poller                      RUNNING   pid 814, uptime 3 days, 2:01:13\n"
+    "screen-stack:screen-xorg         RUNNING   pid 812, uptime 0:10:00\n"
+    "nightly                          RUNNING   pid 813, uptime 3 days, 2:01:13\n"
+    "idle                             STOPPED   Dec 10 09:00 AM\n"
+)
+_STATUS_AFTER_RESTART = (
+    "vote                             STOPPED   Not started\n"
+    "jobs:poller                      STOPPED   Not started\n"
+    "screen-stack:screen-xorg         STOPPED   Not started\n"
+    "nightly                          RUNNING   pid 905, uptime 0:00:40\n"
+    "idle                             STOPPED   Not started\n"
+)
+
+
+def _write_programs_a_restart_leaves_stopped(repo_root: Path) -> None:
+    """Two hand-started programs (one in a group), one the Screen starts on demand, one
+    supervisord starts at boot, and one that was never running."""
+    _write_program(repo_root, "vote", autostart=False)
+    _write_program(repo_root, "poller", autostart=False)
+    _write_program(repo_root, "screen-xorg", autostart=False)
+    _write_program(repo_root, "nightly", autostart=True)
+    _write_program(repo_root, "idle", autostart=False)
+    # The Screen's real manifest, so the test reads its stack where the manifest declares it.
+    screen_manifest = (
+        Path(update_layout.APPS_DIR) / "screen" / update_layout.MANIFEST_FILENAME
+    )
+    (repo_root / screen_manifest).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(_WORKSPACE_ROOT / screen_manifest, repo_root / screen_manifest)
+
+
+def test_an_apply_starts_again_a_program_the_restart_left_stopped(
+    apply_repo: Path, capsys
+) -> None:
+    # The restart replaces supervisord, which starts only autostart=true programs: a
+    # program someone started by hand would stay off with nothing saying so.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+    # A start can take minutes, so it comes last: the marker is already down (a kill then
+    # cannot roll back an update that settled healthy) and the view already refreshed.
+    refresh = (
+        "uv",
+        "run",
+        "--no-sync",
+        str(apply_repo / update_probes._REFRESH_SCRIPT),
+    )
+    state_at_start: list[tuple[bool, bool]] = []
+    runner.on_command = lambda argv: (
+        state_at_start.append((_marker_exists(apply_repo), runner.ran(*refresh)))
+        if argv[:2] == ["supervisorctl", "start"]
+        else None
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert runner.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+        ["supervisorctl", "start", "vote"],
+    ]
+    assert state_at_start == [(False, True), (False, True)]
+    assert "started jobs:poller, vote again" in capsys.readouterr().err
+
+
+def test_an_apply_names_a_program_it_could_not_start_again_and_still_lands(
+    apply_repo: Path, capsys
+) -> None:
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+    runner.respond(
+        ("supervisorctl", "start", "vote"),
+        _Result(returncode=7, stdout="vote: ERROR (spawn error)"),
+    )
+    runner.respond(
+        ("supervisorctl", "status", "vote"),
+        _Result(returncode=3, stdout="vote   FATAL   Exited too quickly\n"),
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert (
+        "could not start vote: vote: ERROR (spawn error) (supervisord reports it FATAL)"
+        in capsys.readouterr().err
+    )
+    assert not _marker_exists(apply_repo)
+
+
+def test_an_apply_counts_a_program_supervisords_retry_brings_up_as_started(
+    apply_repo: Path, capsys
+) -> None:
+    # supervisorctl answers a start whose first spawn exits early with a spawn error, while
+    # supervisord spawns it again; warning about it would send someone after a program
+    # that is already running.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+    runner.respond(
+        ("supervisorctl", "start", "vote"),
+        _Result(returncode=7, stdout="vote: ERROR (spawn error)"),
+    )
+    runner.respond(
+        ("supervisorctl", "status", "vote"),
+        [
+            _Result(returncode=3, stdout="vote   BACKOFF   Exited too quickly\n"),
+            _Result(stdout="vote   RUNNING   pid 977, uptime 0:00:02\n"),
+        ],
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    err = capsys.readouterr().err
+    assert "started jobs:poller, vote again" in err
+    assert "could not start" not in err
+
+
+def test_an_apply_names_a_program_file_it_cannot_read_and_still_starts_the_rest(
+    apply_repo: Path, capsys
+) -> None:
+    # The update has already settled healthy by then: a file that is not UTF-8 must not
+    # roll it back, and the programs it declares are not started, so the output says so.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    unreadable = apply_repo / update_layout.SUPERVISORD_DROPIN_DIR / "vote.conf"
+    unreadable.write_bytes(b"[program:vote]\ncommand=caf\xe9\nautostart=false\n")
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert runner.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+    ]
+    assert f"could not read {unreadable}" in capsys.readouterr().err
+
+
+def test_an_apply_that_cannot_read_what_was_running_says_so_and_still_lands(
+    apply_repo: Path, capsys
+) -> None:
+    # supervisord gave no status before the restart: what it stops cannot be started
+    # again, so the output has to say what may be left stopped.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    runner = _restart_stops_runner(apply_repo, "", _STATUS_AFTER_RESTART)
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert not runner.ran("supervisorctl", "start")
+    assert "supervisorctl gave no status before the restart" in capsys.readouterr().err
+
+
+def test_recover_starts_again_what_the_interrupted_apply_found_running(
+    apply_repo: Path,
+) -> None:
+    # The list is taken before the restart and kept on the marker, so the rollback of
+    # an apply killed after its restart still knows what was running before it.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    _plant_snapshotted_marker(apply_repo, live_service_restarted=True)
+    marker = update_apply_contract.read_marker(apply_repo)
+    assert marker is not None
+    marker.programs_started_before_restart = [
+        "jobs:poller",
+        "nightly",
+        "screen-stack:screen-xorg",
+        "vote",
+    ]
+    update_apply_contract.write_marker(marker, apply_repo, now=lambda: 1000.0)
+    runner = _restart_stops_runner(apply_repo, "", _STATUS_AFTER_RESTART)
+
+    assert _recover(runner, _FakeHttp(_all_healthy), apply_repo) == 0
+
+    assert runner.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+        ["supervisorctl", "start", "vote"],
+    ]
+
+
+def test_a_boot_time_rollback_leaves_what_was_running_for_the_recovery_guard(
+    apply_repo: Path, capsys
+) -> None:
+    # The boot path rolls back before supervisord runs, so it cannot start anything: the
+    # guard's later pass starts what was running before the restart, once supervisord answers.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    _plant_snapshotted_marker(apply_repo, live_service_restarted=True)
+    marker = update_apply_contract.read_marker(apply_repo)
+    assert marker is not None
+    marker.programs_started_before_restart = [
+        "jobs:poller",
+        "nightly",
+        "screen-stack:screen-xorg",
+        "vote",
+    ]
+    update_apply_contract.write_marker(marker, apply_repo, now=lambda: 1000.0)
+
+    booting = _restart_stops_runner(apply_repo, "", "")
+    assert _recover(booting, _FakeHttp(_all_healthy), apply_repo, no_restart=True) == 0
+    assert not booting.ran("supervisorctl", "start")
+
+    not_yet_up = _restart_stops_runner(apply_repo, "", "")
+    assert _recover(not_yet_up, _FakeHttp(_all_healthy), apply_repo, if_stale=True) == 0
+    assert not not_yet_up.ran("supervisorctl", "start")
+
+    up = _restart_stops_runner(apply_repo, _STATUS_AFTER_RESTART, "")
+    assert _recover(up, _FakeHttp(_all_healthy), apply_repo, if_stale=True) == 0
+    assert up.argvs_starting("supervisorctl", "start") == [
+        ["supervisorctl", "start", "jobs:poller"],
+        ["supervisorctl", "start", "vote"],
+    ]
+    assert "started jobs:poller, vote again" in capsys.readouterr().err
+
+    again = _restart_stops_runner(apply_repo, _STATUS_AFTER_RESTART, "")
+    assert _recover(again, _FakeHttp(_all_healthy), apply_repo, if_stale=True) == 0
+    assert not again.ran("supervisorctl", "start")
+
+
+def test_an_apply_drops_a_list_an_earlier_boot_time_rollback_left(
+    apply_repo: Path,
+) -> None:
+    # A tree whose recovery guard predates the list never reads or removes it, so the next
+    # apply's own list, taken from what is running now, replaces it.
+    _write_programs_a_restart_leaves_stopped(apply_repo)
+    update_program_restore.record_programs_to_start_again(apply_repo, ["idle"])
+    runner = _restart_stops_runner(
+        apply_repo, _STATUS_BEFORE_RESTART, _STATUS_AFTER_RESTART
+    )
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert update_program_restore.read_programs_to_start_again(apply_repo) is None
+    assert ["supervisorctl", "start", "idle"] not in runner.calls
+
+
 def test_recover_no_restart_restores_disk_state_only(apply_repo: Path) -> None:
     _plant_snapshotted_marker(
         apply_repo, live_service_restarted=True, provisioner_ran=True
     )
-    shutil.rmtree(apply_repo / update_layout.STATIC_DIR)
+    shutil.rmtree(apply_repo / _SHELL_BUNDLE.static_dir)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
     http = _FakeHttp(_all_healthy)
 
@@ -8065,17 +9321,18 @@ def test_recover_no_restart_removes_the_bundle_a_pre_split_tree_does_not_serve(
     # The boot path lands on the same workspace-less tree as the live rollback: the chat
     # bundle the forward build wrote is neither tracked nor ignored there, so it has to
     # go, or the rolled-back tree is dirty and every later apply is refused.
-    _make_pre_split_tree(apply_repo)
+    _serve_only_the_shell_bundle(apply_repo)
     _plant_snapshotted_marker(apply_repo)
-    chat_static = apply_repo / update_layout.CHAT_STATIC_DIR
+    chat_static = apply_repo / _CHAT_BUNDLE.static_dir
     chat_static.mkdir(parents=True)
     (chat_static / "chat.html").write_text("the bundle the forward build wrote")
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
+    _restore_into_a_pre_split_tree(runner, apply_repo)
 
     code = _recover(runner, _FakeHttp(_all_healthy), apply_repo, no_restart=True)
 
     assert code == 0
-    assert (apply_repo / update_layout.FRONTEND_BUILD_INDEX).exists()
+    assert (apply_repo / _SHELL_PAGE).exists()
     assert not chat_static.exists()
     assert not _marker_exists(apply_repo)
 
@@ -8129,6 +9386,24 @@ def test_recover_no_restart_keeps_the_copies_it_could_not_put_back(
     assert record["snapshots_dir"] == str(snapshots_root)
 
 
+def test_recover_restores_a_copy_an_older_apply_named_its_own_way(
+    apply_repo: Path,
+) -> None:
+    """A marker an older apply wrote names the shell's copy ``bundle``. Recovery puts it back by
+    where it came from, so it rebuilds nothing, rather than reading the shell's bundle as having
+    no copy and running npm on the way out of a failed apply."""
+    snapshots = _plant_snapshotted_marker(apply_repo)
+    _plant_marker(apply_repo, snapshots=_named_as_an_older_apply(snapshots))
+    (apply_repo / _SHELL_PAGE).write_text("<!doctype html>the update's build")
+    runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
+
+    code = _recover(runner, _FakeHttp(_all_healthy), apply_repo)
+
+    assert code == 0
+    assert not runner.ran("npm")
+    assert "the update's build" not in (apply_repo / _SHELL_PAGE).read_text()
+
+
 def test_recover_reaches_the_same_end_state_as_the_in_process_rollback(
     tmp_path: Path,
 ) -> None:
@@ -8145,7 +9420,7 @@ def test_recover_reaches_the_same_end_state_as_the_in_process_rollback(
 
     # In-process: a frontend apply whose build fails and rolls back.
     repo_a = tmp_path / "a" / "repo"
-    (repo_a / update_layout.FRONTEND_DIR).mkdir(parents=True)
+    _copy_npm_workspace(repo_a)
     _write_bundle(repo_a)
     runner_a = _apply_runner(_FRONTEND_DIFF, repo_a)
     runner_a.respond(("npm", "run", "build"), _Result(returncode=1, stderr="boom"))
@@ -8154,17 +9429,17 @@ def test_recover_reaches_the_same_end_state_as_the_in_process_rollback(
     # Interrupted: the same apply killed right after its build destroyed the
     # bundle, recovered by `recover` from the marker instead.
     repo_b = tmp_path / "b" / "repo"
-    (repo_b / update_layout.FRONTEND_DIR).mkdir(parents=True)
+    _copy_npm_workspace(repo_b)
     _write_bundle(repo_b)
     _plant_snapshotted_marker(repo_b, phase=update_apply_contract.PHASE_SNAPSHOTTED)
-    shutil.rmtree(repo_b / update_layout.STATIC_DIR)
+    shutil.rmtree(repo_b / _SHELL_BUNDLE.static_dir)
     runner_b = _apply_runner(_FRONTEND_DIFF, repo_b)
     assert _recover(runner_b, _FakeHttp(_all_healthy), repo_b) == 0
 
     # Same restore motions, same served bundle back on disk.
     assert _restore_relevant(runner_a.calls) == _restore_relevant(runner_b.calls)
-    index_a = (repo_a / update_layout.FRONTEND_BUILD_INDEX).read_text()
-    index_b = (repo_b / update_layout.FRONTEND_BUILD_INDEX).read_text()
+    index_a = (repo_a / _SHELL_PAGE).read_text()
+    index_b = (repo_b / _SHELL_PAGE).read_text()
     assert index_a == index_b
 
 
@@ -8191,10 +9466,28 @@ def test_recover_reports_an_emergency_when_it_cannot_restore_health(
     assert not _marker_exists(apply_repo)
     # The copies outlive the failure: putting one back needs no npm, no
     # registry and no working mngr.
-    assert _snapshot_copy(apply_repo, "bundle").exists()
+    assert _snapshot_copy(apply_repo, _SHELL_BUNDLE.snapshot_name).exists()
     record = _read_emergency(apply_repo)
     assert record["dri_agent"] == "the-lead"
     assert _MERGE_REF in record["reason"]
+
+
+def test_an_emergency_points_at_a_kept_copy_an_older_apply_named_its_own_way(
+    apply_repo: Path, capsys
+) -> None:
+    """The shell's kept copy is the way back when the system interface is down, so the report
+    names it wherever a marker an older apply wrote put it."""
+    snapshots = _plant_snapshotted_marker(apply_repo)
+    _plant_marker(apply_repo, snapshots=_named_as_an_older_apply(snapshots))
+    runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
+
+    code = _recover(runner, _FakeHttp(lambda _url: 500), apply_repo)
+
+    assert code == 3
+    assert (
+        f"the pre-apply system_interface bundle was kept at {_snapshot_copy(apply_repo, 'bundle')}"
+        in capsys.readouterr().err
+    )
 
 
 def test_recover_clears_the_emergency_record_when_it_confirms_health(
@@ -8381,7 +9674,7 @@ def _write_interrupted_marker(
             merge_ref=merge_ref,
             target_ref=target_ref,
             ff_only=ff_only,
-            worker_bundles=None,
+            worker_tree=None,
             phase=phase,
             pid=12345,
             started_at=1.0,
@@ -8745,6 +10038,246 @@ def test_run_status_verdict_clears_a_hold(tmp_path, monkeypatch) -> None:
     assert not status.is_holding
 
 
+def _raw_run_record(repo_root: Path) -> dict[str, object]:
+    return json.loads(update_apply_contract.run_status_path(repo_root).read_text())
+
+
+def test_run_status_start_stamps_the_recurrence_id_only_when_the_lead_has_one(
+    tmp_path, monkeypatch
+) -> None:
+    """The app tells one update from the next in the shared Updates chat by this id alone."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+
+    monkeypatch.delenv("MINDS_RECURRENCE_ID")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    assert "recurrence_id" not in _raw_run_record(tmp_path)
+
+
+def test_every_write_of_the_run_record_keeps_its_recurrence_id(
+    tmp_path, monkeypatch
+) -> None:
+    """The staged copy writes everything after the start, and its process may carry no id."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    monkeypatch.delenv("MINDS_RECURRENCE_ID")
+
+    for write in (
+        ["hold", "--detail", "Your widget has no place in the new layout."],
+        ["resume"],
+        ["delegate", "update-self"],
+    ):
+        assert update_self.main(["run-status", *write, *root]) == 0
+        assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+    _plant_marker(tmp_path, phase=update_apply_contract.PHASE_MERGED)
+    assert (
+        _raw_run_record(tmp_path)["apply_phase"] == update_apply_contract.PHASE_MERGED
+    )
+    assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+    assert update_self.main(["run-status", "verdict", "UPDATED", *root]) == 0
+    assert _raw_run_record(tmp_path)["verdict"] == "UPDATED"
+    assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+
+
+def test_a_writer_with_a_recurrence_id_stamps_a_record_an_older_writer_left_without_one(
+    tmp_path, monkeypatch
+) -> None:
+    """A target older than the field rewrites the record without it mid-run; the next newer
+    writer of the same run puts it back."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    assert "recurrence_id" not in _raw_run_record(tmp_path)
+
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "hold", *root]) == 0
+
+    record = _raw_run_record(tmp_path)
+    assert record["is_holding"] is True
+    assert record["recurrence_id"] == "recurrence-agent-1"
+
+
+def test_a_writer_never_replaces_the_run_records_recurrence_id(
+    tmp_path, monkeypatch
+) -> None:
+    """A critical-app pass in another recurring chat lands through the same apply, whose marker
+    mirrors into the update's record."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", "--repo-root", str(tmp_path)]) == 0
+
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-2")
+    _plant_marker(tmp_path, phase=update_apply_contract.PHASE_MERGED)
+
+    record = _raw_run_record(tmp_path)
+    assert record["apply_phase"] == update_apply_contract.PHASE_MERGED
+    assert record["recurrence_id"] == "recurrence-agent-1"
+
+
+def test_a_writer_of_another_chat_leaves_a_run_record_without_a_recurrence_id_without_one(
+    tmp_path, monkeypatch
+) -> None:
+    """Only the update's own agent stamps its run's record: a critical-app pass in a routine's
+    chat lands through the same apply, whose marker mirrors into the update's record."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    assert update_self.main(["run-status", "start", "--repo-root", str(tmp_path)]) == 0
+
+    monkeypatch.setenv("MNGR_AGENT_NAME", "critical-app-chat")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-3")
+    _plant_marker(tmp_path, phase=update_apply_contract.PHASE_MERGED)
+
+    record = _raw_run_record(tmp_path)
+    assert record["apply_phase"] == update_apply_contract.PHASE_MERGED
+    assert "recurrence_id" not in record
+
+
+def test_run_status_verdict_tells_its_own_run_from_another_by_the_recurrence_id(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """Every update in the shared chat runs under the name Updates, so the name cannot tell an
+    earlier run's record from this run's."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    _plant_marker(tmp_path)
+    update_apply_contract.clear_marker(tmp_path, landed_at=1234.0)
+
+    assert update_self.main(["run-status", "verdict", "UPDATED", *root]) == 0
+    own = _raw_run_record(tmp_path)
+    assert (own["verdict"], own["applied_at"]) == ("UPDATED", 1234.0)
+    assert own["recurrence_id"] == "recurrence-agent-1"
+
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-2")
+    assert update_self.main(["run-status", "verdict", "STUCK", *root]) == 0
+    fresh = _raw_run_record(tmp_path)
+    assert (fresh["verdict"], fresh["applied_at"]) == ("STUCK", None)
+    assert fresh["recurrence_id"] == "recurrence-agent-2"
+    assert fresh["chat_agent_name"] == "Updates"
+    assert "recurrence-agent-1" in capsys.readouterr().err
+
+
+def _start_run_of_updates(
+    repo_root: Path, monkeypatch, recurrence_id: str | None
+) -> None:
+    """Record a run of the Updates chat, then leave the environment as the dispatcher's cron job
+    has it: no agent and no recurrence."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    if recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", recurrence_id)
+    assert update_self.main(["run-status", "start", "--repo-root", str(repo_root)]) == 0
+    monkeypatch.delenv("MNGR_AGENT_NAME")
+    monkeypatch.delenv("MINDS_RECURRENCE_ID", raising=False)
+
+
+def _dispatchers_stuck_verdict(repo_root: Path, recurrence_id: str) -> int:
+    return update_self.main(
+        [
+            "run-status",
+            "verdict",
+            "STUCK",
+            "--chat",
+            "Updates",
+            "--recurrence-id",
+            recurrence_id,
+            "--detail",
+            "The update stopped making progress.",
+            "--repo-root",
+            str(repo_root),
+        ]
+    )
+
+
+def test_run_status_verdict_records_the_dispatchers_stuck_on_the_run_of_its_recurrence(
+    tmp_path, monkeypatch
+) -> None:
+    _start_run_of_updates(tmp_path, monkeypatch, "recurrence-agent-1")
+
+    assert _dispatchers_stuck_verdict(tmp_path, "recurrence-agent-1") == 0
+
+    record = _raw_run_record(tmp_path)
+    assert record["verdict"] == "STUCK"
+    assert record["recurrence_id"] == "recurrence-agent-1"
+
+
+def test_run_status_verdict_for_another_recurrence_leaves_the_newer_runs_record_alone(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """The dispatcher closing out a gone run must not mark the run that started since as stuck,
+    nor replace its record with a fresh one."""
+    _start_run_of_updates(tmp_path, monkeypatch, "recurrence-agent-2")
+    before = update_apply_contract.run_status_path(tmp_path).read_bytes()
+
+    assert _dispatchers_stuck_verdict(tmp_path, "recurrence-agent-1") == 1
+
+    assert update_apply_contract.run_status_path(tmp_path).read_bytes() == before
+    assert "recurrence-agent-2" in capsys.readouterr().err
+
+
+def test_run_status_verdict_for_a_recurrence_matches_a_record_with_no_id_by_its_chat(
+    tmp_path, monkeypatch
+) -> None:
+    """A writer older than the field left the run's record without its id."""
+    _start_run_of_updates(tmp_path, monkeypatch, None)
+    started_at = _raw_run_record(tmp_path)["started_at"]
+
+    assert _dispatchers_stuck_verdict(tmp_path, "recurrence-agent-1") == 0
+
+    record = _raw_run_record(tmp_path)
+    assert (record["verdict"], record["started_at"]) == ("STUCK", started_at)
+    assert "recurrence_id" not in record
+
+
+def _write_updates_dispatch(repo_root: Path, recurrence_id: str | None) -> None:
+    """The app's last dispatch of an update into the Updates chat, scheduled."""
+    dispatch: dict[str, object] = {
+        "schema": 1,
+        "chat_agent_name": "Updates",
+        "chat_id": "agent-updates-chat",
+        "started_by": "scheduled",
+    }
+    if recurrence_id is not None:
+        dispatch["recurrence_id"] = recurrence_id
+    path = update_apply_contract.last_dispatch_path(repo_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(dispatch))
+
+
+@pytest.mark.parametrize(
+    ("dispatched_recurrence_id", "run_recurrence_id", "expected"),
+    [
+        ("recurrence-agent-1", "recurrence-agent-1", "scheduled"),
+        ("recurrence-agent-1", "recurrence-agent-2", "unknown"),
+        (None, "recurrence-agent-2", "scheduled"),
+        ("recurrence-agent-1", None, "scheduled"),
+    ],
+)
+def test_run_status_started_by_matches_the_last_dispatch_by_the_recurrence_id(
+    tmp_path,
+    monkeypatch,
+    capsys,
+    dispatched_recurrence_id: str | None,
+    run_recurrence_id: str | None,
+    expected: str,
+) -> None:
+    """Every update in the Updates chat has the chat's name and id, so only the recurrence tells
+    the dispatch that started this run from an earlier one; with no id on a side, the name does."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_CHAT_ID", "agent-updates-chat")
+    if run_recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", run_recurrence_id)
+    _write_updates_dispatch(tmp_path, dispatched_recurrence_id)
+
+    root = ["--repo-root", str(tmp_path)]
+    assert update_self.main(["run-status", "started-by", *root]) == 0
+    assert capsys.readouterr().out.strip() == expected
+
+
 def test_the_marker_mirrors_the_apply_into_the_run_record(
     tmp_path, monkeypatch
 ) -> None:
@@ -8893,6 +10426,40 @@ def test_another_chats_apply_leaves_a_running_updates_worker_alone(
 
 
 @pytest.mark.parametrize(
+    ("run_recurrence_id", "lead_recurrence_id", "is_worker_stopped"),
+    [
+        ("recurrence-agent-1", "recurrence-agent-2", False),
+        ("recurrence-agent-1", "recurrence-agent-1", True),
+        ("recurrence-agent-1", None, True),
+        (None, "recurrence-agent-2", True),
+    ],
+)
+def test_an_apply_stops_the_worker_only_of_its_leads_own_recurrence(
+    apply_repo: Path,
+    monkeypatch,
+    run_recurrence_id: str | None,
+    lead_recurrence_id: str | None,
+    is_worker_stopped: bool,
+) -> None:
+    """Every update in the Updates chat has the same lead's name, so a later recurrence's apply
+    must not stop the worker an earlier run's record names; with no id on a side, the name decides."""
+    if run_recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", run_recurrence_id)
+    _record_delegated_run(apply_repo, monkeypatch)
+    monkeypatch.delenv("MINDS_RECURRENCE_ID", raising=False)
+    if lead_recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", lead_recurrence_id)
+    runner = _apply_runner(_DOCS_DIFF, apply_repo)
+
+    code = _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo)
+
+    assert code == 0
+    assert runner.argvs_starting("mngr", "stop") == (
+        [["mngr", "stop", "update-self"]] if is_worker_stopped else []
+    )
+
+
+@pytest.mark.parametrize(
     ("stop_outcome", "expected_warning"),
     [
         (
@@ -8969,31 +10536,6 @@ def test_a_failed_preflight_rejects_the_merge_before_the_bundle_is_touched(
     assert _bundle_exists(apply_repo)
 
 
-# apply: the worker-bundle flag
-
-
-def test_worker_bundle_flags_are_read_per_app() -> None:
-    assert update_self._parse_worker_bundles(None) is None
-    assert update_self._parse_worker_bundles([]) is None
-    assert update_self._parse_worker_bundles(
-        ["system_interface=/w/shell", "chat=/w/chat"]
-    ) == {
-        "system_interface": "/w/shell",
-        "chat": "/w/chat",
-    }
-
-
-@pytest.mark.parametrize("value", ["/w/shell", "browser=/w/x", "chat="])
-def test_a_worker_bundle_flag_must_name_a_known_app_and_a_path(value: str) -> None:
-    with pytest.raises(SystemExit):
-        update_self._parse_worker_bundles([value])
-
-
-def test_a_worker_bundle_flag_may_name_each_app_only_once() -> None:
-    with pytest.raises(SystemExit, match="names chat twice"):
-        update_self._parse_worker_bundles(["chat=/w/chat", "chat=/w/other"])
-
-
 @pytest.mark.parametrize(
     ("flags", "message"),
     [
@@ -9045,12 +10587,13 @@ def _apply_keeping_the_rollback_point(
     runner: _RecordingRunner,
     repo_root: Path,
     pass_scope: Sequence[update_apply.PassCreation] = (),
+    worker_tree: Path | None = None,
 ) -> int:
     return update_apply.apply_update(
         _MERGE_REF,
         repo_root,
         ff_only=False,
-        worker_bundles=None,
+        worker_tree=worker_tree,
         target_ref=None,
         runner=runner,
         http=_FakeHttp(_all_healthy),
@@ -9084,16 +10627,47 @@ def test_an_apply_keeps_its_rollback_point_only_when_asked(apply_repo: Path) -> 
     assert record.programs == ["system_interface"]
     assert record.needs_system_services_restart is False
     assert {snapshot.name for snapshot in record.snapshots} == {
-        bundle.snapshot_name for bundle in update_layout.FRONTEND_BUNDLES
+        bundle.snapshot_name for bundle in _LAYOUT.bundles
     }
-    assert _snapshot_copy(apply_repo, "bundle").exists()
+    assert _snapshot_copy(apply_repo, _SHELL_BUNDLE.snapshot_name).exists()
     assert not _marker_exists(apply_repo)
 
     plain = _apply_runner(_FRONTEND_DIFF, apply_repo)
     assert _apply(plain, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
     # The next apply, kept or not, replaces the point: the old record and copies are gone.
     assert _rollback_point(apply_repo) is None
-    assert not _snapshot_copy(apply_repo, "bundle").parent.exists()
+    assert not _snapshot_copy(apply_repo, _SHELL_BUNDLE.snapshot_name).parent.exists()
+
+
+def test_a_kept_rollback_point_is_offered_only_once_the_install_has_caught_up(
+    apply_repo: Path, tmp_path: Path
+) -> None:
+    # The record is what lets a rollback start, and a rollback restoring node_modules
+    # while `npm ci` rewrites them would leave a mixed tree, so the install catches up
+    # with the moved lockfile before the record is written.
+    npm_root = apply_repo / update_layout.NPM_ROOT_DIR
+    _install_from_an_older_lockfile(npm_root / "node_modules")
+    runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
+    is_point_offered_during_install: list[bool] = []
+
+    def install(argv: list[str]) -> None:
+        if argv[:2] == ["npm", "ci"]:
+            is_point_offered_during_install.append(
+                _rollback_point(apply_repo) is not None
+            )
+            _finish_npm_install(npm_root / "node_modules", _LEFT_PAD | _QUERY_CORE)
+
+    runner.on_command = install
+
+    code = _apply_keeping_the_rollback_point(
+        runner,
+        apply_repo,
+        worker_tree=_make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH),
+    )
+
+    assert code == 0
+    assert is_point_offered_during_install == [False]
+    assert _rollback_point(apply_repo) is not None
 
 
 def test_the_record_names_every_critical_app_the_apply_touched(
@@ -9369,8 +10943,8 @@ def test_rolling_back_restores_the_copies_and_restarts_exactly_the_recorded_prog
     record = _rollback_point(apply_repo)
     assert record is not None and record.programs == ["chat", "system_interface"]
     # The apply's copies are the bundles; scribble on the live one so the restore is visible.
-    live_index = apply_repo / update_layout.CHAT_FRONTEND_BUILD_INDEX
-    kept_index = _snapshot_copy(apply_repo, "chat_bundle") / "chat.html"
+    live_index = apply_repo / _CHAT_PAGE
+    kept_index = _snapshot_copy(apply_repo, _CHAT_BUNDLE.snapshot_name) / "index.html"
     kept_text = kept_index.read_text()
     live_index.write_text("<!doctype html>the update's build")
     runner = _rollback_runner(apply_repo)
@@ -9393,7 +10967,7 @@ def test_rolling_back_restores_the_copies_and_restarts_exactly_the_recorded_prog
     assert settled is not None
     assert settled.outcome == "Rolled back to the previous version."
     assert settled.progress is None
-    assert not _snapshot_copy(apply_repo, "bundle").parent.exists()
+    assert not _snapshot_copy(apply_repo, _SHELL_BUNDLE.snapshot_name).parent.exists()
     # A second rollback of a settled point is refused; confirming closes it.
     assert _rollback(_rollback_runner(apply_repo), apply_repo) == 1
     assert update_apply.confirm_last(apply_repo) == 0
@@ -9407,11 +10981,7 @@ def test_rolling_back_removes_what_the_update_generated_that_the_previous_versio
     bundle its build wrote nor the mngr assets its refresh fetched. A previous version
     with neither the app nor the fetch script tracks or ignores neither, so left
     standing they keep the tree dirty and refuse the next apply."""
-    getting_started = next(
-        bundle
-        for bundle in update_layout.FRONTEND_BUNDLES
-        if bundle.app == "getting_started"
-    )
+    getting_started = _layout_bundle("getting_started")
     script = apply_repo / update_layout.MNGR_ASSETS_SCRIPT
     script.parent.mkdir(parents=True, exist_ok=True)
     script.write_text("")
@@ -9424,7 +10994,10 @@ def test_rolling_back_removes_what_the_update_generated_that_the_previous_versio
 
     apply_runner.on_command = fetch
     assert _apply_keeping_the_rollback_point(apply_runner, apply_repo) == 0
-    assert assets.exists() and (apply_repo / getting_started.index_path).exists()
+    assert (
+        assets.exists()
+        and (apply_repo / getting_started.static_dir / "index.html").exists()
+    )
     runner = _rollback_runner(apply_repo)
 
     def revert(argv: list[str]) -> None:
@@ -9438,7 +11011,7 @@ def test_rolling_back_removes_what_the_update_generated_that_the_previous_versio
 
     assert not assets.exists()
     assert not (apply_repo / getting_started.static_dir).exists()
-    assert (apply_repo / update_layout.FRONTEND_BUILD_INDEX).exists()
+    assert (apply_repo / _SHELL_PAGE).exists()
 
 
 @pytest.mark.parametrize(
@@ -9480,11 +11053,12 @@ def test_a_failed_snapshot_restore_keeps_recovery_copies_even_when_health_would_
     assert update_apply_contract.emergency_path(apply_repo).exists()
 
 
-def test_a_rollback_that_needs_the_services_agent_restores_the_files_and_names_the_command(
+def test_a_rollback_that_needs_the_services_agent_restores_the_files_and_says_the_workspace_needs_a_restart(
     apply_repo: Path,
 ) -> None:
-    """The outcome names the command, and a pass creation with no program to restart,
-    which the services restart does not reach either."""
+    """The outcome says the workspace needs a restart, in words rather than the command
+    (the notice shows that behind "See details"), and names a pass creation with no
+    program to restart, which the services restart does not reach either."""
     assert (
         _apply_keeping_the_rollback_point(
             _apply_runner("M\tsystem/scripts/bootstrap.sh\n", apply_repo),
@@ -9507,11 +11081,10 @@ def test_a_rollback_that_needs_the_services_agent_restores_the_files_and_names_t
     assert not runner.ran(*_RESTART)
     record = _rollback_point(apply_repo)
     assert record is not None
-    assert (
-        record.outcome is not None
-        and update_apply.SERVICES_RESTART_COMMAND in record.outcome
-        and "oom_priority did not restart with it" in record.outcome
-    )
+    assert record.outcome is not None
+    assert record.outcome.startswith(update_apply.SERVICES_RESTART_OUTCOME)
+    assert "oom_priority did not restart with it" in record.outcome
+    assert update_apply.SERVICES_RESTART_COMMAND not in record.outcome
 
 
 def test_a_rollback_whose_workspace_does_not_settle_records_an_emergency(
@@ -9895,7 +11468,7 @@ def test_a_merge_that_changed_nothing_keeps_no_rollback_point(apply_repo: Path) 
     assert _apply_keeping_the_rollback_point(runner, apply_repo) == 0
 
     assert _rollback_point(apply_repo) is None
-    assert not _snapshot_copy(apply_repo, "bundle").parent.exists()
+    assert not _snapshot_copy(apply_repo, _SHELL_BUNDLE.snapshot_name).parent.exists()
 
 
 def test_a_rollback_with_no_program_to_restart_skips_the_restart(
@@ -10305,7 +11878,7 @@ def test_an_interrupted_swap_is_switched_back_by_boot_recovery(
         merge_ref=_MERGE_REF,
         target_ref=None,
         ff_only=True,
-        worker_bundles=None,
+        worker_tree=None,
         phase=update_apply_contract.PHASE_SNAPSHOTTED,
         pid=999_999,
         started_at=1.0,

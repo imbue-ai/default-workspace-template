@@ -25,7 +25,7 @@
 import m from "mithril";
 import { getQueuedMessagesForChat, getShoulderTapAvailableForChat } from "../models/Chats";
 import type { QueuedMessage } from "../models/Chats";
-import { shoulderTap } from "../models/Response";
+import { drainToComposer, interruptAgent, mintMessageId, sendMessage, shoulderTap } from "../models/Response";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { prependToComposer, raiseFailureNotice } from "./MessageInput";
 import {
@@ -34,17 +34,24 @@ import {
   renderNotYetRealBubble,
   type PendingBubbleRun,
 } from "./OutgoingMessageView";
-import { describeRequestError, describeRequestErrorKind } from "@imbue/workspace-ui/src/models/request-error";
-import { Button } from "@imbue/workspace-ui/src/components/Button";
+import {
+  describeRequestError,
+  describeRequestErrorKind,
+  describeRequestFailure,
+} from "@imbue/workspace-ui/src/models/request-error";
+import { describeSendFailure, describeTapFailure } from "./composer-failures";
+import { plainFailureLines } from "./failure-lines";
+import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import {
   NOTICE_ROW_SPACING_CLASS,
   authorOfTurn,
+  noticeOutcomeOf,
   renderNoticeRow,
   renderUserBubble,
   renderUserBubbleContent,
   userMessageRowClass,
 } from "./user-message-display";
-import { classifyDecidedMessage } from "./message-classification";
+import { classifyDecidedMessage, isRequestResolutionMessage } from "./message-classification";
 import { UserMessageKind } from "./message-kinds";
 
 const SHOULDER_TAP_TOOLTIP = "Gently interrupt your agent to send queued messages early";
@@ -73,21 +80,72 @@ async function shoulderTapQueuedMessages(chatId: string): Promise<void> {
     const { block } = await shoulderTap(chatId);
     prependToComposer(chatId, block);
   } catch (err) {
-    const detail = describeRequestError(err);
-    console.error(`Failed to send queued messages for chat ${chatId}: ${detail}`);
+    console.error(`Failed to send queued messages for chat ${chatId}: ${describeRequestError(err)}`);
     // Hand the failure to the composer's notice rather than putting up a system alert. One shape
-    // of failure gets one shape of answer, whichever button started it -- and Retry here means
-    // "flush the queue again", which is exactly what the user clicked in the first place.
-    raiseFailureNotice(chatId, {
-      title: "Couldn't send the queued messages",
-      detail,
-      kind: describeRequestErrorKind(err),
-      // The finally below has already cleared the in-flight marker by the time this can run.
-      retry: () => shoulderTapQueuedMessages(chatId),
-    });
+    // of failure gets one shape of answer, whichever button started it.
+    raiseFailureNotice(chatId, tapFailureNotice(chatId, err));
   } finally {
     inFlightChatIds.delete(chatId);
     m.redraw();
+  }
+}
+
+// What "Nudge the agent" sends when the queued messages went through but the agent may not have noticed them. Imbue
+// Studio writes it, so it speaks about the user rather than as them.
+const NUDGE_MESSAGE =
+  "Imbue Studio delivered the user's queued messages above, but you may not have seen them. Read them now.";
+
+/** The composer's notice for a refused tap, by what the refusal says happened to the queued messages. */
+function tapFailureNotice(chatId: string, error: unknown): Parameters<typeof raiseFailureNotice>[1] {
+  const kind = describeRequestFailure(error).kind;
+  if (kind === "recovery_send_failed") {
+    // The messages went through; only the follow-up that wakes the agent did not.
+    return {
+      describe: describeTapFailure,
+      error,
+      action: { label: "Nudge the agent", onclick: () => void nudgeAgent(chatId) },
+    };
+  }
+  if (kind === "binding_not_active") {
+    return {
+      describe: describeTapFailure,
+      error,
+      action: { label: "Restart the agent", onclick: () => void restartAgentKeepingQueue(chatId) },
+    };
+  }
+  return {
+    describe: describeTapFailure,
+    error,
+    kind: describeRequestErrorKind(error),
+    // Try again here means "flush the queue again", which is exactly what the user clicked in the first place.
+    retry: () => shoulderTapQueuedMessages(chatId),
+  };
+}
+
+async function nudgeAgent(chatId: string): Promise<void> {
+  try {
+    await sendMessage(chatId, NUDGE_MESSAGE, mintMessageId());
+  } catch (err) {
+    raiseFailureNotice(chatId, {
+      describe: describeSendFailure,
+      error: err,
+      kind: describeRequestErrorKind(err),
+    });
+  }
+}
+
+/** Restart the agent so the shoulder tap's key takes effect, with whatever it has queued brought back to the
+ *  composer first: a restart drops the harness's queue, and those messages are the user's. */
+async function restartAgentKeepingQueue(chatId: string): Promise<void> {
+  try {
+    const { block } = await drainToComposer(chatId);
+    prependToComposer(chatId, block);
+    await interruptAgent(chatId);
+  } catch (err) {
+    raiseFailureNotice(chatId, {
+      describe: (error, retry) => plainFailureLines(error, "This chat's agent couldn't be restarted", { retry }),
+      error: err,
+    });
   }
 }
 
@@ -111,12 +169,12 @@ function renderQueuedBubble(queued: QueuedMessage, isInGroup: boolean, run: Pend
     // A notice being sent is drawn like the transcript row it becomes, as a sending bubble is.
     const rowClass = [
       "queued-message queued-notice",
-      queued.is_sending === true ? null : "opacity-85",
+      queued.is_sending === true ? null : "opacity-dimmed",
       isInGroup ? null : NOTICE_ROW_SPACING_CLASS,
     ]
       .filter((part) => part !== null)
       .join(" ");
-    return renderNoticeRow(`queued-${queued.queued_id}`, rowClass, cls);
+    return renderNoticeRow(`queued-${queued.queued_id}`, rowClass, cls, noticeOutcomeOf(queued));
   }
   const author = authorOfTurn(queued);
   // The group's header names the viewer's bubbles, so theirs wear no "You" in it; another person's is named as its
@@ -138,12 +196,12 @@ function renderQueuedBubble(queued: QueuedMessage, isInGroup: boolean, run: Pend
     );
   }
   const isContinued = continuesPendingRun(run, author);
-  // opacity-85: the not-yet-sent muting; no bottom margin (the group's own gap
+  // opacity-dimmed: the not-yet-sent muting; no bottom margin (the group's own gap
   // is the rhythm between queued bubbles).
   return m(
     "div",
     { class: `${userMessageRowClass(author)} queued-message`, key: `queued-${queued.queued_id}` },
-    renderUserBubble(author, renderUserBubbleContent(cls.body), { isContinued, bubbleExtraClass: "opacity-85" }),
+    renderUserBubble(author, renderUserBubbleContent(cls.body), { isContinued, bubbleExtraClass: "opacity-dimmed" }),
   );
 }
 
@@ -156,7 +214,7 @@ function renderQueuedBubble(queued: QueuedMessage, isInGroup: boolean, run: Pend
  * snapshot -- it is never held or reconstructed on the frontend.
  */
 export function renderQueuedMessages(chatId: string, run: PendingBubbleRun = closedPendingRun()): m.Vnode[] {
-  const queued = getQueuedMessagesForChat(chatId);
+  const queued = getQueuedMessagesForChat(chatId).filter((message) => !isRequestResolutionMessage(message));
   if (queued.length === 0) {
     return [];
   }
@@ -190,8 +248,7 @@ export function renderQueuedMessages(chatId: string, run: PendingBubbleRun = clo
       m(
         "span",
         {
-          class:
-            "queued-header-label min-w-0 truncate text-(length:--font-size-helper) font-medium tracking-[0.02em] text-secondary",
+          class: "queued-header-label min-w-0 truncate type-caption font-medium text-content-subtle",
         },
         "Queued messages",
       ),
@@ -200,8 +257,7 @@ export function renderQueuedMessages(chatId: string, run: PendingBubbleRun = clo
       m(
         "span",
         {
-          class:
-            "queued-info shrink-0 cursor-help text-(length:--font-size-helper) leading-none text-secondary opacity-70 hover:opacity-100",
+          class: buttonClass("quiet", { readonly: true, extra: "queued-info" }),
           tabindex: 0,
           ...hoverTooltipAttrs(QUEUED_INFO_TOOLTIP, "above"),
           "aria-label": QUEUED_INFO_TOOLTIP,

@@ -7,12 +7,10 @@ from threading import Thread
 
 import pytest
 
+from supervisord_client.rpc import SUPERVISOR_SOCKET_ENV
+from supervisord_client.testing import refused_supervisord
+
 _HTTP_FORBIDDEN = 403
-_FAILING_SUPERVISORCTL = """\
-#!/bin/sh
-echo "no supervisord runs beside a test's tree" >&2
-exit 2
-"""
 
 
 class RepositoryHostStandIn(ThreadingHTTPServer):
@@ -84,14 +82,26 @@ def no_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def no_supervisord(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
-    """No test reaches the supervisord of the workspace it happens to run in: ``supervisorctl`` finds that one
-    from any directory, and would have it apply whatever program files are waiting there."""
-    directory = tmp_path_factory.mktemp("no-supervisord")
-    stub = directory / "supervisorctl"
-    stub.write_text(_FAILING_SUPERVISORCTL)
-    stub.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ.get('PATH', '')}")
+def no_global_git_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every git command a test runs, the installer's included, reads only the configuration of its repository.
+
+    A workspace with GitHub sync on carries a global ``core.hooksPath``, which makes git skip the hooks a test
+    installs in a repository of its own (a published repository's ``update`` hook, say), and a global rewrite of
+    every github.com URL to the latchkey gateway. A push to a local repository hands the receiving git the
+    environment but not ``-c`` or ``GIT_CONFIG_COUNT`` entries, so only an environment that names the global file
+    keeps it out of both ends. A test about the global configuration points ``GIT_CONFIG_GLOBAL`` at a file of
+    its own."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
+@pytest.fixture(autouse=True)
+def no_supervisord(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    """No test reaches the supervisord of the workspace it happens to run in, which would apply whatever program
+    files are waiting there: the control socket is one nobody listens on."""
+    with refused_supervisord() as socket_path:
+        monkeypatch.setenv(SUPERVISOR_SOCKET_ENV, str(socket_path))
+        yield
 
 
 @pytest.fixture

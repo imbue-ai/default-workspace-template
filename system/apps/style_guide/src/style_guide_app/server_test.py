@@ -81,6 +81,15 @@ def test_the_page_kit_sample_is_a_plain_page_loading_the_kit(client: FlaskClient
     assert "Content-Security-Policy" in response.headers
 
 
+def test_the_page_kit_sample_shows_the_kits_contract_2_pieces(client: FlaskClient) -> None:
+    page = client.get("/page-kit-sample").get_data(as_text=True)
+    assert 'data-variant="ghost-inverse"' in page
+    for tone in ("success", "warning", "danger"):
+        assert f'data-part="badge" data-tone="{tone}"' in page
+    assert 'class="banner" data-tone="warning"' in page
+    assert 'class="toast"' in page
+
+
 def test_the_page_kit_files_are_served_from_the_shells_build_and_nothing_else_is(
     static_directory: Path, tmp_path: Path
 ) -> None:
@@ -88,14 +97,16 @@ def test_the_page_kit_files_are_served_from_the_shells_build_and_nothing_else_is
     kit.mkdir()
     (kit / "workspace_theme.js").write_text("/* kit */")
     (kit / "workspace_theme.css").write_text(":root {}")
-    (kit / "app_contract.js").write_text("/* not the kit */")
+    (kit / "app_contract.js").write_text("/* the contract */")
+    (kit / "context_menu.js").write_text("/* not the kit */")
     client = create_app(static_directory, shell_static_directory=kit).test_client()
 
     script = client.get("/_static/workspace_theme.js")
     assert script.status_code == 200 and script.mimetype == "text/javascript"
     assert script.get_data(as_text=True) == "/* kit */"
     assert client.get("/_static/workspace_theme.css").mimetype == "text/css"
-    assert client.get("/_static/app_contract.js").status_code == 404
+    assert client.get("/_static/app_contract.js").get_data(as_text=True) == "/* the contract */"
+    assert client.get("/_static/context_menu.js").status_code == 404
     assert (
         create_app(static_directory, shell_static_directory=tmp_path / "unbuilt")
         .test_client()

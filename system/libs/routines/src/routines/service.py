@@ -29,8 +29,10 @@ from routines.errors import BrokenDefinitionError
 from routines.errors import ChatAppError
 from routines.errors import DefinitionValidationError
 from routines.errors import DuplicateRoutineError
+from routines.errors import RoutinesPausedError
 from routines.errors import RunInFlightError
 from routines.errors import RunNotFoundError
+from routines.fix_brief import build_fix_brief
 from routines.interfaces import ChatAppInterface
 from routines.interfaces import ClockInterface
 from routines.interfaces import DefinitionStoreInterface
@@ -50,9 +52,10 @@ from routines.primitives import RunTrigger
 from routines.registry import app_display_names
 from routines.registry import registry_path_of
 from routines.repository import GitRepository
+from routines.run_results import read_result
+from routines.runner import PAUSED_MESSAGE
 from routines.runner import Runner
 from routines.runner import is_run_process_alive
-from routines.runner import read_result
 from routines.runner import spawn_run_process
 from routines.schedule import apply_schedule
 from routines.schedule import effective_routine
@@ -60,6 +63,7 @@ from routines.schedule import is_same_schedule
 from routines.schedule import schedule_of
 from routines.state import FileStateStore
 from routines.tails import read_tail
+from routines.update_watch import WorkspaceUpdateWatch
 
 DEFAULT_RUN_LIMIT: Final[int] = 25
 # How long a manual start waits for the spawned run to take hold (a fresh interpreter importing the library).
@@ -109,7 +113,7 @@ class RoutinesService(MutableModel):
         return user_app_names_by_package(self.paths)
 
     def effective(self, routine_id: RoutineId) -> LoadedRoutine:
-        """The routine as it runs: its definition, with the schedule the user gave it when an app owns it."""
+        """The routine as it runs: its definition, with the schedule its state keeps in place of the file's."""
         return effective_routine(self.definitions.load(routine_id), self.states.read(routine_id))
 
     def detail(self, routine_id: RoutineId, run_limit: int = DEFAULT_RUN_LIMIT) -> RoutineDetail:
@@ -124,6 +128,15 @@ class RoutinesService(MutableModel):
             definition_path=str(loaded.path),
             runs=tuple(runs),
         )
+
+    def fix_brief(self, routine_id: RoutineId) -> str:
+        """The brief a chat that is to fix the routine opens on: what it is, what is wrong, where to look, its
+        recent runs and the last finished run's output. Raises RoutineNotFoundError for a routine that is not there."""
+        detail = self.detail(routine_id)
+        last_finished = next((run for run in detail.runs if run.outcome is not None), None)
+        last_run_log = self.log_tail(routine_id, last_finished.run_id)[0] if last_finished is not None else ""
+        # The routine's page in the Routines app is at its id.
+        return build_fix_brief(detail, f"/{routine_id}", last_run_log)
 
     def runs(self, routine_id: RoutineId, run_limit: int = DEFAULT_RUN_LIMIT) -> list[RunRecord]:
         self.definitions.load(routine_id)
@@ -164,7 +177,11 @@ class RoutinesService(MutableModel):
         )
 
     def add(self, routine_id: RoutineId, definition: RoutineDefinition) -> Path:
-        return self.definitions.add(routine_id, definition)
+        """Add the routine; a schedule an earlier routine of the id left in the state is dropped, so the new one
+        runs on its own file."""
+        written_to = self.definitions.add(routine_id, definition)
+        self._drop_kept_schedule(routine_id)
+        return written_to
 
     def replace(
         self,
@@ -173,12 +190,15 @@ class RoutinesService(MutableModel):
         change_description: str,
     ) -> Path:
         """Make the routine the definition given; answers the file the change went to. The workspace's own file
-        is rewritten and committed. An app's file is never rewritten: a definition that differs from it in the
-        schedule alone is kept as the user's schedule in the state, any other raises AppOwnedRoutineError, and a
-        file that does not load raises BrokenDefinitionError."""
+        is rewritten and committed, and a schedule its state kept in place of the file's is dropped, so the file
+        is what runs. An app's file is never rewritten: a definition that differs from it in the schedule alone
+        is kept as the user's schedule in the state, any other raises AppOwnedRoutineError, and a file that does
+        not load raises BrokenDefinitionError."""
         loaded = self.definitions.load(routine_id)
         if loaded.is_duplicated or loaded.app_package is None:
-            return self.definitions.replace(routine_id, definition, change_description)
+            written_to = self.definitions.replace(routine_id, definition, change_description)
+            self._drop_kept_schedule(routine_id)
+            return written_to
         if loaded.definition is None:
             raise BrokenDefinitionError(routine_id, loaded.error)
         if apply_schedule(loaded.definition, schedule_of(definition)) != definition:
@@ -188,23 +208,45 @@ class RoutinesService(MutableModel):
 
     def change_schedule(self, routine_id: RoutineId, change: ScheduleChange) -> RoutineDefinition:
         """Reschedule the routine; answers the definition it now runs as. The workspace's own file is rewritten
-        and committed; for a routine an app owns the schedule goes to the state and the file stays as it is."""
+        and committed, dropping any schedule its state kept; for a routine an app owns the schedule goes to the
+        state and the file stays as it is."""
         loaded = self.definitions.load(routine_id)
         if loaded.definition is None:
             raise BrokenDefinitionError(routine_id, loaded.error)
         rescheduled = apply_schedule(loaded.definition, change)
         if loaded.app_package is None:
             self.definitions.replace(routine_id, rescheduled, "change the schedule")
+            self._drop_kept_schedule(routine_id)
         else:
             self._keep_user_schedule(routine_id, loaded.definition, rescheduled)
         return rescheduled
 
+    def keep_schedule_in_state(self, routine_id: RoutineId, change: ScheduleChange) -> RoutineDefinition:
+        """Run the routine on the schedule given without rewriting its file, the workspace's own included: the
+        schedule is kept in its state, with no commit; answers the definition it now runs as. A schedule that is
+        the file's own clears the record instead. A user's reschedule of a workspace routine later rewrites its
+        file and drops what is kept here. Raises BrokenDefinitionError for a file that does not load."""
+        loaded = self.definitions.load(routine_id)
+        if loaded.definition is None:
+            raise BrokenDefinitionError(routine_id, loaded.error)
+        rescheduled = apply_schedule(loaded.definition, change)
+        self._keep_user_schedule(routine_id, loaded.definition, rescheduled)
+        return rescheduled
+
+    def _drop_kept_schedule(self, routine_id: RoutineId) -> None:
+        if self.states.read(routine_id).schedule_override is None:
+            return
+        self.states.update(
+            routine_id,
+            lambda state: state.model_copy_update(to_update(state.field_ref().schedule_override, None)),
+        )
+
     def _keep_user_schedule(
         self, routine_id: RoutineId, definition: RoutineDefinition, rescheduled: RoutineDefinition
     ) -> None:
-        """Record the schedule of the rescheduled definition as the user's, in the state of a routine an app
-        owns; a schedule that is the file's own again clears the record instead, so the routine follows its app
-        once more."""
+        """Record the schedule of the rescheduled definition in the routine's state, in place of its file's; a
+        schedule that is the file's own again clears the record instead, so the routine follows its file once
+        more."""
         override = None if is_same_schedule(rescheduled, definition) else schedule_of(rescheduled)
         self.states.update(
             routine_id,
@@ -213,7 +255,8 @@ class RoutinesService(MutableModel):
 
     def remove(self, routine_id: RoutineId) -> None:
         """Delete the definition and the state; raises RunInFlightError while a run is going, since the run writes
-        the state it would pull away. The run lock is held for the removal, so no run starts under it. The chat
+        the state it would pull away. The run lock is held for the removal, so no run starts under it. The chat is
+        stopped and the routine's key removed, each tried once, so its chat stays as an ordinary chat. The chat
         and the state go first: a definition removal whose commit is refused still unlinks the file, and a
         retry would then find no routine to clean up after. A routine whose file the library may not delete (an
         app's, or one of several with the id) is refused before anything goes, with the store's own error."""
@@ -236,6 +279,10 @@ class RoutinesService(MutableModel):
                         state.chat_id,
                         e,
                     )
+            try:
+                self.chat_app.remove_recurrence_key(routine_id)
+            except ChatAppError as e:
+                logger.warning("Removing {} but could not remove its key from the chat app: {}", routine_id, e)
             self.states.remove(routine_id)
             self.definitions.remove(routine_id)
 
@@ -246,16 +293,20 @@ class RoutinesService(MutableModel):
         current = self.states.read(routine_id).current_run
         return current is not None and is_run_process_alive(current)
 
-    def start_run_detached(self, routine_id: RoutineId) -> RunStartReceipt:
-        """A manual run in a process of its own; raises RunInFlightError when one is already going, including one
-        that took the routine between this check and the spawn (the spawned run then stops at the lock)."""
+    def start_run_detached(self, routine_id: RoutineId, requesting_chat_id: str | None) -> RunStartReceipt:
+        """A manual run in a process of its own, started by ``requesting_chat_id``'s agent when one asked; raises
+        RunInFlightError when one is already going, including one that took the routine between this check and the
+        spawn (the spawned run then stops at the lock), and RoutinesPausedError while the workspace's update has
+        routines paused."""
         loaded = self.definitions.load(routine_id)
         if loaded.definition is None:
             raise DefinitionValidationError(f"{routine_id} cannot run: {loaded.error}")
         if self.is_running(routine_id):
             raise RunInFlightError(f"A run of {routine_id} is already going.")
+        if self.runner.is_paused_for_update():
+            raise RoutinesPausedError(PAUSED_MESSAGE)
         run_id = RunId.generate()
-        spawn_run_process(self.paths, routine_id, RunTrigger.MANUAL, run_id)
+        spawn_run_process(self.paths, routine_id, RunTrigger.MANUAL, run_id, requesting_chat_id)
         self._wait_for_run_to_take_hold(routine_id, run_id)
         return RunStartReceipt(routine_id=routine_id, run_id=run_id)
 
@@ -297,6 +348,7 @@ def build_service(paths: RoutinesPaths, environ: dict[str, str]) -> RoutinesServ
         chat_app=chat_app,
         notifier=notifier,
         clock=clock,
+        update_watch=WorkspaceUpdateWatch(repo_root=paths.repo_root, environ=environ),
     )
     return RoutinesService(
         paths=paths,

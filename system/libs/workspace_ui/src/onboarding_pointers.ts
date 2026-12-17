@@ -1,10 +1,5 @@
-/**
- * The words of two onboarding pointers: what the bubble says when a page points the user at building an app, and
- * at connecting some data. The chat's new-chat suggestions and the onboarding checklist both show them, so they
- * are written once.
- */
+/** Onboarding requests that more than one page sends the agent, written once. */
 
-export const BUILD_APP_COACH_TEXT =
-  "Provide some context on a problem you're facing and tell the agent to build an app to help with it.";
-export const CONNECT_DATA_COACH_TEXT =
-  "**Just ask your agent to connect anything!**\n\nYou can always see your connections here as well.";
+/** The chat app answers these exact words with a scripted reply (``build_app_request.py``), which pins them. */
+export const BUILD_APP_REQUEST_TEXT = "Can you help me build an app?";
+export const CONNECT_DATA_REQUEST_TEXT = "Can you help me connect my data?";

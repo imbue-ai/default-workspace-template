@@ -248,12 +248,7 @@ def test_prevent_underscore_imports() -> None:
 
 
 def test_prevent_init_methods_in_non_exception_classes() -> None:
-    # liveness.py's ``_UnixSocketHttpConnection`` and ``_UnixSocketTransport``:
-    # both subclass stdlib classes (``http.client.HTTPConnection`` /
-    # ``xmlrpc.client.Transport``) whose construction contract is fixed by the
-    # stdlib, so a Pydantic model cannot stand in and the socket path has to
-    # arrive through ``__init__``.
-    rc.check_init_methods_in_non_exception_classes(_DIR, snapshot(2))
+    rc.check_init_methods_in_non_exception_classes(_DIR, snapshot(0))
 
 
 def test_prevent_cast_usage() -> None:

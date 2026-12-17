@@ -36,6 +36,19 @@ describe("getClientId", () => {
   });
 });
 
+describe("getBrowserId", () => {
+  it("is the stored id whatever client the page was handed", async () => {
+    const identity = await loadClientIdentity();
+    const browserId = identity.getBrowserId();
+    expect(localStorage.getItem("si-client-id")).toBe(browserId);
+
+    identity.adoptClientIdentity({ clientId: "shell-client", desktopId: "research" });
+
+    expect(identity.getBrowserId()).toBe(browserId);
+    expect(identity.getClientId()).toBe("shell-client");
+  });
+});
+
 describe("adoptClientIdentity", () => {
   it("takes the shell's client id and desktop without writing storage", async () => {
     const identity = await loadClientIdentity();

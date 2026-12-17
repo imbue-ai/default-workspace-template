@@ -35,8 +35,8 @@ with a `result` (`system/libs/app_install/README.md`, "Publishing an app").
   only when what was prepared differs from what they approved (step 6).
 - **A push, a sync or a backup is not a publish.** "Push this to GitHub" is
   the app's own repository, and "back up" may be the workspace's (the
-  `github-sync` skill; `AGENTS.md` says which words mean which). Publish
-  only on words that mean a version people install.
+  `github-sync` skill). Publish only on words that mean a version people
+  install.
 - **Nothing leaves the workspace until step 7, and what goes is exactly what
   was scanned.** If any step before the push fails, nothing has left the
   workspace: fix the cause and run the step again, or stop and tell the user

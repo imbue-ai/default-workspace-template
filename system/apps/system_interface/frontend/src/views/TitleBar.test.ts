@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { appRecord } from "../testing/records";
 import { shareLookOf, TitleBar, type ShareFitting, type TitleBarAttrs } from "./TitleBar";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 
 afterEach(unmountViews);
 
@@ -21,6 +22,7 @@ function render(overrides: Partial<TitleBarAttrs> = {}): HTMLElement {
     app: appRecord("docs"),
     state: "NORMAL",
     isFocused: true,
+    canRefresh: true,
     isMenuOpen: false,
     sizeMenuTrigger: {},
     onControl: vi.fn(),
@@ -49,6 +51,13 @@ const START_CHROME: ThemeChrome = {
 const SHORT_TITLE = "Chat";
 const LONG_TITLE = "Quarterly planning for the team";
 const VERY_LONG_TITLE = "Quarterly planning notes for the whole team, with the budget and the hiring plan";
+
+const COMPACT_APP = appRecord("checklist", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } });
+const NO_MAXIMIZE_APP = appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, can_maximize: false } });
+const NO_MAXIMIZE_COMPACT_APP = appRecord("checklist", {
+  window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact", can_maximize: false },
+});
+const PREVIEW_APP = appRecord("inbox-sketch", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "preview" } });
 
 /** Share offered on a bar of this width, on a desktop client. */
 function shareOn(barWidth: number): TitleBarAttrs["share"] {
@@ -243,12 +252,19 @@ describe("TitleBar", () => {
     expect(focused.querySelector('[data-control="maximize"]')?.className).toContain("ml-1");
   });
 
+  it("draws no Refresh for a window that cannot refresh, and keeps its Window menu", () => {
+    const bar = render({ canRefresh: false });
+    expect(bar.querySelector('[data-control="refresh"]')).toBeNull();
+    expect(bar.querySelector('[data-control="menu"]')).not.toBeNull();
+  });
+
   it("keeps each control's element when the window it is pressed on takes focus", () => {
     let isFocused = false;
     const attrs: Omit<TitleBarAttrs, "isFocused"> = {
       title: "Plan",
       app: appRecord("docs"),
       state: "NORMAL",
+      canRefresh: true,
       isMenuOpen: false,
       sizeMenuTrigger: {},
       onControl: vi.fn(),
@@ -265,6 +281,204 @@ describe("TitleBar", () => {
 
     expect(root.querySelector('[data-control="refresh"]')).not.toBeNull();
     controlElements().forEach((element, index) => expect(element).toBe(before[index]));
+  });
+});
+
+describe("TitleBar, compact", () => {
+  it("draws the icon and the title at the left, then the window controls, and nothing else", () => {
+    const bar = render({ app: COMPACT_APP, hasAppChat: true, share: shareOn(600) });
+
+    expect(slotOrder(bar)).toEqual(["window-icon", "window-title", "minimize", "maximize", "close"]);
+    const title = bar.querySelector('[data-part="window-title"]') as HTMLElement;
+    expect(title.textContent).toBe("Plan");
+    expect(title.className).not.toContain("absolute");
+    expect(title.className.split(/\s+/)).toContain("type-control");
+    expect(bar.querySelector('[data-part="window-icon"] svg')?.getAttribute("width")).toBe("18");
+  });
+
+  it("cycles the maximize slot on a maximized window, as the standard bar does", () => {
+    expect(slotOrder(render({ app: COMPACT_APP, state: "MAXIMIZED" }))).toEqual([
+      "window-icon",
+      "window-title",
+      "minimize",
+      "fullscreen",
+      "restore",
+      "close",
+    ]);
+  });
+
+  it("draws no maximize control for an app that cannot maximize", () => {
+    const bar = render({ app: NO_MAXIMIZE_COMPACT_APP });
+
+    expect(slotOrder(bar)).toEqual(["window-icon", "window-title", "minimize", "close"]);
+    for (const control of ["maximize", "restore", "fullscreen", "menu", "refresh"]) {
+      expect(bar.querySelector(`[data-control="${control}"]`), control).toBeNull();
+    }
+  });
+
+  it("draws no rule under the bar and keeps the bar's colour when the window is not focused", () => {
+    const focused = render({ app: COMPACT_APP });
+    const background = render({ app: COMPACT_APP, isFocused: false });
+
+    for (const bar of [focused, background]) {
+      const classes = bar.className.split(/\s+/);
+      expect(classes).not.toContain("border-b");
+      expect(classes).toContain("bg-surface");
+      expect(classes).not.toContain("bg-surface-sunken");
+    }
+    expect(focused.className.split(/\s+/)).toContain("text-content");
+    expect(background.className.split(/\s+/)).toContain("text-content-subtle");
+    expect(background.querySelector('[data-part="window-icon"]')?.className).toContain("opacity-dimmed");
+    expect(background.querySelector('[data-part="window-title"]')?.className).not.toContain("opacity-dimmed");
+    // The standard bar, for contrast: a rule under it, and a sunken surface while in the background.
+    const standardBackground = render({ isFocused: false }).className.split(/\s+/);
+    expect(standardBackground).toContain("border-b");
+    expect(standardBackground).toContain("bg-surface-sunken");
+  });
+
+  it("reports its controls as the standard bar does", () => {
+    const onControl = vi.fn();
+    const bar = render({ app: COMPACT_APP, onControl });
+
+    for (const control of ["minimize", "maximize", "close"]) {
+      (bar.querySelector(`[data-control="${control}"]`) as HTMLElement).click();
+    }
+
+    expect(onControl.mock.calls.map(([control]) => control)).toEqual(["minimize", "maximize", "close"]);
+  });
+
+  it("keeps the theme's arrangement of the slots it draws, with the title in the run", () => {
+    expect(slotOrder(render({ app: COMPACT_APP, chrome: MAC_CHROME }))).toEqual([
+      "close",
+      "window-title",
+      "minimize",
+      "maximize",
+    ]);
+    expect(slotOrder(render({ app: NO_MAXIMIZE_COMPACT_APP, chrome: MAC_CHROME }))).toEqual([
+      "close",
+      "window-title",
+      "minimize",
+    ]);
+    expect(slotOrder(render({ app: NO_MAXIMIZE_COMPACT_APP, chrome: START_CHROME }))).toEqual([
+      "window-icon",
+      "window-title",
+      "minimize",
+      "close",
+    ]);
+    // A theme that sets close first leaves the title's margin to the title, and the close control none.
+    const bar = render({ app: COMPACT_APP, chrome: MAC_CHROME });
+    expect(bar.querySelector('[data-control="close"]')?.className).not.toContain("ml-1");
+    expect(bar.querySelector('[data-part="window-title"]')?.className).toContain("ml-1.5");
+  });
+});
+
+describe("TitleBar, preview", () => {
+  it("draws the standard bar's slots", () => {
+    expect(slotOrder(render({ app: PREVIEW_APP, hasAppChat: true }))).toEqual(slotOrder(render({ hasAppChat: true })));
+  });
+
+  it("wears the frame's warning colour with no rule under it, focused or not", () => {
+    for (const isFocused of [true, false]) {
+      const classes = render({ app: PREVIEW_APP, isFocused }).className.split(/\s+/);
+      expect(classes, String(isFocused)).toContain("bg-surface-warning");
+      expect(classes, String(isFocused)).toContain("text-content-on-warning");
+      expect(classes, String(isFocused)).not.toContain("border-b");
+    }
+  });
+
+  it("draws a dashed outline where the app's icon would be, wherever the theme puts the icon", () => {
+    for (const chrome of [STANDARD_CHROME, START_CHROME]) {
+      const icon = render({ app: PREVIEW_APP, chrome }).querySelector('[data-part="window-icon"]');
+      expect(icon?.querySelector("svg[data-preview-outline]"), chrome.title_align).not.toBeNull();
+      expect(icon?.querySelector('[data-part="app-icon"]'), chrome.title_align).toBeNull();
+    }
+    expect(render().querySelector("[data-preview-outline]")).toBeNull();
+  });
+
+  it("puts the preview's kind before the outline and the app's name after it, where the bar draws an icon", () => {
+    const bar = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker" });
+    const kind = bar.querySelector("[data-preview-kind]");
+    const icon = bar.querySelector('[data-part="window-icon"]');
+    expect(kind?.textContent).toBe("Sketch:");
+    expect(icon?.previousElementSibling).toBe(kind);
+    // Both halves are the title's part, so a theme's title rule sets them alike.
+    expect([...bar.querySelectorAll('[data-part="window-title"]')].map((part) => part.textContent)).toEqual([
+      "Sketch:",
+      "Book Tracker",
+    ]);
+    // A theme that sets the icon and title in the bar's run splits the title the same way, in the same order.
+    const run = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker", chrome: START_CHROME });
+    expect(slotOrder(run).slice(0, 3)).toEqual(["window-title", "window-icon", "window-title"]);
+    expect([...run.querySelectorAll('[data-part="window-title"]')].map((part) => part.textContent)).toEqual([
+      "Sketch:",
+      "Book Tracker",
+    ]);
+    expect(run.querySelector("[data-preview-kind]")?.classList.contains("ml-1.5")).toBe(false);
+    // An unfocused bar dims the kind with the name.
+    const background = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker", isFocused: false });
+    expect(background.querySelector("[data-preview-kind]")?.className).toContain("opacity-dimmed");
+    // With no icon slot there is nothing to stand between them, and the title is whole.
+    const noIcon = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker", chrome: MAC_CHROME });
+    expect(noIcon.querySelector("[data-preview-kind]")).toBeNull();
+    expect(noIcon.querySelector('[data-part="window-title"]')?.textContent).toBe("Sketch: Book Tracker");
+  });
+});
+
+describe("TitleBar for an app that cannot maximize", () => {
+  it("keeps the standard bar's window menu, Refresh, title actions and centred title, and draws no maximize", () => {
+    const bar = render({ app: NO_MAXIMIZE_APP, hasAppChat: true });
+
+    expect(slotOrder(bar)).toEqual(["menu", "refresh", "app-chat", "minimize", "close"]);
+    expect(bar.querySelector('[data-part="window-title"]')?.closest(".absolute")).not.toBeNull();
+    expect(bar.className).toContain("border-b");
+    // The theme's centred title, with no icon slot, is laid over the bar after its runs.
+    expect(slotOrder(render({ app: NO_MAXIMIZE_APP, chrome: MAC_CHROME }))).toEqual([
+      "close",
+      "refresh",
+      "menu",
+      "minimize",
+      "window-title",
+    ]);
+  });
+
+  it.each(["SNAPPED_LEFT", "SNAPPED_RIGHT", "MAXIMIZED", "FULLSCREEN"] as const)(
+    "draws Restore alone in the maximize slot of a %s window, under either bar",
+    (state) => {
+      const onControl = vi.fn();
+      const bar = render({
+        app: NO_MAXIMIZE_APP,
+        state,
+        onControl,
+        sizeMenuTrigger: { "data-opens-size-menu": "" },
+      });
+
+      expect(slotOrder(bar)).toEqual(["menu", "refresh", "minimize", "restore", "close"]);
+      expect(slotOrder(render({ app: NO_MAXIMIZE_COMPACT_APP, state }))).toEqual([
+        "window-icon",
+        "window-title",
+        "minimize",
+        "restore",
+        "close",
+      ]);
+      const restore = bar.querySelector('[data-control="restore"]') as HTMLElement;
+      // Every row of the size menu but Restore is one the window cannot take.
+      expect(restore.hasAttribute("data-opens-size-menu")).toBe(false);
+      restore.click();
+      expect(onControl.mock.calls.map(([control]) => control)).toEqual(["restore"]);
+    },
+  );
+
+  it("does nothing on a double click, under either bar; a bar whose app can maximize toggles it", () => {
+    for (const [app, calls] of [
+      [NO_MAXIMIZE_APP, 0],
+      [NO_MAXIMIZE_COMPACT_APP, 0],
+      [COMPACT_APP, 1],
+      [appRecord("docs"), 1],
+    ] as const) {
+      const onDoubleClick = vi.fn();
+      render({ app, onDoubleClick }).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      expect(onDoubleClick, app.window.title_bar).toHaveBeenCalledTimes(calls);
+    }
   });
 });
 

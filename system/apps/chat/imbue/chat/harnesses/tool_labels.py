@@ -12,9 +12,8 @@ Every tool call a parser emits carries:
   splitting a joined label back would have to guess where a multi-word verb like
   "loaded skill" ends.
 - ``action_note`` -- the agent's OWN words for why it made the call, when the tool
-  records them. Only claude's shell and delegation tools take one, so this is
-  absent far more often than not, and a missing note is rendered as nothing
-  rather than guessed at.
+  records them. Few tools take one, so this is absent far more often than not,
+  and a missing note is rendered as nothing rather than guessed at.
 
 They are computed HERE, in the harness's own parser, rather than in the frontend.
 The frontend renders whichever it needs and so has to know nothing about which
@@ -45,8 +44,7 @@ MAX_NOTE_LENGTH = 80
 
 GENERIC_CAPTION = "Running tool…"
 
-# The input key an agent states its reason in. Claude's Bash and Agent tools both
-# use ``description``; no other harness's tools record one at all.
+# The input key an agent states its reason in.
 NOTE_INPUT_KEY = "description"
 
 _MCP_PREFIX = "mcp__"
@@ -112,12 +110,21 @@ def mcp_caption(tool_name: str) -> str | None:
 _PAST_TENSE_BY_PARTICIPLE: dict[str, str] = {
     "Reading": "read",
     "Writing": "wrote",
+    "Creating": "created",
     "Editing": "edited",
     "Editing notebook": "edited notebook",
+    "Deleting": "deleted",
     "Running": "ran",
+    "Running code": "ran code",
+    "Typing into terminal": "typed into terminal",
+    "Viewing image": "viewed image",
+    "Generating an image": "generated an image",
     "Searching": "searched",
     "Searching the web": "searched the web",
     "Listing": "listed",
+    "Listing MCP resources": "listed MCP resources",
+    "Listing MCP resource templates": "listed MCP resource templates",
+    "Reading MCP resource": "read MCP resource",
     "Fetching page": "fetched",
     "Loading skill": "loaded skill",
     "Loading tool": "loaded tool",
@@ -126,6 +133,16 @@ _PAST_TENSE_BY_PARTICIPLE: dict[str, str] = {
     "Sending message": "sent",
     "Checking sources": "checked sources",
     "Retrieving results": "retrieved results",
+    "Waiting for code": "waited for code",
+    "Managing a background task": "managed a background task",
+    "Scheduling": "scheduled",
+    "Defining a sub-agent": "defined a sub-agent",
+    "Managing sub-agents": "managed sub-agents",
+    "Messaging a sub-agent": "messaged a sub-agent",
+    "Asking a question": "asked a question",
+    "Updating steps": "updated steps",
+    "Running workflow": "ran workflow",
+    "Managing swarm": "managed swarm",
 }
 
 

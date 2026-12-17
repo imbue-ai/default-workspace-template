@@ -88,7 +88,7 @@ def is_turn_open_by_tail(events: Sequence[dict[str, Any]]) -> bool:
 def _tail_epoch(events: Sequence[dict[str, Any]]) -> float | None:
     """Epoch seconds of the newest event carrying a timestamp, or None.
 
-    agy's parser stamps every event with the step's ISO-8601 ``created_at``; the shared
+    agy's parser stamps every event with an ISO-8601 time from its step's metadata; the shared
     converter is the same one the activity ladder's staleness gate uses.
     """
     for event in reversed(events):

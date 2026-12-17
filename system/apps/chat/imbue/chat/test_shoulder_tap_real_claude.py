@@ -26,12 +26,11 @@ from imbue.chat.harnesses.claude.tap import ClaudeAtomicShoulderTap
 from imbue.chat.harnesses.claude.tap import RECOVERY_MESSAGE
 from imbue.chat.harnesses.claude.tap import TAP_CHORD
 from imbue.chat.harnesses.session_watcher import AgentSessionWatcher
-from imbue.chat.state import ChatAppState
 from imbue.chat.testing import StandInToolUse
-from imbue.chat.testing import build_test_state
-from imbue.chat.testing import seed_agent_state
+from imbue.chat.testing import chat_state_over
+from imbue.chat.testing import last_user_message_text
+from imbue.chat.testing import send_to_real_agent
 from imbue.chat.testing import stand_in_real_claude_agent
-from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.mngr.primitives import AgentId
 from imbue.mngr.utils.polling import wait_for
 
@@ -47,14 +46,8 @@ def _is_main_loop_request(body: dict[str, Any]) -> bool:
     return bool(body.get("tools"))
 
 
-def _last_user_message_text(body: dict[str, Any]) -> str:
-    """The latest ``user`` message, which a ``system`` message carrying hook output can follow."""
-    user_messages = [message for message in body.get("messages") or [] if message.get("role") == "user"]
-    return json.dumps(user_messages[-1]) if user_messages else ""
-
-
 def _answers_tool_call(body: dict[str, Any], tool_use_id: str) -> bool:
-    return f'"tool_use_id": "{tool_use_id}"' in _last_user_message_text(body)
+    return f'"tool_use_id": "{tool_use_id}"' in last_user_message_text(body)
 
 
 class _ScriptedReplies:
@@ -76,7 +69,7 @@ class _ScriptedReplies:
         with self._lock:
             self._exchanges.append(
                 f"{'turn' if is_main_loop else 'side'} request whose latest user message ends"
-                f" {_last_user_message_text(body)[-300:]!r}"
+                f" {last_user_message_text(body)[-300:]!r}"
                 f" -> {reply!r}"
             )
         return reply
@@ -93,17 +86,6 @@ class _ScriptedReplies:
 
 
 @contextmanager
-def _chat_state_over(agent: AgentInfo) -> Generator[tuple[ChatAppState, AgentManager], None, None]:
-    manager = AgentManager.build(WebSocketBroadcaster())
-    seed_agent_state(manager, agent.id, name=agent.name, labels=agent.labels, harness=agent.harness)
-    state = build_test_state(agent_manager=manager)
-    try:
-        yield state, manager
-    finally:
-        state.shutdown()
-
-
-@contextmanager
 def _real_claude_chat(
     tmp_path: Path, project_dir: Path, monkeypatch: pytest.MonkeyPatch, replies: _ScriptedReplies
 ) -> Generator[tuple[AgentInfo, AgentManager, AgentSessionWatcher], None, None]:
@@ -111,14 +93,9 @@ def _real_claude_chat(
         stand_in_real_claude_agent(
             project_dir, tmp_path / "mngr.log", f"tap-probe-{uuid4().hex}", replies, _STAND_IN_API_KEY, monkeypatch
         ) as (_api, agent),
-        _chat_state_over(agent) as (state, manager),
+        chat_state_over(agent) as (state, manager),
     ):
         yield agent, manager, state.get_or_create_watcher(agent)
-
-
-def _send(manager: AgentManager, agent: AgentInfo, text: str) -> None:
-    result = manager.send_message_to_agent(AgentId(agent.id), text)
-    assert isinstance(result, SendDelivery), f"mngr could not deliver {text!r}: {result}"
 
 
 def _wait_until_queued(watcher: AgentSessionWatcher, text: str) -> None:
@@ -150,7 +127,7 @@ def test_a_tap_that_cancels_the_turn_a_queued_message_just_joined_sends_the_reco
     is_test_over = threading.Event()
 
     def script(body: dict[str, Any]) -> str | StandInToolUse | None:
-        if RECOVERY_MESSAGE in _last_user_message_text(body):
+        if RECOVERY_MESSAGE in last_user_message_text(body):
             return answer
         if _answers_tool_call(body, "toolu_tap_probe_second"):
             # The request that carries the queued message: held until the chord cancels it.
@@ -164,7 +141,7 @@ def test_a_tap_that_cancels_the_turn_a_queued_message_just_joined_sends_the_reco
                 name="Read",
                 arguments={"file_path": str(project_dir / "second.txt")},
             )
-        if first_message in _last_user_message_text(body):
+        if first_message in last_user_message_text(body):
             return StandInToolUse(
                 tool_use_id="toolu_tap_probe_first",
                 name="Read",
@@ -177,8 +154,8 @@ def test_a_tap_that_cancels_the_turn_a_queued_message_just_joined_sends_the_reco
         with _real_claude_chat(tmp_path, project_dir, monkeypatch, replies) as (agent, manager, watcher):
             (project_dir / "first.txt").write_text("first\n")
             (project_dir / "second.txt").write_text("second\n")
-            _send(manager, agent, first_message)
-            _send(manager, agent, queued_message)
+            send_to_real_agent(manager, agent, first_message)
+            send_to_real_agent(manager, agent, queued_message)
             _wait_until_queued(watcher, queued_message)
 
             def press_once_the_queued_message_joined_the_turn() -> bool:
@@ -235,7 +212,7 @@ def test_a_tap_whose_flushed_turn_answers_slowly_sends_no_recovery_nudge(
     is_test_over = threading.Event()
 
     def script(body: dict[str, Any]) -> str | StandInToolUse | None:
-        last_user_message = _last_user_message_text(body)
+        last_user_message = last_user_message_text(body)
         if queued_message in last_user_message:
             is_flushed_turn_in_flight.set()
             is_tap_over.wait(_HOLD_SECONDS)
@@ -249,8 +226,8 @@ def test_a_tap_whose_flushed_turn_answers_slowly_sends_no_recovery_nudge(
     replies = _ScriptedReplies(script)
     try:
         with _real_claude_chat(tmp_path, tmp_path / "project", monkeypatch, replies) as (agent, manager, watcher):
-            _send(manager, agent, first_message)
-            _send(manager, agent, queued_message)
+            send_to_real_agent(manager, agent, first_message)
+            send_to_real_agent(manager, agent, queued_message)
             _wait_until_queued(watcher, queued_message)
 
             recoveries: list[str] = []

@@ -10,12 +10,10 @@ const mocks = vi.hoisted(() => ({
   events: [] as unknown[],
   isTranscriptLoaded: true,
   submitSuggestion: vi.fn(),
-  focusComposer: vi.fn(() => true),
   opensWorkspaceSettings: false,
   openWorkspaceSettings: vi.fn(),
   showsCoachMarks: true,
   openShareSettingsWithCoachMark: vi.fn(),
-  showCoachCard: vi.fn(),
 }));
 
 vi.mock("@imbue/workspace-ui/src/base-path", () => ({ apiUrl: (path: string) => path }));
@@ -38,15 +36,14 @@ vi.mock("../shell", () => ({
   openWorkspaceSettings: mocks.openWorkspaceSettings,
   showsCoachMarks: () => mocks.showsCoachMarks,
   openShareSettingsWithCoachMark: mocks.openShareSettingsWithCoachMark,
-  showCoachCard: mocks.showCoachCard,
 }));
 vi.mock("./MessageInput", () => ({
   submitSuggestion: mocks.submitSuggestion,
-  focusComposer: mocks.focusComposer,
 }));
 
 import type { ChatSettings } from "../models/ChatSettings";
 import { DEFAULT_CHAT_SETTINGS, resetChatSettingsForTests } from "../models/ChatSettings";
+import { endWelcome, holdWelcome, resetFirstRunWelcomeForTests } from "../models/FirstRunWelcome";
 import { chatSnapshotFixture, provisionalChatFixture } from "../models/chatSnapshotFixture";
 import { resetNewChatSuggestionsForTests } from "../models/NewChatSuggestions";
 import type { NewChatAnswer } from "../models/NewChatSuggestions";
@@ -61,14 +58,13 @@ import {
   storedSuggestionsAnswerFixture,
 } from "../models/suggestionsAnswerFixture";
 import { assistantMessageFixture, userMessageFixture } from "../models/transcriptEventFixture";
-import { ChatSuggestions } from "./ChatSuggestions";
 import { SuggestionLayer } from "./SuggestionLayer";
 import { hasUserMessage } from "./last-reply";
 import { SUGGESTIONS_OFF_NOTICE_MS } from "./suggestion-placement";
 
 const CHAT = "agent-chat";
 
-const FIRST_THREE_LABELS = [NEW_CHAT.label, PHONE.label, BUILD_APP.label];
+const FIRST_THREE_LABELS = [BUILD_APP.label, CONNECT_DATA.label, PHONE.label];
 
 function reply(eventId: string): TranscriptEvent {
   return assistantMessageFixture(eventId, "Here is the plan.");
@@ -103,10 +99,9 @@ let requests: { method: string; url: string; params?: unknown; body?: unknown }[
 let root: HTMLElement;
 let showNewChatCoachMark: ReturnType<typeof vi.fn>;
 
-/** A strip's two parts, in the order the chat panel draws them: its open pills in the layer over the transcript,
- *  then its line above the composer. */
+/** The chat's strip, as the chat panel draws it: in the layer over the transcript's end. */
 function draw(): void {
-  m.render(root, [m(SuggestionLayer, { chatId: CHAT }), m(ChatSuggestions, { chatId: CHAT })]);
+  m.render(root, m(SuggestionLayer, { chatId: CHAT }));
 }
 
 /** Let the page's requests answer, then draw what they brought. */
@@ -123,7 +118,7 @@ async function drawAndSettle(): Promise<void> {
   await settle();
 }
 
-/** Whether the page draws nothing of any strip: no column above the composer, and nothing in the layer. */
+/** Whether the page draws nothing of any strip: no column of them, and nothing in the layer. */
 function drawsNoStrip(): boolean {
   return (
     root.querySelector(".chat-suggestions") === null &&
@@ -143,7 +138,7 @@ function isOpen(placement: string): boolean | null {
   return strip(placement)?.classList.contains("suggestion-strip--open") ?? null;
 }
 
-/** The open pills of a placement's strip, in the layer over the transcript. */
+/** A placement's strip, in the layer over the transcript. */
 function layerStrip(placement: string): HTMLElement | null {
   return root.querySelector<HTMLElement>(`.suggestion-layer [data-placement="${placement}"]`);
 }
@@ -154,8 +149,8 @@ function pillLabels(placement: string): string[] {
   );
 }
 
-/** What the next-step line above the composer says: "" for an empty one, null when its height is not kept. */
-function nextStepLineText(): string | null {
+/** What the line of the chat's strip says, or null when the chat has no strip. */
+function lineText(): string | null {
   const drawn = root.querySelectorAll(".suggestion-line");
   expect(drawn.length).toBeLessThanOrEqual(1);
   return drawn[0]?.textContent ?? null;
@@ -214,6 +209,7 @@ function firstReplyIn(): void {
 beforeEach(() => {
   resetSuggestionsForTests();
   resetNewChatSuggestionsForTests();
+  resetFirstRunWelcomeForTests();
   resetChatSettingsForTests();
   setParticipantsForTesting("owner", []);
   stored = { settings: { ...DEFAULT_CHAT_SETTINGS }, nextSteps: NO_NEXT_STEPS, offered: ALL_FOUR };
@@ -225,10 +221,8 @@ beforeEach(() => {
   mocks.opensWorkspaceSettings = false;
   mocks.showsCoachMarks = true;
   mocks.submitSuggestion.mockClear();
-  mocks.focusComposer.mockClear();
   mocks.openWorkspaceSettings.mockClear();
   mocks.openShareSettingsWithCoachMark.mockClear();
-  mocks.showCoachCard.mockClear();
   // The chat list frames the page, and draws the coach mark at its New chat button.
   showNewChatCoachMark = vi.fn();
   Object.defineProperty(window, "parent", {
@@ -309,7 +303,7 @@ describe("what the page reads of a chat for its new-chat strip", () => {
 });
 
 describe("the new-chat strip", () => {
-  it("is there as soon as a chat nobody has spoken in is on screen: its pills over the line with its link", async () => {
+  it("is there as soon as a chat nobody has spoken in is on screen: its line over its pills", async () => {
     newAndEmpty();
     await drawAndSettle();
 
@@ -317,14 +311,16 @@ describe("the new-chat strip", () => {
     expect(isOpen("new_chat")).toBe(true);
     expect(layerStrip("new_chat")?.getAttribute("aria-label")).toBe("Things to try");
     expect(pillLabels("new_chat")).toEqual(FIRST_THREE_LABELS);
-    // Its line is the one quiet line above the composer, and holds its link alone.
-    expect(nextStepLineText()).toBe("Disable new chat suggestions");
+    // Its line names it, with nothing to fold its pills away by, and holds what switches the placement off.
+    expect(lineText()).toBe("Things to tryDisable");
     const line = root.querySelector<HTMLElement>(".suggestion-line")!;
     expect(line.parentElement).toBe(strip("new_chat"));
-    const words = line.querySelector(".suggestion-line-words")!;
-    expect([...line.children]).toEqual([words]);
-    expect([...words.children].map((child) => child.className.split(" ")[0])).toEqual(["suggestion-strip-disable"]);
-    expect(root.querySelector(".chat-suggestions")?.children).toHaveLength(1);
+    expect([...line.children].map((child) => child.className.split(" ")[0])).toEqual([
+      "suggestion-line-label",
+      "suggestion-strip-disable",
+    ]);
+    expect(line.querySelector(".suggestion-line-toggle")).toBeNull();
+    expect(root.querySelectorAll(".chat-suggestions .suggestion-strip")).toHaveLength(1);
   });
 
   it("is shown on a chat still awaiting its first send, which has no transcript to load", async () => {
@@ -342,8 +338,8 @@ describe("the new-chat strip", () => {
     stored.offered = { suggestions: [] };
     await drawAndSettle();
     expect(strips()).toEqual([]);
-    // The line above the composer keeps its height, empty.
-    expect(nextStepLineText()).toBe("");
+    // Nothing takes the strip's place.
+    expect(drawsNoStrip()).toBe(true);
     expect(newChatReads()).toHaveLength(1);
 
     resetNewChatSuggestionsForTests();
@@ -355,18 +351,17 @@ describe("the new-chat strip", () => {
   });
 
   it("skips what this page cannot act on before taking the first three", async () => {
-    // No chat list frames the page, and no chrome draws coach marks: only the composer is within reach.
-    Object.defineProperty(window, "parent", { value: window, configurable: true });
+    // No chrome draws coach marks, so the third is out of reach: the fourth moves up.
     mocks.showsCoachMarks = false;
     newAndEmpty();
     await drawAndSettle();
 
-    expect(pillLabels("new_chat")).toEqual([BUILD_APP.label]);
+    expect(pillLabels("new_chat")).toEqual([BUILD_APP.label, CONNECT_DATA.label, NEW_CHAT.label]);
 
-    // A chrome that draws coach marks, still with no chat list: the fourth suggestion moves up.
-    mocks.showsCoachMarks = true;
+    // No chat list frames the page either: only the page's own composer and agent are within reach.
+    Object.defineProperty(window, "parent", { value: window, configurable: true });
     draw();
-    expect(pillLabels("new_chat")).toEqual([PHONE.label, BUILD_APP.label, CONNECT_DATA.label]);
+    expect(pillLabels("new_chat")).toEqual([BUILD_APP.label, CONNECT_DATA.label]);
   });
 
   it("is never drawn in a room", async () => {
@@ -388,9 +383,8 @@ describe("the new-chat strip", () => {
 
     expect(strips()).toEqual([]);
     expect(root.querySelectorAll("button")).toHaveLength(0);
-    // The line above the composer stands where the strip's line stood, empty while the reply is on its way.
-    expect(nextStepLineText()).toBe("");
-    expect(root.querySelector(".chat-suggestions")?.children).toHaveLength(1);
+    // Nothing stands where the strip stood while the reply is on its way.
+    expect(drawsNoStrip()).toBe(true);
 
     stored.nextSteps = nextSteps("a-1");
     firstReplyIn();
@@ -398,7 +392,7 @@ describe("the new-chat strip", () => {
 
     expect(strip("new_chat")).toBeNull();
     expect(strips().map((drawn) => drawn.getAttribute("data-placement"))).toEqual(["next_step"]);
-    expect(nextStepLineText()).toBe("See 2 suggestions");
+    expect(lineText()).toBe("Suggestions (2)");
     expect(newChatReads()).toHaveLength(1);
   });
 
@@ -433,7 +427,8 @@ describe("the new-chat strip", () => {
 
 describe("a click on a new-chat suggestion", () => {
   beforeEach(async () => {
-    stored.offered = { suggestions: [NEW_CHAT, PHONE, CONNECT_DATA, BUILD_APP] };
+    // What the chat app answers an owner who has built an app.
+    stored.offered = { suggestions: [CONNECT_DATA, PHONE, NEW_CHAT] };
     newAndEmpty();
     await drawAndSettle();
     requests = [];
@@ -447,7 +442,7 @@ describe("a click on a new-chat suggestion", () => {
     expect(mocks.submitSuggestion).not.toHaveBeenCalled();
     // The click is the page's own business: the chat app is told nothing and asked nothing.
     expect(requests).toEqual([]);
-    expect(pillLabels("new_chat")).toEqual([NEW_CHAT.label, PHONE.label, CONNECT_DATA.label]);
+    expect(pillLabels("new_chat")).toEqual([CONNECT_DATA.label, PHONE.label, NEW_CHAT.label]);
   });
 
   it("asks the chrome for its share panel with a coach mark at phone access", () => {
@@ -456,33 +451,25 @@ describe("a click on a new-chat suggestion", () => {
     expect(mocks.openShareSettingsWithCoachMark).toHaveBeenCalledWith("mobile-access");
   });
 
-  it("asks the shell for a card under the chrome's permissions button, every time it is clicked", async () => {
+  it("sends the chat's agent a request for help connecting the user's data, as a picked suggestion is sent", async () => {
     clickPill("new_chat", CONNECT_DATA.label);
     await settle();
-    clickPill("new_chat", CONNECT_DATA.label);
 
-    expect(mocks.showCoachCard).toHaveBeenCalledTimes(2);
-    expect(mocks.showCoachCard).toHaveBeenLastCalledWith(
-      "**Just ask your agent to connect anything!**\n\nYou can always see your connections here as well.",
-      "permissions",
-    );
-    expect(requests).toEqual([]);
+    expect(mocks.submitSuggestion).toHaveBeenCalledTimes(1);
+    expect(mocks.submitSuggestion).toHaveBeenCalledWith(CHAT, "Can you help me connect my data?");
   });
 
-  it("points a coach mark at the page's own composer for building an app", async () => {
+  it("sends the chat's agent a request for help building an app, as a picked suggestion is sent", async () => {
     stored.offered = { suggestions: [BUILD_APP] };
     resetNewChatSuggestionsForTests();
     await drawAndSettle();
-    const textbox = document.createElement("textarea");
-    textbox.className = "message-input-textbox";
-    document.body.appendChild(textbox);
 
     clickPill("new_chat", BUILD_APP.label);
+    await settle();
 
-    expect(document.querySelector(".coach-mark .coach-mark-text")?.textContent).toBe(
-      "Provide some context on a problem you're facing and tell the agent to build an app to help with it.",
-    );
-    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
+    expect(mocks.submitSuggestion).toHaveBeenCalledTimes(1);
+    expect(mocks.submitSuggestion).toHaveBeenCalledWith(CHAT, "Can you help me build an app?");
+    expect(document.querySelector(".coach-mark")).toBeNull();
   });
 });
 
@@ -490,9 +477,7 @@ describe("the link that switches a placement off", () => {
   it("switches new chat suggestions off alone, with a line and Undo in the strip's place", async () => {
     newAndEmpty();
     await drawAndSettle();
-    expect(strip("new_chat")?.querySelector(".suggestion-strip-disable")?.textContent).toBe(
-      "Disable new chat suggestions",
-    );
+    expect(strip("new_chat")?.querySelector(".suggestion-strip-disable")?.textContent).toBe("Disable");
 
     click('.suggestion-strip[data-placement="new_chat"] .suggestion-strip-disable');
 
@@ -502,8 +487,9 @@ describe("the link that switches a placement off", () => {
       "New chat suggestions are off.",
     );
     expect(mocks.openWorkspaceSettings).not.toHaveBeenCalled();
-    // The line above the composer keeps its height under the notice.
-    expect(nextStepLineText()).toBe("");
+    // The notice stands alone where the strip stood, in the layer.
+    expect(lineText()).toBeNull();
+    expect(root.querySelector(".suggestion-layer .chat-suggestions .suggestions-off-notice")).not.toBeNull();
 
     await settle();
     click(".suggestions-off-undo");
@@ -518,7 +504,7 @@ describe("the link that switches a placement off", () => {
     expect(pillLabels("new_chat")).toEqual(FIRST_THREE_LABELS);
   });
 
-  it("takes the line away after about eight seconds, and leaves the next-step line alone", async () => {
+  it("takes the line away after about eight seconds, leaving nothing", async () => {
     vi.useFakeTimers();
     newAndEmpty();
     await drawAndSettle();
@@ -532,7 +518,7 @@ describe("the link that switches a placement off", () => {
 
     expect(root.querySelector(".suggestions-off-notice")).toBeNull();
     expect(strips()).toEqual([]);
-    expect(nextStepLineText()).toBe("");
+    expect(drawsNoStrip()).toBe(true);
   });
 
   it("opens the chrome's workspace settings on their Suggestions group, where a chrome said it does", async () => {
@@ -555,7 +541,7 @@ describe("the link that switches a placement off", () => {
 
     expect(pillLabels("new_chat")).toEqual(FIRST_THREE_LABELS);
     expect(root.querySelector(".suggestion-strip-disable")).toBeNull();
-    expect(nextStepLineText()).toBe("");
+    expect(lineText()).toBe("Things to try");
   });
 
   it("removes a strip at once when its placement is switched off somewhere else", async () => {
@@ -573,15 +559,48 @@ describe("the link that switches a placement off", () => {
   });
 });
 
-describe("where a strip's two parts are drawn", () => {
+describe("the welcome chat's start suggestions", () => {
+  /** The welcome chat awaiting its first send: its seeded turns on the page, its start suggestions stored under the
+   *  last of them, and no new-chat suggestions offered. */
+  function welcomeChat(): void {
+    mocks.chat = undefined;
+    mocks.provisional = provisionalChatFixture(CHAT, { phase: "awaiting_first_send", is_seeded: true });
+    mocks.events = [reply("seed-0"), reply("seed-1"), reply("seed-2")];
+    stored.nextSteps = nextSteps("seed-2", "fixed");
+    stored.offered = { suggestions: [] };
+  }
+
+  it("wait while the welcome comes in, with nothing in their place, and rise once it is done", async () => {
+    welcomeChat();
+    holdWelcome(CHAT);
+    await drawAndSettle();
+
+    expect(strips()).toEqual([]);
+    expect(root.querySelector(".suggestion-layer")?.childElementCount).toBe(0);
+    expect(drawsNoStrip()).toBe(true);
+
+    endWelcome(CHAT);
+    draw();
+
+    expect(pillLabels("next_step")).toEqual(["Go ahead", "Change the plan"]);
+    expect(isOpen("next_step")).toBe(true);
+  });
+
+  it("are not held in a chat whose welcome is not coming in", async () => {
+    welcomeChat();
+    await drawAndSettle();
+
+    expect(pillLabels("next_step")).toEqual(["Go ahead", "Change the plan"]);
+  });
+});
+
+describe("where a strip is drawn", () => {
   let onElement: ReturnType<typeof vi.fn<(element: HTMLElement | null) => void>>;
 
-  /** The chat panel's two homes for a strip: the transcript's scroll element, which the layer ends, and the footer. */
+  /** The chat panel's home for a strip: the transcript's scroll element, which the layer ends. The footer under it
+   *  holds nothing of one. */
   function drawPage(): void {
-    m.render(root, [
-      m("main", m(SuggestionLayer, { chatId: CHAT, onElement })),
-      m("footer", m(ChatSuggestions, { chatId: CHAT })),
-    ]);
+    m.render(root, [m("main", m(SuggestionLayer, { chatId: CHAT, onElement })), m("footer")]);
   }
 
   async function drawPageAndSettle(): Promise<void> {
@@ -600,7 +619,7 @@ describe("where a strip's two parts are drawn", () => {
     onElement = vi.fn();
   });
 
-  it("draws the shown pills in the layer over the transcript, and the line alone in the footer", async () => {
+  it("draws the strip whole in the layer over the transcript: its line over its pills", async () => {
     stored.nextSteps = nextSteps("a-1", "fixed");
     await drawPageAndSettle();
 
@@ -611,9 +630,27 @@ describe("where a strip's two parts are drawn", () => {
       "Go ahead",
       "Change the plan",
     ]);
-    expect(root.querySelectorAll("footer .suggestion-pill")).toHaveLength(0);
-    expect(root.querySelectorAll("main .suggestion-line")).toHaveLength(0);
-    expect(root.querySelector("footer .chat-suggestions .suggestion-line")?.textContent).toBe("DisableHide");
+    expect(group.querySelector(".suggestion-line")?.textContent).toBe("HideDisable");
+    expect(root.querySelector("footer")?.childElementCount).toBe(0);
+  });
+
+  it("holds the strip in the transcript's column, starting a face's width in, where the composer's box does", async () => {
+    stored.nextSteps = nextSteps("a-1", "fixed");
+    await drawPageAndSettle();
+
+    const column = layer().firstElementChild as HTMLElement;
+    expect([...layer().children]).toEqual([column]);
+    expect([...column.classList]).toEqual(
+      expect.arrayContaining(["chat-suggestions", "mx-auto", "w-full", "max-w-(--width-message-column)"]),
+    );
+    const shift = column.firstElementChild as HTMLElement;
+    expect([...column.children]).toEqual([shift]);
+    expect([...shift.classList]).toEqual(
+      expect.arrayContaining(["suggestion-layer-shift", "pl-(--width-face-gutter)"]),
+    );
+    expect([...shift.children]).toEqual([layer().querySelector(".suggestion-strip")]);
+    // With nothing laid out to measure the composer's text by, the strip stays where the style puts it.
+    expect(shift.style.marginLeft).toBe("");
   });
 
   it("ends the scroll element at its bottom edge, at most 60% of its height, scrolling a taller list inside", async () => {
@@ -629,45 +666,51 @@ describe("where a strip's two parts are drawn", () => {
     expect(scroller.firstElementChild?.classList.contains("suggestion-strip-pills")).toBe(true);
   });
 
-  it("holds nothing while the pills wait behind their line, and is still there", async () => {
+  it("holds the line alone while the pills are folded away behind it, and nothing at all with no strip", async () => {
     stored.nextSteps = nextSteps("a-1");
     await drawPageAndSettle();
 
-    expect(layer().childElementCount).toBe(0);
-    expect(root.querySelector("footer .suggestion-line")?.textContent).toBe("See 2 suggestions");
+    expect(layer().querySelectorAll(".suggestion-pill")).toHaveLength(0);
+    expect(layer().querySelector(".suggestion-line")?.textContent).toBe("Suggestions (2)");
 
-    click("footer .suggestion-line-toggle");
+    click("main .suggestion-line-toggle");
     drawPage();
     expect(layer().querySelectorAll(".suggestion-pill")).toHaveLength(2);
 
-    click("footer .suggestion-line-toggle");
+    click("main .suggestion-line-toggle");
     drawPage();
+    expect(layer().querySelectorAll(".suggestion-pill")).toHaveLength(0);
+    expect(layer().querySelector(".suggestion-line")).not.toBeNull();
+
+    stored.nextSteps = NO_NEXT_STEPS;
+    resetSuggestionsForTests();
+    await drawPageAndSettle();
     expect(layer().childElementCount).toBe(0);
   });
 
-  it("draws a new-chat strip's pills there too, under its own name", async () => {
+  it("draws a new-chat strip there too, under its own name", async () => {
     newAndEmpty();
     await drawPageAndSettle();
 
     const group = layer().querySelector<HTMLElement>('[data-placement="new_chat"]')!;
     expect(group.getAttribute("aria-label")).toBe("Things to try");
     expect(group.querySelectorAll(".suggestion-pill")).toHaveLength(FIRST_THREE_LABELS.length);
-    expect(root.querySelector("footer .suggestion-line")?.textContent).toBe("Disable new chat suggestions");
-    expect(root.querySelectorAll("footer .suggestion-pill")).toHaveLength(0);
+    expect(group.querySelector(".suggestion-line")?.textContent).toBe("Things to tryDisable");
+    expect(root.querySelector("footer")?.childElementCount).toBe(0);
   });
 
-  it("draws another reply's pills as new ones, so they rise in rather than change in place", async () => {
+  it("draws another reply's strip as a new one, so its pills rise in rather than change in place", async () => {
     stored.nextSteps = nextSteps("a-1", "fixed");
     await drawPageAndSettle();
-    const first = layer().firstElementChild;
+    const first = layer().querySelector(".suggestion-strip");
 
     mocks.events = [userMessage("u-1"), reply("a-1"), userMessage("u-2"), reply("a-2")];
     stored.nextSteps = nextSteps("a-2", "fixed");
     resetSuggestionsForTests();
     await drawPageAndSettle();
 
-    expect(layer().firstElementChild).not.toBeNull();
-    expect(layer().firstElementChild).not.toBe(first);
+    expect(layer().querySelector(".suggestion-strip")).not.toBeNull();
+    expect(layer().querySelector(".suggestion-strip")).not.toBe(first);
   });
 
   it("tells its element once it is drawn, and null as it goes", async () => {

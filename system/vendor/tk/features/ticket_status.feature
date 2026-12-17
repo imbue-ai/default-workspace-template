@@ -70,3 +70,27 @@ Feature: Ticket Status Management
     When I run "ticket status 0001 in_progress"
     Then the command should succeed
     And ticket "test-0001" should have field "status" with value "in_progress"
+
+  Scenario: Start takes one ticket id
+    Given a ticket exists with ID "test-0002" and title "Second ticket"
+    When I run "ticket start test-0001 test-0002"
+    Then the command should fail
+    And the output should contain "takes one ticket id"
+    And ticket "test-0001" should have field "status" with value "open"
+    And ticket "test-0002" should have field "status" with value "open"
+
+  Scenario: Reopen takes one ticket id
+    Given a ticket exists with ID "test-0002" and title "Second ticket"
+    And ticket "test-0001" has status "closed"
+    And ticket "test-0002" has status "closed"
+    When I run "ticket reopen test-0001 test-0002"
+    Then the command should fail
+    And the output should contain "takes one ticket id"
+    And ticket "test-0001" should have field "status" with value "closed"
+    And ticket "test-0002" should have field "status" with value "closed"
+
+  Scenario: Status takes one ticket id and one status
+    When I run "ticket status test-0001 in_progress closed"
+    Then the command should fail
+    And the output should contain "takes one ticket id and one status"
+    And ticket "test-0001" should have field "status" with value "open"

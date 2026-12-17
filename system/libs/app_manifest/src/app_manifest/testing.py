@@ -1,16 +1,21 @@
 import base64
 import hashlib
+import html
 import json
+import os
 import re
 import subprocess
 from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Final
 
+import pytest
 from loguru import logger
+from playwright.sync_api import Page
 from werkzeug.test import TestResponse
 
 from app_manifest.primitives import AppName
@@ -148,11 +153,36 @@ def commit_everything(repo_root: Path, message: str) -> str:
     return run_git(repo_root, ("rev-parse", "HEAD")).strip()
 
 
+def commit_everything_at(repo_root: Path, message: str, committed_at: datetime) -> str:
+    """Stage and commit the whole tree as if at ``committed_at``, returning the new commit's full sha."""
+    run_git(repo_root, ("add", "-A"))
+    stamp = committed_at.isoformat()
+    subprocess.run(
+        ["git", "-C", str(repo_root), "commit", "-q", "-m", message],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=_GIT_TIMEOUT_SECONDS,
+        env={**os.environ, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp},
+    )
+    return run_git(repo_root, ("rev-parse", "HEAD")).strip()
+
+
 def commit_changes(repo_root: Path, changes: Mapping[str, str], message: str) -> str:
     """Write each repo-relative file with its content and commit them, returning the new sha."""
     for relative_path, content in changes.items():
         write_repo_file(repo_root, relative_path, content)
     return commit_everything(repo_root, message)
+
+
+def merge_branch(repo_root: Path, branch: str, changes: Mapping[str, str], merge_message: str) -> str:
+    """Commit ``changes`` on a new ``branch`` and merge it into ``main`` with ``merge_message``, as a lead merges a
+    worker's branch; returns the merge's full sha."""
+    run_git(repo_root, ("checkout", "-q", "-b", branch))
+    commit_changes(repo_root, changes, f"Work on {branch}")
+    run_git(repo_root, ("checkout", "-q", "main"))
+    run_git(repo_root, ("merge", "-q", "--no-ff", "-m", merge_message, branch))
+    return run_git(repo_root, ("rev-parse", "HEAD")).strip()
 
 
 def build_news_workspace(repo_root: Path) -> Path:
@@ -304,6 +334,90 @@ def build_selection_workspace(repo_root: Path) -> None:
         repo_root, ".agents/skills/refresh/scripts/refresh_test.py", "def test_refresh() -> None:\n    pass\n"
     )
     commit_everything(repo_root, "workspace")
+
+
+def built_app_contract_source() -> str:
+    """The shell's built app contract module, through which a page under test speaks to ``shell_stand_in_page``; skips
+    the test when the shell's frontend has not been built."""
+    if not SHELL_APP_CONTRACT_PATH.is_file():
+        pytest.skip(f"the shell's frontend is not built: no {SHELL_APP_CONTRACT_PATH} (`cd system && npm run build`)")
+    return SHELL_APP_CONTRACT_PATH.read_text()
+
+
+_SHELL_STAND_IN_TEMPLATE: Final[str] = """<!doctype html>
+<html>
+<body style="margin: 0">
+<iframe id="app" src="__FRAME_URL__" style="width: 1000px; height: 700px; border: 0"></iframe>
+<script>
+  window.shellMessages = [];
+  const frame = document.getElementById("app");
+  window.shellId = "stand-in-shell";
+  const greet = () => frame.contentWindow.postMessage({
+    type: "shell:handshake",
+    shellId: window.shellId,
+    clientId: "client-stand-in",
+    windowId: "window-stand-in",
+    desktopId: "desktop-stand-in",
+    app: "stand-in",
+    path: "/",
+    canReportBug: __CAN_REPORT_BUG__,
+  }, "*");
+  frame.addEventListener("load", greet);
+  window.greet = greet;
+  // Settles the frame's latest shell:ask-agent as the shell does once the chat opened or could not.
+  window.answerAskAgent = (outcome) => {
+    const asked = window.shellMessages.filter((message) => message.type === "shell:ask-agent").at(-1);
+    frame.contentWindow.postMessage({ type: "shell:ask-agent-result", requestId: asked.requestId, ...outcome }, "*");
+  };
+  window.addEventListener("message", (event) => {
+    if (event.source !== frame.contentWindow) return;
+    window.shellMessages.push(event.data);
+    if (event.data?.type === "shell:capabilities") greet();
+  });
+</script>
+</body>
+</html>
+"""
+
+
+# An init script for a browser context (``add_init_script``) that counts the shell handshakes each frame receives, in
+# ``window.shellHandshakes``. It listens before any of the page's own scripts, so once a frame's count has moved, the
+# page there has handled the handshake too: what it hides for want of a shell is hidden for that reason.
+SHELL_HANDSHAKE_COUNTER_SCRIPT: Final[str] = """
+window.shellHandshakes = 0;
+window.addEventListener("message", (event) => {
+  if (event.source === window.parent && event.data?.type === "shell:handshake") window.shellHandshakes += 1;
+});
+"""
+
+
+def shell_stand_in_page(frame_url: str, can_report_bug: bool) -> str:
+    """A page standing in for the workspace shell around one app page: it frames ``frame_url``, greets the frame with
+    a ``shell:handshake`` on every load and in answer to each ``shell:capabilities``, as the shell does, saying
+    ``can_report_bug`` and one ``shellId``, keeps every message the frame posts in ``window.shellMessages``, answers a
+    ``shell:ask-agent`` when a test calls ``answer_ask_agent``, and greets again when a test calls
+    ``resend_shell_handshake``."""
+    return _SHELL_STAND_IN_TEMPLATE.replace("__FRAME_URL__", html.escape(frame_url)).replace(
+        "__CAN_REPORT_BUG__", json.dumps(can_report_bug)
+    )
+
+
+def answer_ask_agent(page: Page, outcome: Mapping[str, object]) -> None:
+    """Answer the framed page's latest ``shell:ask-agent`` with ``outcome`` (``{"isOpened": True}``, or
+    ``{"isOpened": False, "failure": {...}}``), as the shell does, through the ``shell_stand_in_page`` loaded in
+    ``page``."""
+    page.evaluate("(outcome) => window.answerAskAgent(outcome)", dict(outcome))
+
+
+def resend_shell_handshake(page: Page, shell_id: str | None = None) -> None:
+    """Greet the framed page again, as the shell does when something about the window changes (the same
+    ``shellId``), or, given another ``shell_id``, as a shell that started again does."""
+    page.evaluate("(shellId) => { if (shellId !== null) window.shellId = shellId; window.greet(); }", shell_id)
+
+
+def shell_messages(page: Page, message_type: str) -> list[dict[str, object]]:
+    """The messages of ``message_type`` the framed page has posted to the ``shell_stand_in_page`` loaded in ``page``."""
+    return [message for message in page.evaluate("window.shellMessages") if message["type"] == message_type]
 
 
 def declare_root_dependency(repo_root: Path, name: str) -> None:

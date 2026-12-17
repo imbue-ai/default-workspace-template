@@ -1,40 +1,78 @@
 """Tests for the shell's HTTP routes (desktop contracts.md sections 5, 6, and 8) over a test state and the two-app registry."""
 
+import errno
+import json
+import os
 import queue
+import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
+from app_manifest.manifest import WindowOpensAt
+from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
+from app_manifest.registry import RegistryRow
+from app_manifest.testing import write_app_manifest
+from app_manifest.testing import write_repo_file
+from disk_headroom.full import DISK_FULL_HTTP_STATUS
+from disk_headroom.full import DISK_FULL_MESSAGE
 from flask import Flask
 from flask.testing import FlaskClient
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import is_marked
+from onboarding_activity.markers import mark
 from workspace_layout.ops import OpRequester
+from workspace_layout.ops import PLACEABLE_STATES
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import LayoutOp
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import UserId
+from workspace_layout.primitives import WindowId
+from workspace_layout.primitives import WindowPath
+from workspace_layout.primitives import WindowTitle
+from workspace_layout.records import Desktop
+from workspace_layout.records import DesktopShortcut
+from workspace_layout.records import StoredWindowPath
+from workspace_layout.records import Window
 from workspace_themes.contract import BUILTIN_THEMES_DIRECTORY
 from workspace_themes.testing import write_standard_theme
 from workspace_themes.testing import write_test_theme
 
 from imbue.app_sdk.identity import ANONYMOUS_OWNER
 from imbue.app_sdk.identity import RequestIdentity
+from imbue.imbue_common.model_update import to_update
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_context import state_of
 from imbue.system_interface.shell.app_lifecycle import WAKE_BUDGET_COUNT
 from imbue.system_interface.shell.app_theming import AppThemingStore
+from imbue.system_interface.shell.clients import client_id_of_browser
+from imbue.system_interface.shell.desktop_document import BackdropSize
+from imbue.system_interface.shell.desktop_document import open_frame
 from imbue.system_interface.shell.desktops import DESKTOPS_FILENAME
 from imbue.system_interface.shell.desktops import DESKTOP_GLYPH_COLORS
+from imbue.system_interface.shell.desktops import DesktopStore
+from imbue.system_interface.shell.errors import APP_UNAVAILABLE_SENTENCE
+from imbue.system_interface.shell.errors import DESKTOP_GONE_SENTENCE
+from imbue.system_interface.shell.errors import LAST_DESKTOP_SENTENCE
 from imbue.system_interface.shell.errors import LaunchUnavailableError
+from imbue.system_interface.shell.errors import OUT_OF_SPACE_SENTENCE
+from imbue.system_interface.shell.errors import RefusalKind
+from imbue.system_interface.shell.errors import WINDOW_GONE_SENTENCE
 from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.launches import LaunchPost
 from imbue.system_interface.shell.launches import LaunchPostOutcome
 from imbue.system_interface.shell.liveness import probe_all_app_liveness
+from imbue.system_interface.shell.onboarding_facts import LOG_OWNER_ARRIVAL_FILENAME
+from imbue.system_interface.shell.onboarding_facts import ONBOARDING_FACTS_FILENAME
+from imbue.system_interface.shell.onboarding_facts import OwnerArrival
+from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.primitives import GLYPH_COUNT
 from imbue.system_interface.shell.route_helpers import resolve_client
 from imbue.system_interface.shell.state import ShellState
+from imbue.system_interface.shell.state_files import state_write_error
 from imbue.system_interface.shell.testing import FakeLivenessProber
 from imbue.system_interface.shell.testing import TEST_NOW
 from imbue.system_interface.shell.testing import build_inventory
@@ -51,6 +89,7 @@ from imbue.system_interface.shell.testing import write_rollback_point
 from imbue.system_interface.shell.testing import write_stub_update_self_script
 from imbue.system_interface.shell.testing import write_two_app_registry
 from imbue.system_interface.shell.wallpapers import BUNDLED_WALLPAPERS_DIRNAME
+from imbue.system_interface.shell.window_paths import WINDOW_PATHS_DIRNAME
 from imbue.system_interface.testing import FakeSupervisorServer
 from imbue.system_interface.testing import serve_app
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
@@ -233,6 +272,481 @@ def test_an_unplaced_op_open_is_recorded_with_no_client(client: FlaskClient, app
     assert (event["client_id"], event["app"], event["is_new"], event["requester"]) == ("", "files", True, "chat")
 
 
+def _events_of(app: Flask, *event_types: str) -> list[dict[str, Any]]:
+    """The log's events of the given types, without the envelope's time and id."""
+    return [
+        {key: value for key, value in event.items() if key not in ("timestamp", "event_id", "source")}
+        for event in _shell(app).activity.read_events()
+        if event["type"] in event_types
+    ]
+
+
+def test_every_window_close_is_recorded_with_the_client_that_asked_when_one_did(
+    client: FlaskClient, app: Flask, fake_supervisor: FakeSupervisorServer
+) -> None:
+    """Section 6: a ``window_closed`` per close, naming the app and the window but never the path: a client's own
+    close names it, an op's the client it targets and its requester, and a body-less close, one naming a client the
+    shell has never seen, an app quit and a deleted desktop none."""
+    fake_supervisor.statename_by_program["terminal"] = "RUNNING"
+    _register_client(app, "c1", "home")
+    by_page = _open_window(client, "files", "/private/folder/").get_json()["window"]["id"]
+    by_op = _open_window(client, "files", "/other/").get_json()["window"]["id"]
+    by_script = _open_window(client, "files", "/third/").get_json()["window"]["id"]
+    by_stranger = _open_window(client, "files", "/fourth/").get_json()["window"]["id"]
+    by_quit = _open_window(client, "terminal", "/").get_json()["window"]["id"]
+    work = client.post("/api/desktops", json={"name": "Work"}).get_json()["id"]
+    with_desktop = client.post(
+        f"/api/desktops/{work}/windows", json={"app": "files", "path": "/work/", "client_id": "c1"}
+    ).get_json()["window"]["id"]
+
+    assert client.post(f"/api/desktops/home/windows/{by_page}/close", json={"client_id": "c1"}).status_code == 204
+    # A second close of the same window closes nothing and records nothing.
+    assert client.post(f"/api/desktops/home/windows/{by_page}/close", json={"client_id": "c1"}).status_code == 204
+    assert _op(client, "close", {"window": by_op, "client": "c1"}, _TERMINAL_REQUESTER).status_code == 200
+    assert client.post(f"/api/desktops/home/windows/{by_script}/close").status_code == 204
+    stranger = {"client_id": "a-client-nobody-arrived-as"}
+    assert client.post(f"/api/desktops/home/windows/{by_stranger}/close", json=stranger).status_code == 204
+    _shell(app).quit_app("terminal")
+    assert fake_supervisor.statename_by_program["terminal"] == "STOPPED"
+    assert client.post(f"/api/desktops/{work}/delete").status_code == 200
+
+    assert [
+        (event["client_id"], event["desktop_id"], event["app"], event["window_id"], event["requester"])
+        for event in _events_of(app, "window_closed")
+    ] == [
+        ("c1", "home", "files", by_page, ""),
+        ("c1", "home", "files", by_op, "terminal:terminal-7"),
+        ("", "home", "files", by_script, ""),
+        ("", "home", "files", by_stranger, ""),
+        ("", "home", "terminal", by_quit, ""),
+        ("", work, "files", with_desktop, ""),
+    ]
+    assert all("path" not in event and "title" not in event for event in _events_of(app, "window_closed"))
+
+
+def test_a_close_naming_a_client_off_its_rule_is_refused_and_closes_nothing(client: FlaskClient, app: Flask) -> None:
+    window = _open_window(client, "files", "/").get_json()["window"]["id"]
+
+    refused = client.post(f"/api/desktops/home/windows/{window}/close", json={"client_id": "not a client id"})
+
+    assert refused.status_code == 400
+    assert [entry["id"] for entry in _desktop_windows(client)] == [window]
+    assert _events_of(app, "window_closed") == []
+
+
+_TOUR_REPORTS: list[dict[str, Any]] = [
+    {"kind": "tour_started", "client_id": "c1", "trigger": "launcher", "card_id": "agent"},
+    {"kind": "tour_card_shown", "client_id": "c1", "card_id": "agent", "card_index": 0, "card_count": 10},
+    {"kind": "tour_paused", "client_id": "c1", "card_id": "agent", "resume_card_id": "workspace"},
+    {
+        "kind": "tour_ended",
+        "client_id": "c1",
+        "outcome": "completed",
+        "card_id": "done",
+        "card_index": 9,
+        "card_count": 10,
+    },
+    {"kind": "checklist_item_clicked", "client_id": "c1", "app": "files", "item_id": "new_chat", "is_done": True},
+    {
+        "kind": "getting_started_action",
+        "client_id": "c1",
+        "app": "files",
+        "action_kind": "start_tile",
+        "action_key": "build-app",
+    },
+    {
+        "kind": "getting_started_action",
+        "client_id": "c1",
+        "app": "files",
+        "action_kind": "template_repository_opened",
+        "action_key": "pantry",
+    },
+]
+
+
+def test_each_onboarding_report_is_written_as_an_event_of_its_kind(client: FlaskClient, app: Flask) -> None:
+    """Section 6: the report's ``kind`` is the event's ``type``, and its fields are the event's."""
+    _register_client(app, "c1", "home")
+    for report in _TOUR_REPORTS:
+        assert client.post("/api/onboarding-activity", json=report).status_code == 204
+
+    assert _events_of(app, *(report["kind"] for report in _TOUR_REPORTS)) == [
+        {"type": report["kind"], **{key: value for key, value in report.items() if key != "kind"}}
+        for report in _TOUR_REPORTS
+    ]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        pytest.param({"kind": "tour_begun", "client_id": "c1"}, id="a kind this shell does not know"),
+        pytest.param(
+            {"kind": "tour_started", "client_id": "c1", "trigger": "because I felt like it", "card_id": "agent"},
+            id="a trigger outside the set",
+        ),
+        pytest.param(
+            {"kind": "tour_started", "client_id": "c1", "trigger": "auto", "card_id": "The agent, and what it does"},
+            id="a card id that is a sentence",
+        ),
+        pytest.param(
+            {"kind": "tour_card_shown", "client_id": "c1", "card_id": "agent", "card_index": 0, "card_count": 5000},
+            id="a card count out of range",
+        ),
+        pytest.param(
+            {"kind": "checklist_item_clicked", "client_id": "c1", "app": "files", "item_id": "my own", "is_done": 1},
+            id="an item the checklist does not have",
+        ),
+        pytest.param(
+            {"kind": "checklist_item_done", "client_id": "c1", "app": "files", "item_id": "tour"},
+            id="a done item, which no page reports",
+        ),
+        pytest.param(
+            {
+                "kind": "getting_started_action",
+                "client_id": "c1",
+                "app": "files",
+                "action_kind": "start_tile",
+                "action_key": "Help me build an app that tracks my spending",
+            },
+            id="a prompt as the key",
+        ),
+        pytest.param(
+            {
+                "kind": "getting_started_action",
+                "client_id": "c1",
+                "app": "files",
+                "action_kind": "template_repository_opened",
+                "action_key": "https://github.com/someone/pantry",
+            },
+            id="a repository's address as the key",
+        ),
+        pytest.param(
+            {
+                "kind": "getting_started_action",
+                "client_id": "c1",
+                "app": "files",
+                "action_kind": "start_tile",
+                "action_key": "build-app",
+                "text": "what I searched for",
+            },
+            id="a field the report does not have",
+        ),
+        pytest.param(
+            {"kind": "tour_paused", "client_id": "c 1", "card_id": "agent", "resume_card_id": "workspace"},
+            id="a client id off its rule",
+        ),
+    ],
+)
+def test_an_onboarding_report_with_anything_outside_its_fixed_sets_is_refused_and_writes_nothing(
+    client: FlaskClient, app: Flask, report: dict[str, Any]
+) -> None:
+    assert client.post("/api/onboarding-activity", json=report).status_code == 400
+    assert _shell(app).activity.read_events() == []
+
+
+def test_an_onboarding_report_from_a_visitor_an_unknown_client_or_an_unregistered_app_writes_nothing(
+    client: FlaskClient, app: Flask
+) -> None:
+    _register_client(app, "c1", "home")
+    visitors = client.post("/api/onboarding-activity", json=_TOUR_REPORTS[0], headers=identity_headers(_BOB_IDENTITY))
+    assert visitors.status_code == 403
+
+    # A client the shell has never seen, and an app that is not registered, are dropped rather than refused.
+    unknown_client = {**_TOUR_REPORTS[0], "client_id": "a-client-nobody-arrived-as"}
+    assert client.post("/api/onboarding-activity", json=unknown_client).status_code == 204
+    for page_report in _TOUR_REPORTS[4:]:
+        unregistered = {**page_report, "app": "no-such-app"}
+        assert client.post("/api/onboarding-activity", json=unregistered).status_code == 204
+
+    assert _shell(app).activity.read_events() == []
+
+
+def test_the_owners_first_arrival_is_written_once_and_a_visitors_never(client: FlaskClient, app: Flask) -> None:
+    """Section 6: one ``owner_arrived`` per workspace, naming the first client the owner's page loaded in; a
+    visitor's arrival before it, and every arrival after it, writes none."""
+    # A new workspace: its first boot left the mark.
+    _shell(app).state_directory.mkdir(parents=True, exist_ok=True)
+    (_shell(app).state_directory / LOG_OWNER_ARRIVAL_FILENAME).touch()
+    _arrive(client, "bob-laptop", _BOB)
+    assert _events_of(app, "owner_arrived") == []
+
+    owners_client_id = _arrive(client, "owner-laptop", None)["client_id"]
+    _arrive(client, "owner-laptop", None)
+    _arrive(client, "owner-phone", _OWNER)
+    _arrive(client, "alice-laptop", _ALICE)
+
+    assert _events_of(app, "owner_arrived") == [{"type": "owner_arrived", "client_id": owners_client_id}]
+
+
+def test_a_workspace_that_began_before_owner_arrivals_were_logged_never_writes_one(
+    client: FlaskClient, app: Flask
+) -> None:
+    """Section 6: a workspace whose first boot left no ``log_owner_arrival`` (one an update brought to this build)
+    writes no ``owner_arrived``, and its owner's first arrival settles that, so a mark that turns up later does not
+    change it."""
+    _arrive(client, "owner-laptop", None)
+    (_shell(app).state_directory / LOG_OWNER_ARRIVAL_FILENAME).touch()
+    _arrive(client, "owner-phone", _OWNER)
+
+    assert _events_of(app, "owner_arrived") == []
+    assert _shell(app).onboarding_facts.read().owner_arrival == OwnerArrival.NEVER_WRITTEN
+
+
+def test_a_message_and_each_window_event_say_whether_their_client_is_the_owners(
+    client: FlaskClient, app: Flask
+) -> None:
+    """Section 6: ``is_owner`` is true for the owner's client, false for a signed-in visitor's, and null for an
+    event that names no client; a message's is the reporting app's word, null when it gave none."""
+    owners = _arrive(client, "owner-laptop", None)["client_id"]
+    bobs = _arrive(client, "bob-laptop", _BOB)["client_id"]
+    bobs_desktop = _shell(app).active_desktop_of_client(bobs)
+    by_owner = _open_window(client, "files", "/one/", client_id=owners).get_json()["window"]["id"]
+    by_bob = client.post(
+        f"/api/desktops/{bobs_desktop}/windows", json={"app": "files", "path": "/two/", "client_id": bobs}
+    ).get_json()["window"]["id"]
+    by_nobody = _op(client, "open", {"app": "files", "path": "/three/"}, None).get_json()["window_id"]
+    for client_id, window_id in ((owners, by_owner), (bobs, by_bob)):
+        assert _heartbeat_with_input(client, client_id, [{"window_id": window_id, "app": "files"}]).status_code == 200
+    assert client.post(f"/api/desktops/home/windows/{by_owner}/close", json={"client_id": owners}).status_code == 204
+    assert (
+        client.post(f"/api/desktops/{bobs_desktop}/windows/{by_bob}/close", json={"client_id": bobs}).status_code
+        == 204
+    )
+    assert client.post(f"/api/desktops/home/windows/{by_nobody}/close").status_code == 204
+    for is_owner in (True, False, None):
+        report = message_report(owners, "home", "chat", "agent-1", "hello", is_owner=is_owner)
+        assert client.post("/api/client-activity", json=report.model_dump(mode="json")).status_code == 204
+    older_senders = {name: value for name, value in report.model_dump(mode="json").items() if name != "is_owner"}
+    assert client.post("/api/client-activity", json=older_senders).status_code == 204
+
+    def owner_flags(event_type: str) -> list[tuple[str, bool | None]]:
+        return [(event["client_id"], event["is_owner"]) for event in _events_of(app, event_type)]
+
+    assert owner_flags("window_opened") == [(owners, True), (bobs, False), ("", None)]
+    assert owner_flags("window_input") == [(owners, True), (bobs, False)]
+    assert owner_flags("window_closed") == [(owners, True), (bobs, False), ("", None)]
+    assert owner_flags("message") == [(owners, True), (owners, False), (owners, None), (owners, None)]
+
+
+def _item_done(item_id: str) -> dict[str, str]:
+    """A ``checklist_item_done`` as the shell writes it: the item, the checklist's app, and no client."""
+    return {"type": "checklist_item_done", "client_id": "", "app": "onboarding-checklist", "item_id": item_id}
+
+
+def _write_user_built_app(repo_root: Path, package: str, name: str) -> None:
+    """A package under ``repo_root`` that its user scaffolded: one the root project does not list, with a manifest."""
+    write_repo_file(repo_root, "pyproject.toml", '[project]\nname = "workspace"\nversion = "0.1.0"\n')
+    write_repo_file(
+        repo_root, f"system/apps/{package}/pyproject.toml", f'[project]\nname = "{name}"\nversion = "0.1.0"\n'
+    )
+    write_app_manifest(repo_root, package, f'name = "{name}"\ndisplay_name = "{name}"\nicon = "icon.svg"\n', True)
+
+
+def test_an_onboarding_item_and_a_user_built_app_are_each_written_once_when_first_found(
+    client: FlaskClient, app: Flask, tmp_path: Path
+) -> None:
+    """Section 6: a ``checklist_item_done`` for each onboarding item the first time the shell finds it done, and a
+    ``user_app_built`` for each app the user built the first time the registry holds it as an app a person can
+    open; a later look writes neither again."""
+    shell = _shell(app)
+    shell.record_onboarding_facts()
+    assert _events_of(app, "checklist_item_done", "user_app_built") == []
+
+    mark(Marker.SECOND_CHAT_STARTED)
+    shell.record_onboarding_facts()
+    shell.record_onboarding_facts()
+    new_chat_done = _item_done("new_chat")
+    assert _events_of(app, "checklist_item_done", "user_app_built") == [new_chat_done]
+
+    # The app is on disk and registered while it is still a UI sketch, which is not yet an app a person can open.
+    _write_user_built_app(tmp_path / "repo", "todo_list", "todo-list")
+    write_two_app_registry(tmp_path, registry_row_toml("todo-list", "http://localhost:8123", is_internal=True))
+    shell.inventory.reload_registry()
+    assert _events_of(app, "checklist_item_done", "user_app_built") == [new_chat_done]
+
+    # The registry change itself has the shell look: nothing else is called here.
+    write_two_app_registry(tmp_path, registry_row_toml("todo-list", "http://localhost:8123"))
+    shell.inventory.reload_registry()
+    assert _events_of(app, "checklist_item_done", "user_app_built") == [
+        new_chat_done,
+        {"type": "user_app_built", "app": "todo-list"},
+        _item_done("build_app"),
+    ]
+
+    # The app unregistered and registered again, and an arrival, find nothing new.
+    write_two_app_registry(tmp_path)
+    shell.inventory.reload_registry()
+    write_two_app_registry(tmp_path, registry_row_toml("todo-list", "http://localhost:8123"))
+    shell.inventory.reload_registry()
+    _arrive(client, "owner-laptop", None)
+    assert len(_events_of(app, "checklist_item_done", "user_app_built")) == 3
+    assert json.loads((tmp_path / "state" / ONBOARDING_FACTS_FILENAME).read_text()) == {
+        "version": 1,
+        "done_item_ids": ["new_chat", "build_app"],
+        "built_app_names": ["todo-list"],
+        "owner_arrival": "never_written",
+    }
+
+
+def test_a_started_shell_writes_an_item_done_when_its_marker_is_set_and_one_found_done_as_a_client_arrives(
+    client: FlaskClient, app: Flask
+) -> None:
+    """The shell watches the marker directory, so an item whose marker another program sets is written without
+    anything asking the shell; and an arrival looks too, which covers a marker the watch did not see."""
+    shell = _shell(app)
+    mark(Marker.PERMISSION_REQUEST_FILED)
+    _arrive(client, "owner-laptop", None)
+    connect_data_done = _item_done("connect_data")
+    assert _events_of(app, "checklist_item_done") == [connect_data_done]
+
+    shell.start()
+    try:
+        mark(Marker.SECOND_CHAT_STARTED)
+        wait_for(
+            lambda: len(_events_of(app, "checklist_item_done")) == 2,
+            timeout=10.0,
+            error_message="the item was never written as done after its marker was set",
+        )
+    finally:
+        shell.stop()
+
+    assert _events_of(app, "checklist_item_done") == [
+        connect_data_done,
+        _item_done("new_chat"),
+    ]
+
+
+def test_each_provider_report_is_written_as_an_event_and_only_from_loopback(client: FlaskClient, app: Flask) -> None:
+    """Section 6: the chat app's reports of the provider accounts, as counts and a lane; the provider page is left
+    connected when an account is, skipped otherwise. A client the shell has never seen is not named."""
+    _register_client(app, "c1", "home")
+    signed_in = {"account_seq": 3, "credential_kind": "subscription"}
+    reports: list[dict[str, Any]] = [
+        {"kind": "provider_step_shown", "client_id": "c1", "account_count": 0},
+        {"kind": "provider_connected", "lane": "anthropic", "is_new_account": True, "account_count": 1, **signed_in},
+        {"kind": "provider_connected", "lane": "anthropic", "is_new_account": False, "account_count": 1, **signed_in},
+        {"kind": "provider_step_done", "client_id": "c1", "account_count": 1},
+        {"kind": "provider_disconnected", "lane": "anthropic", "account_count": 0, **signed_in},
+        # A chat app from before the account's seq and credential kind were reported.
+        {"kind": "provider_connected", "lane": "openai", "is_new_account": True, "account_count": 1},
+        {"kind": "provider_step_done", "client_id": "a-client-nobody-arrived-as", "account_count": 0},
+    ]
+    for report in reports:
+        assert client.post("/api/provider-activity", json=report).status_code == 204
+    assert client.post("/api/provider-activity", json=reports[0], environ_base=_NOT_LOOPBACK).status_code == 403
+
+    assert _events_of(
+        app, "provider_step_shown", "provider_connected", "provider_step_done", "provider_disconnected"
+    ) == [
+        {"type": "provider_step_shown", "client_id": "c1", "connected_account_count": 0},
+        {"type": "provider_connected", "lane": "anthropic", "is_new_account": True, "account_count": 1, **signed_in},
+        {"type": "provider_connected", "lane": "anthropic", "is_new_account": False, "account_count": 1, **signed_in},
+        {"type": "provider_step_done", "client_id": "c1", "outcome": "connected", "connected_account_count": 1},
+        {"type": "provider_disconnected", "lane": "anthropic", "account_count": 0, **signed_in},
+        {
+            "type": "provider_connected",
+            "lane": "openai",
+            "is_new_account": True,
+            "account_count": 1,
+            "account_seq": 0,
+            "credential_kind": "unknown",
+        },
+        {"type": "provider_step_done", "client_id": "", "outcome": "skipped", "connected_account_count": 0},
+    ]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        pytest.param({"kind": "provider_renamed", "account_count": 1}, id="a kind this shell does not know"),
+        pytest.param({"kind": "provider_connected", "account_count": 1}, id="a sign-in with no lane"),
+        pytest.param(
+            {"kind": "provider_connected", "lane": "my-own-provider", "account_count": 1}, id="a lane outside the set"
+        ),
+        pytest.param(
+            {"kind": "provider_connected", "lane": "openai", "account_count": 1, "display": "someone@example.com"},
+            id="an account's name",
+        ),
+        pytest.param({"kind": "provider_step_done", "account_count": -1}, id="a negative count"),
+        pytest.param(
+            {"kind": "provider_connected", "lane": "openai", "account_count": 1, "credential_kind": "oauth"},
+            id="a credential kind outside the set",
+        ),
+        pytest.param(
+            {"kind": "provider_connected", "lane": "openai", "account_count": 1, "account_seq": -1},
+            id="a negative seq",
+        ),
+    ],
+)
+def test_a_provider_report_with_anything_outside_its_fixed_sets_is_refused_and_writes_nothing(
+    client: FlaskClient, app: Flask, report: dict[str, Any]
+) -> None:
+    assert client.post("/api/provider-activity", json=report).status_code == 400
+    assert _shell(app).activity.read_events() == []
+
+
+def test_a_first_chat_pick_is_written_by_its_id_and_only_from_loopback(client: FlaskClient, app: Flask) -> None:
+    """Section 6: the chat app's report of a suggestion picked in the first conversation, by the suggestion's id. A
+    client the shell has never seen is not named, and a report that says nothing of the sender is written as
+    ``null``."""
+    _register_client(app, "c1", "home")
+    reports: list[dict[str, Any]] = [
+        {"suggestion_id": "start-learn", "client_id": "c1", "is_owner": True},
+        {"suggestion_id": "idea-3", "client_id": "a-client-nobody-arrived-as", "is_owner": False},
+        {"suggestion_id": "something-else"},
+    ]
+    for report in reports:
+        assert client.post("/api/first-chat-activity", json=report).status_code == 204
+    assert client.post("/api/first-chat-activity", json=reports[0], environ_base=_NOT_LOOPBACK).status_code == 403
+
+    assert _events_of(app, "first_chat_suggestion_clicked") == [
+        {"type": "first_chat_suggestion_clicked", "client_id": "c1", "suggestion_id": "start-learn", "is_owner": True},
+        {"type": "first_chat_suggestion_clicked", "client_id": "", "suggestion_id": "idea-3", "is_owner": False},
+        {
+            "type": "first_chat_suggestion_clicked",
+            "client_id": "",
+            "suggestion_id": "something-else",
+            "is_owner": None,
+        },
+    ]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        pytest.param({"suggestion_id": "Get ideas for what to make"}, id="the suggestion's words"),
+        pytest.param({"suggestion_id": "generated-1"}, id="a generated next-step suggestion"),
+        pytest.param({"suggestion_id": "build_app"}, id="a new-chat suggestion"),
+        pytest.param({"suggestion_id": "idea-0"}, id="an idea before the first"),
+        pytest.param({"client_id": "c1"}, id="no suggestion"),
+        pytest.param({"suggestion_id": "show-ideas", "label": "Show me some ideas"}, id="the label beside the id"),
+    ],
+)
+def test_a_first_chat_report_outside_the_fixed_set_is_refused_and_writes_nothing(
+    client: FlaskClient, app: Flask, report: dict[str, Any]
+) -> None:
+    assert client.post("/api/first-chat-activity", json=report).status_code == 400
+    assert _shell(app).activity.read_events() == []
+
+
+def test_a_log_that_cannot_be_written_fails_no_close_and_no_report(client: FlaskClient, app: Flask) -> None:
+    """The log is a record beside what happened: with a directory where its file goes, a window still closes and
+    the onboarding and provider reports are still answered."""
+    _register_client(app, "c1", "home")
+    activity = _shell(app).activity
+    activity.events_path.mkdir(parents=True)
+    window = _open_window(client, "files", "/").get_json()["window"]["id"]
+
+    assert client.post(f"/api/desktops/home/windows/{window}/close", json={"client_id": "c1"}).status_code == 204
+    assert _desktop_windows(client) == []
+    assert client.post("/api/onboarding-activity", json=_TOUR_REPORTS[0]).status_code == 204
+    connected = {"kind": "provider_connected", "lane": "anthropic", "is_new_account": True, "account_count": 1}
+    assert client.post("/api/provider-activity", json=connected).status_code == 204
+
+    activity.events_path.rmdir()
+    assert activity.read_events() == []
+
+
 def test_client_activity_is_appended_with_its_desktop(client: FlaskClient, app: Flask) -> None:
     message = {
         "client_id": "c1",
@@ -287,10 +801,10 @@ def test_a_bubble_reaches_every_window_but_the_speakers_own_clients(
 ) -> None:
     """Bob's laptop arrived as Bob and the owner's as the owner (unshared, so under the synthetic key); Bob's bubble
     is sent to the owner's window and to a window that has not registered yet, and not to Bob's own."""
-    assert client.post("/api/clients/bob-laptop/arrive", headers=identity_headers(_BOB_IDENTITY)).status_code == 200
-    assert client.post("/api/clients/owner-laptop/arrive").status_code == 200
+    bob_client_id = _arrive(client, "bob-laptop", _BOB_IDENTITY)["client_id"]
+    _arrive(client, "owner-laptop", None)
     bobs = broadcaster.register()
-    broadcaster.set_client_info(bobs, "bob-laptop", "home")
+    broadcaster.set_client_info(bobs, bob_client_id, "home")
     owners = broadcaster.register()
     broadcaster.set_client_info(owners, "owner-laptop", "home")
     unregistered = broadcaster.register()
@@ -367,6 +881,7 @@ def test_a_preview_shell_refuses_only_the_verbs_that_reach_the_live_workspace(
         ]
     assert [refusal.status_code for refusal in refusals] == [403, 403, 403, 403]
     assert all("preview" in refusal.get_json()["detail"] for refusal in refusals)
+    assert all(refusal.get_json()["routine"] is True for refusal in refusals)
     assert fake_supervisor.statename_by_program.get("plain") is None
     assert received == []
     _register_client(application, "c1", "home")
@@ -827,8 +1342,7 @@ def test_a_gone_messaging_client_keeps_its_op_from_another_users_connected_clien
     owner_window = _register_client(app, "c7", "home")
     shell.activity.append_message(message_report("c7", "home", "chat", "agent-1", "build me a calculator"))
     shell.broadcaster.unregister(owner_window)
-    _arrive(client, "c-alice", _ALICE)
-    _register_client(app, "c-alice", "alice")
+    _register_client(app, _arrive(client, "c-alice", _ALICE)["client_id"], "alice")
 
     assert _op(client, "open", {"app": "files"}, requester).get_json()["client_id"] == "c7"
 
@@ -1007,6 +1521,66 @@ def test_a_pinned_window_first_shows_at_the_pinned_frame_and_a_restore_writes_it
     (written,) = client.get("/api/placements/home?client=c1").get_json()["placements"]
     assert written["is_minimized"] is False
     assert written["frame"] == {"x": 0.05, "y": 0.05, "width": 0.9, "height": 0.9}
+
+
+def test_a_pinned_window_first_shows_centred_at_its_largest_size_on_a_large_backdrop(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """Each client reads the pinned window it never placed at the pinned frame for the backdrop it reported: one
+    with room to spare centred at the largest size, one without at the pinned frame; an agent's restore then writes
+    the frame that client read."""
+    app = _pinned_shell(tmp_path, broadcaster)
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    _register_client(app, "c2", "home")
+    assert client.post("/api/clients/c1/viewport", json={"width": 2800, "height": 2000}).status_code == 200
+    assert client.post("/api/clients/c2/viewport", json={"width": 1200, "height": 708}).status_code == 200
+    (pinned,) = client.get("/api/desktops").get_json()["desktops"][0]["windows"]
+    centred = {"x": 0.25, "y": 0.25, "width": 0.5, "height": 0.5}
+    (large,) = client.get("/api/placements/home?client=c1").get_json()["placements"]
+    assert (large["frame"], large["is_minimized"]) == (centred, True)
+    (small,) = client.get("/api/placements/home?client=c2").get_json()["placements"]
+    assert small["frame"] == {"x": 0.05, "y": 0.05, "width": 0.9, "height": 0.9}
+    answer = client.post(
+        "/api/layout/broadcast",
+        json={"op": "restore", "args": {"window": pinned["id"], "client": "c1"}, "requester": None},
+    )
+    assert answer.status_code == 200
+    (written,) = client.get("/api/placements/home?client=c1").get_json()["placements"]
+    assert (written["frame"], written["is_minimized"]) == (centred, False)
+
+
+_CORNER_PANEL = WindowSettings(opens_at=WindowOpensAt.BOTTOM_LEFT, open_width=260, open_height=220)
+
+
+def test_a_window_whose_app_declares_its_open_frame_opens_and_first_shows_there_for_each_clients_backdrop(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """Desktop contracts.md sections 4.2 and 5: an open places the window at its app's open frame for the opening
+    client's backdrop; a client that never placed it reads it there for its own backdrop, minimized, and an agent's
+    restore writes that frame; a client that reported no backdrop reads no placement for it."""
+    registry_path = write_two_app_registry(
+        tmp_path, registry_row_toml("panel", "http://localhost:7003", window=_CORNER_PANEL)
+    )
+    app = shell_application(tmp_path, build_inventory(registry_path, broadcaster), broadcaster)
+    client = app.test_client()
+    for client_id in ("c1", "c2", "c3"):
+        _register_client(app, client_id, "home")
+    assert client.post("/api/clients/c1/viewport", json={"width": 1000, "height": 800}).status_code == 200
+    assert client.post("/api/clients/c2/viewport", json={"width": 1280, "height": 672}).status_code == 200
+
+    window_id = _open_window(client, "panel", "/").get_json()["window"]["id"]
+
+    c1_corner = open_frame(_CORNER_PANEL, BackdropSize(width=1000, height=800), 0).model_dump(mode="json")
+    c2_corner = open_frame(_CORNER_PANEL, BackdropSize(width=1280, height=672), 0).model_dump(mode="json")
+    (opened,) = _placements(client, "c1")
+    assert (opened["window_id"], opened["frame"], opened["is_minimized"]) == (window_id, c1_corner, False)
+    (first_read,) = _placements(client, "c2")
+    assert (first_read["frame"], first_read["is_minimized"]) == (c2_corner, True)
+    assert _op(client, "restore", {"window": window_id, "client": "c2"}, None).status_code == 200
+    (written,) = _placements(client, "c2")
+    assert (written["frame"], written["is_minimized"]) == (c2_corner, False)
+    assert _placements(client, "c3") == []
 
 
 def test_an_independent_window_keeps_a_path_per_client_and_its_shared_path_stays_the_home_path(
@@ -1198,7 +1772,7 @@ def test_the_default_desktop_is_seeded_from_the_registry_on_the_first_read(clien
     (home,) = desktops
     assert home["name"] == "Home" and home["wallpaper"] is None and "sharing" not in home
     assert home["windows"] == []
-    assert home["shortcuts"] == [
+    assert [{key: shortcut[key] for key in ("target", "mode", "cell")} for shortcut in home["shortcuts"]] == [
         {
             "target": {"kind": "launch", "app": "terminal", "launch": "new"},
             "mode": "new",
@@ -1650,6 +2224,40 @@ def test_an_op_targets_the_named_desktop_and_load_switches_the_client(client: Fl
     assert loaded.status_code == 200 and loaded.get_json()["desktop_id"] == "home"
     assert _op(client, "load", {"desktop": "Nowhere"}, requester).status_code == 404
     assert _op(client, "load", {}, requester).status_code == 400
+
+
+def test_a_shortcut_is_answered_with_what_its_app_and_launch_path_are_called_kept_beside_the_desktops(
+    client: FlaskClient, tmp_path: Path
+) -> None:
+    """A window still showing a shortcut whose app has since left the app list names it by these; they live in a
+    file of their own, since a shell from before them still reads the desktops file and refuses a key it does not
+    know."""
+    # The seeded shortcuts carry their names from the first read.
+    (home,) = client.get("/api/desktops").get_json()["desktops"]
+    assert [(shortcut["app_display_name"], shortcut["launch_label"]) for shortcut in home["shortcuts"]] == [
+        ("Terminal", "New terminal"),
+        ("Files", "Files"),
+    ]
+    answer = client.post(
+        "/api/desktops/home/shortcuts",
+        json={
+            "target": {"kind": "launch", "app": "terminal", "launch": "new"},
+            "mode": "new",
+            "cell": {"column": 3, "row": 0},
+        },
+    )
+    assert answer.status_code == 200
+    (terminal,) = [shortcut for shortcut in answer.get_json()["shortcuts"] if shortcut["target"]["app"] == "terminal"]
+    assert (terminal["app_display_name"], terminal["launch_label"], terminal["cell"]) == (
+        "Terminal",
+        "New terminal",
+        {"column": 3, "row": 0},
+    )
+
+    (desktops_file,) = tmp_path.rglob("desktops.json")
+    for desktop in json.loads(desktops_file.read_text())["desktops"]:
+        for shortcut in desktop["shortcuts"]:
+            assert set(shortcut) == {"target", "mode", "cell"}
 
 
 def test_shortcut_and_wallpaper_ops_edit_the_target_desktop(client: FlaskClient, app: Flask) -> None:
@@ -2417,6 +3025,81 @@ def test_a_forced_placement_verb_brings_the_window_back_onto_its_own_desktop(
     assert "active_desktop_changed" not in [message["type"] for message in drain_messages(client_queue)]
 
 
+_PANEL_ROW = registry_row_toml("panel", "http://localhost:7003", window=WindowSettings(can_maximize=False))
+
+
+def _shell_with_a_panel_that_cannot_maximize(tmp_path: Path, broadcaster: WebSocketBroadcaster) -> Flask:
+    """The shell over the two-app registry plus a ``panel`` app declaring ``can_maximize = false``."""
+    registry_path = write_two_app_registry(tmp_path, _PANEL_ROW)
+    return shell_application(tmp_path, build_inventory(registry_path, broadcaster), broadcaster)
+
+
+@pytest.mark.parametrize(
+    ("op", "extra"),
+    [
+        pytest.param("maximize", {}, id="maximize"),
+        *(pytest.param("place", {"state": state.value}, id=f"place-{state.value}") for state in PLACEABLE_STATES),
+    ],
+)
+def test_an_op_setting_a_state_on_a_window_that_cannot_maximize_is_refused_and_changes_nothing(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, op: str, extra: dict[str, Any]
+) -> None:
+    """Desktop contracts.md section 10: the op is refused with 400, forced or not, the layout file is left as it was,
+    and the client hears nothing."""
+    app = _shell_with_a_panel_that_cannot_maximize(tmp_path, broadcaster)
+    client = app.test_client()
+    client_queue = _register_client(app, "c1", "home")
+    window_id = _open_window(client, "panel", "/").get_json()["window"]["id"]
+    layout_file = _shell(app).state_directory / "placements" / "home" / "c1.json"
+    stored_before = layout_file.read_text()
+    drain_messages(client_queue)
+
+    refused = _op(client, op, {"window": window_id, "client": "c1", **extra}, None)
+    forced = _op(client, op, {"window": window_id, "client": "c1", "force": True, **extra}, None)
+
+    assert (refused.status_code, forced.status_code) == (400, 400)
+    assert window_id in refused.get_json()["detail"] and "can_maximize = false" in refused.get_json()["detail"]
+    assert layout_file.read_text() == stored_before
+    assert drain_messages(client_queue) == []
+
+
+def test_a_window_that_cannot_maximize_is_still_placed_at_a_frame_beside_windows_that_maximize(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    app = _shell_with_a_panel_that_cannot_maximize(tmp_path, broadcaster)
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    panel_id = _open_window(client, "panel", "/").get_json()["window"]["id"]
+    terminal_id = _open_window(client, "terminal", "/?session=t1").get_json()["window"]["id"]
+    frame = {"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4}
+
+    placed = _op(client, "place", {"window": panel_id, "client": "c1", "frame": frame}, None)
+    maximized = _op(client, "maximize", {"window": terminal_id, "client": "c1"}, None)
+
+    assert (placed.status_code, maximized.status_code) == (200, 200)
+    assert [
+        (placement["window_id"], placement["state"], placement["frame"]) for placement in _placements(client, "c1")
+    ][0] == (panel_id, "NORMAL", frame)
+    assert _placement_of(client, terminal_id)["state"] == "MAXIMIZED"
+
+
+def test_a_window_whose_app_left_the_registry_is_maximized_like_a_standard_window(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    app = _shell_with_a_panel_that_cannot_maximize(tmp_path, broadcaster)
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    window_id = _open_window(client, "panel", "/").get_json()["window"]["id"]
+    refused = _op(client, "maximize", {"window": window_id, "client": "c1"}, None)
+
+    write_two_app_registry(tmp_path)
+    _shell(app).inventory.reload_registry()
+    maximized = _op(client, "maximize", {"window": window_id, "client": "c1"}, None)
+
+    assert (refused.status_code, maximized.status_code) == (400, 200)
+    assert _placement_of(client, window_id)["state"] == "MAXIMIZED"
+
+
 @pytest.mark.parametrize(
     ("op", "args", "status"),
     [
@@ -2649,17 +3332,21 @@ _OWNER = RequestIdentity(owner=True, user_id="user-owner", email="owner@example.
 def test_a_client_arriving_under_a_user_id_that_could_not_name_a_file_is_refused(client: FlaskClient) -> None:
     headers = identity_headers(RequestIdentity(owner=False, user_id="bob smith/.."))
 
-    response = client.post("/api/clients/bob-laptop/arrive", headers=headers)
+    response = client.post("/api/browsers/bob-laptop/arrive", headers=headers)
 
     assert response.status_code == 400
     assert response.get_json() == {"detail": "invalid user id 'bob smith/..'"}
 
 
-def _arrive(client: FlaskClient, client_id: str, identity: RequestIdentity | None) -> dict[str, Any]:
+def _arrive(client: FlaskClient, browser_id: str, identity: RequestIdentity | None) -> dict[str, Any]:
     headers = {} if identity is None else identity_headers(identity)
-    response = client.post(f"/api/clients/{client_id}/arrive", headers=headers)
+    response = client.post(f"/api/browsers/{browser_id}/arrive", headers=headers)
     assert response.status_code == 200, response.get_data(as_text=True)
     return response.get_json()
+
+
+def _client_of(browser_id: str, identity: RequestIdentity) -> str:
+    return str(client_id_of_browser(BrowserId(browser_id), identity))
 
 
 def test_an_arrival_before_the_registry_is_read_lands_nowhere_and_records_nothing(
@@ -2672,11 +3359,12 @@ def test_an_arrival_before_the_registry_is_read_lands_nowhere_and_records_nothin
     )
     app = shell_application(tmp_path, unread, broadcaster)
     assert _arrive(app.test_client(), "c-early", _ALICE) == {
+        "client_id": _client_of("c-early", _ALICE),
         "desktop_id": None,
         "created_desktop": None,
         "replaced_desktop_name": None,
     }
-    assert _shell(app).clients.get_client("c-early") is None
+    assert _shell(app).clients.list_clients() == []
     assert _shell(app).users.list_users() == []
     assert _shell(app).list_desktops() == []
 
@@ -2685,6 +3373,7 @@ def test_the_owner_and_an_anonymous_client_arrive_on_their_recorded_desktop_or_t
     client: FlaskClient, app: Flask
 ) -> None:
     assert _arrive(client, "c-new", None) == {
+        "client_id": "c-new",
         "desktop_id": "home",
         "created_desktop": None,
         "replaced_desktop_name": None,
@@ -2699,17 +3388,151 @@ def test_the_owner_and_an_anonymous_client_arrive_on_their_recorded_desktop_or_t
     assert new_client is not None and new_client.active_desktop == "home" and new_client.user_id is None
 
 
-def test_a_browser_that_last_arrived_as_the_owner_is_no_returning_client_of_a_visitor(
+def test_one_browser_is_a_client_of_their_own_for_each_person_who_arrives_in_it(
     client: FlaskClient, app: Flask
 ) -> None:
-    _arrive(client, "c-alice", _ALICE)
-    _record_client(app, "c-alice", "home")
-    # The owner signs in on that browser: the record forgets the visitor and lands where the owner was.
-    assert _arrive(client, "c-alice", _OWNER)["desktop_id"] == "home"
-    record = _shell(app).clients.get_client("c-alice")
+    """A browser whose user switches accounts names itself by one id whoever is signed in. Each person's view
+    there (the desktop they are on, their layouts) is a client of their own, so nobody lands where another left
+    the browser."""
+    shell = _shell(app)
+    alices = _arrive(client, "c-shared", _ALICE)
+    assert alices["desktop_id"] == "alice" and alices["client_id"] != "c-shared"
+    opened = _open_window(client, "terminal", "/?session=terminal-1", client_id=alices["client_id"])
+    assert opened.status_code == 201
+
+    # The owner signs in on that browser: they land on the first desktop, not on the one made for her.
+    owners = _arrive(client, "c-shared", _OWNER)
+    assert owners["client_id"] == "c-shared" and owners["desktop_id"] == "home"
+    # Before the workspace's proxies name an account for the owner, the owner is that same client.
+    assert _arrive(client, "c-shared", None)["client_id"] == "c-shared"
+    # Her layout of the desktop they both open is not the owner's.
+    assert [placement["window_id"] for placement in _placements(client, alices["client_id"])] == [
+        opened.get_json()["window"]["id"]
+    ]
+    assert _placements(client, "c-shared") == []
+
+    # Each comes back to where they were in that browser, whoever used it in between.
+    client.post("/api/desktops", json={"name": "Research", "color": "#12B5A5", "glyph": 4})
+    _record_client(app, "c-shared", "research")
+    _record_client(app, alices["client_id"], "home")
+    assert _arrive(client, "c-shared", _ALICE)["desktop_id"] == "home"
+    assert _arrive(client, "c-shared", _OWNER)["desktop_id"] == "research"
+    alices_record = shell.clients.get_client(alices["client_id"])
+    owners_record = shell.clients.get_client("c-shared")
+    assert alices_record is not None and alices_record.participant == "user:user-alice"
+    assert owners_record is not None and owners_record.user_id is None
+
+    # Another visitor there is a third client, and hers in another browser a fourth.
+    client_ids = {
+        "c-shared",
+        alices["client_id"],
+        _arrive(client, "c-shared", _BOB)["client_id"],
+        _arrive(client, "c-alice-phone", _ALICE)["client_id"],
+    }
+    assert len(client_ids) == 4
+
+
+def test_a_page_learns_its_client_without_arriving(client: FlaskClient, app: Flask) -> None:
+    """The lookup answers the client an arrival would, and records nothing: a page whose arrival failed still runs
+    as the right client."""
+    for identity in (_ALICE, _OWNER):
+        looked_up = client.get("/api/browsers/c-laptop/client", headers=identity_headers(identity))
+        assert looked_up.status_code == 200
+        assert looked_up.get_json() == {"client_id": _client_of("c-laptop", identity)}
+    assert client.get("/api/browsers/c-laptop/client").get_json() == {"client_id": "c-laptop"}
+    assert _shell(app).clients.list_clients() == []
+    assert _arrive(client, "c-laptop", _ALICE)["client_id"] == _client_of("c-laptop", _ALICE)
+    refused = client.get("/api/browsers/c%20laptop/client")
+    assert refused.status_code == 400 and refused.get_json() == {"detail": "invalid browser id 'c laptop'"}
+
+
+def test_nobody_arrives_as_the_browser_another_persons_client_id_would_name(client: FlaskClient, app: Flask) -> None:
+    """A client id is public (every page reads the clients), so sending a visitor's as a browser id must not hand
+    the owner her record or move it: the shell refuses an id it derived wherever a browser id is read."""
+    alices_client_id = _arrive(client, "c-laptop", _ALICE)["client_id"]
+    _record_client(app, alices_client_id, "home")
+    before = _shell(app).clients.get_client(alices_client_id)
+
+    for identity in (_OWNER, _BOB, _ALICE):
+        headers = identity_headers(identity)
+        assert client.post(f"/api/browsers/{alices_client_id}/arrive", headers=headers).status_code == 400
+        assert client.get(f"/api/browsers/{alices_client_id}/client", headers=headers).status_code == 400
+
+    assert _shell(app).clients.list_clients() == [before]
+
+
+_REPORTS_PATH = StoredWindowPath(path=WindowPath("/reports"), title=WindowTitle("Reports"))
+
+
+def _record_shared_client_of_alice(client: FlaskClient, app: Flask, desktop_id: str) -> str:
+    """A browser's one record as a shell from before per-person clients left it when Alice arrived last: under the
+    browser's own id, naming her, with the layout and the window path she had there. Answers her window's id."""
+    shell = _shell(app)
+    shell.clients.record_arrival(
+        ClientId("c-old"), UserId("user-alice"), ParticipantKey("user:user-alice"), DesktopId(desktop_id), TEST_NOW
+    )
+    window_id = _open_window(client, "files", "/", client_id="c-old").get_json()["window"]["id"]
+    shell.window_paths.set_path(ClientId("c-old"), WindowId(window_id), _REPORTS_PATH, lambda: {WindowId(window_id)})
+    return window_id
+
+
+def _window_paths(app: Flask, client_id: str, window_id: str) -> dict[WindowId, StoredWindowPath]:
+    return _shell(app).window_paths.read_paths(ClientId(client_id), {WindowId(window_id)})
+
+
+def test_a_visitors_client_from_before_per_person_clients_is_still_hers_when_she_returns(
+    client: FlaskClient, app: Flask
+) -> None:
+    _arrive(client, "c-alice-phone", _ALICE)
+    window_id = _record_shared_client_of_alice(client, app, "home")
+
+    arrival = _arrive(client, "c-old", _ALICE)
+
+    # A returning client: she lands where that browser was, with the layout and the window path she had there.
+    assert arrival["desktop_id"] == "home"
+    assert [placement["window_id"] for placement in _placements(client, arrival["client_id"])] == [window_id]
+    assert _window_paths(app, arrival["client_id"], window_id) == {window_id: _REPORTS_PATH}
+    assert _shell(app).clients.get_client("c-old") is None
+
+
+def test_the_owner_gets_a_client_of_their_own_in_a_browser_a_visitor_used_before_per_person_clients(
+    client: FlaskClient, app: Flask
+) -> None:
+    _arrive(client, "c-alice-phone", _ALICE)
+    window_id = _record_shared_client_of_alice(client, app, "alice")
+
+    arrival = _arrive(client, "c-old", _OWNER)
+
+    assert arrival["client_id"] == "c-old" and arrival["desktop_id"] == "home"
+    assert _placements(client, "c-old") == []
+    record = _shell(app).clients.get_client("c-old")
     assert record is not None and record.user_id is None
-    # The visitor signing in again there is not returning to a desktop of theirs: they land on their own.
-    assert _arrive(client, "c-alice", _ALICE)["desktop_id"] == "alice"
+    # What the browser held is kept as her client of it, for when she signs in there again.
+    alices_client_id = _client_of("c-old", _ALICE)
+    assert [placement["window_id"] for placement in _placements(client, alices_client_id)] == [window_id]
+    assert _window_paths(app, alices_client_id, window_id) == {window_id: _REPORTS_PATH}
+    assert _window_paths(app, "c-old", window_id) == {}
+    assert _arrive(client, "c-old", _ALICE)["desktop_id"] == "alice"
+
+
+def test_a_visitors_newer_client_of_a_browser_is_kept_over_one_from_before_per_person_clients(
+    client: FlaskClient, app: Flask
+) -> None:
+    """A workspace that went back to an older shell and came forward again holds both: her client of the browser,
+    and the browser's one record the older shell wrote when she arrived in it."""
+    alices_client_id = _arrive(client, "c-old", _ALICE)["client_id"]
+    window_id = _record_shared_client_of_alice(client, app, "home")
+
+    assert _arrive(client, "c-old", _ALICE) == {
+        "client_id": alices_client_id,
+        "desktop_id": "alice",
+        "created_desktop": None,
+        "replaced_desktop_name": None,
+    }
+    assert _placements(client, alices_client_id) == []
+    assert _shell(app).clients.get_client("c-old") is None
+    assert _placements(client, "c-old") == []
+    assert _window_paths(app, "c-old", window_id) == {}
 
 
 def test_a_visiting_user_gets_a_desktop_seeded_from_the_first_and_their_later_clients_land_on_it(
@@ -2732,22 +3555,27 @@ def test_a_visiting_user_gets_a_desktop_seeded_from_the_first_and_their_later_cl
     assert home["windows"] == [opened]
     # Everyone hears of the new desktop; the client's record names the user and the desktop.
     assert "desktops_updated" in {message["type"] for message in drain_messages(client_queue)}
-    record = shell.clients.get_client("c-alice-laptop")
+    laptop_client_id = arrival["client_id"]
+    record = shell.clients.get_client(laptop_client_id)
     assert record is not None and record.user_id == "user-alice" and record.active_desktop == "alice"
     stored = shell.users.get_user(UserId("user-alice"))
     assert stored is not None and stored.desktop_id == "alice" and stored.display_name is None
 
     # A second client of the same user lands on the same desktop; nothing new is made.
     second = _arrive(client, "c-alice-phone", _ALICE)
-    assert second == {"desktop_id": "alice", "created_desktop": None, "replaced_desktop_name": None}
+    assert second == {
+        "client_id": _client_of("c-alice-phone", _ALICE),
+        "desktop_id": "alice",
+        "created_desktop": None,
+        "replaced_desktop_name": None,
+    }
     # A returning client of hers keeps the desktop it moved to.
-    _record_client(app, "c-alice-laptop", "home")
+    _record_client(app, laptop_client_id, "home")
     assert _arrive(client, "c-alice-laptop", _ALICE)["desktop_id"] == "home"
     # Another user gets their own.
     bob = _arrive(client, "c-bob", _BOB)
     assert bob["desktop_id"] == "bob" and bob["created_desktop"]["glyph"] == 2
-    # A browser context that last arrived as Bob, or anonymously, is no returning client of Alice's: it lands on
-    # her desktop, not on the one it was on.
+    # Her client of a browser Bob or the owner has used is a new one: it lands on her desktop, not where they were.
     assert _arrive(client, "c-bob", _ALICE)["desktop_id"] == "alice"
     _record_client(app, "c-shared", "home")
     assert _arrive(client, "c-shared", _ALICE)["desktop_id"] == "alice"
@@ -2765,7 +3593,7 @@ def test_viewing_a_desktop_reads_its_owners_newest_written_layout(client: FlaskC
     defaults."""
     _arrive(client, "c-owner-old", None)
     _arrive(client, "c-owner-new", None)
-    _arrive(client, "c-alice", _ALICE)
+    alices_client_id = _arrive(client, "c-alice", _ALICE)["client_id"]
     window = _open_window(client, "terminal", "/?session=terminal-1", client_id="c-owner-old").get_json()["window"]
     placement = {
         "window_id": window["id"],
@@ -2807,7 +3635,7 @@ def test_viewing_a_desktop_reads_its_owners_newest_written_layout(client: FlaskC
     assert viewed["updated_at"] == newer.get_json()["updated_at"]
     assert viewed["viewport"] == {"width": 1920.0, "height": 1080.0}
     # Her own read of the same desktop stays her own, untouched by the owner's.
-    assert client.get("/api/placements/home?client=c-alice").get_json()["placements"] == []
+    assert client.get(f"/api/placements/home?client={alices_client_id}").get_json()["placements"] == []
     # A desktop whose owner has written no layout answers the defaults a fresh client reads, and no size.
     assert client.get("/api/placements/alice?of=owner").get_json() == {
         "version": 1,
@@ -2873,6 +3701,7 @@ def test_a_visiting_users_deleted_desktop_is_seeded_again_with_the_old_name_repo
     renamed = client.post("/api/desktops/alice/settings", json={"name": "Alice's Lab", "color": "#16A34A", "glyph": 1})
     assert renamed.status_code == 200
     assert _arrive(client, "c-alice", _ALICE) == {
+        "client_id": _client_of("c-alice", _ALICE),
         "desktop_id": "alice",
         "created_desktop": None,
         "replaced_desktop_name": None,
@@ -2882,7 +3711,7 @@ def test_a_visiting_users_deleted_desktop_is_seeded_again_with_the_old_name_repo
     assert again["desktop_id"] == "alice" and again["replaced_desktop_name"] == "Alice's Lab"
     assert again["created_desktop"]["name"] == "alice"
     # A client of hers that had a record was moved along with her.
-    record = _shell(app).clients.get_client("c-alice")
+    record = _shell(app).clients.get_client(again["client_id"])
     assert record is not None and record.active_desktop == "alice"
 
 
@@ -2903,7 +3732,7 @@ def test_a_visitor_whose_recorded_desktop_id_now_names_the_owners_desktop_gets_o
     assert again["created_desktop"]["id"] == again["desktop_id"]
     assert again["replaced_desktop_name"] == "alice"
     assert owner_by_id["alice"] is None
-    record = _shell(app).clients.get_client("c-alice")
+    record = _shell(app).clients.get_client(again["client_id"])
     assert record is not None and record.active_desktop == again["desktop_id"]
 
 
@@ -3002,6 +3831,7 @@ def test_a_preview_shell_reads_the_notice_but_refuses_to_close_or_roll_it_back(
     for verb in ("confirm", "rollback"):
         refusal = client.post(f"/api/updates/pending/{verb}")
         assert refusal.status_code == 403 and "preview" in refusal.get_json()["detail"]
+        assert refusal.get_json()["user_facing_message"] == refusal.get_json()["detail"]
     assert read_stub_update_self_calls(_repo_root(application)) == []
     assert client.get("/api/updates/pending").get_json()["notice"] is not None
 
@@ -3024,14 +3854,18 @@ class _RecordingLaunchPoster:
         return outcome
 
 
-def _launching_shell(tmp_path: Path, broadcaster: WebSocketBroadcaster, poster: _RecordingLaunchPoster) -> Flask:
+def _launching_shell(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, poster: _RecordingLaunchPoster, *extra_rows: str
+) -> Flask:
     """The shell over the two-app registry plus a pinned ``buddy`` app declaring a POST launch path ``new`` at
-    ``/api/intake`` with a preset, a declared param, and a text param, the way the chat's manifest does."""
+    ``/api/intake`` with a preset, a declared param, and a text param, the way the chat's manifest does, and
+    ``extra_rows``."""
     registry_path = write_two_app_registry(
         tmp_path,
         registry_row_toml(
             "buddy",
             "http://localhost:7002",
+            display_name="Buddy",
             pin=("/", "plain", "independent", "bar"),
             launch_paths=(("root", "Buddy", "/"), ("new", "New buddy", "/api/intake")),
             launch_params={"new": ["message", "account_id"]},
@@ -3039,6 +3873,7 @@ def _launching_shell(tmp_path: Path, broadcaster: WebSocketBroadcaster, poster: 
             launch_methods={"new": "POST"},
             launch_presets={"new": {"target": "new_chat"}},
         ),
+        *extra_rows,
     )
     return shell_application(tmp_path, build_inventory(registry_path, broadcaster), broadcaster, launch_poster=poster)
 
@@ -3316,14 +4151,130 @@ def test_a_show_launch_puts_the_page_on_screen_by_the_show_rule_and_lays_it_out_
     )
 
 
+def test_a_show_launch_leaves_a_window_that_cannot_maximize_at_its_own_frame_and_state(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """Desktop contracts.md section 10: laid out beside a window whose app declares ``can_maximize = false``, the
+    shown window alone is snapped; shown beside another, such a window is raised where it stands and the other alone
+    is snapped, to the half away from the shown window's centre."""
+    poster = _RecordingLaunchPoster([LaunchPostOutcome(status_code=200, body={"path": "/?chat=agent-9"})])
+    app = _launching_shell(tmp_path, broadcaster, poster, _PANEL_ROW)
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    (pinned,) = _desktop_windows(client)
+    panel = _open_window(client, "panel", "/").get_json()["window"]
+    panel_frame = {"x": 0.05, "y": 0.1, "width": 0.3, "height": 0.6}
+    _op(client, "place", {"window": panel["id"], "client": "c1", "frame": panel_frame}, None)
+
+    beside_panel = _launch(
+        client,
+        {
+            "app": "buddy",
+            "launch": "new",
+            "params": {"message": "hi"},
+            "target": {"kind": "show", "beside": panel["id"]},
+        },
+    )
+    assert beside_panel.status_code == 200, beside_panel.get_json()
+    assert [
+        (placement["window_id"], placement["state"], placement["frame"] == panel_frame)
+        for placement in _placements(client, "c1")
+    ] == [
+        (panel["id"], "NORMAL", True),
+        (pinned["id"], "SNAPPED_RIGHT", False),
+    ]
+
+    terminal = _open_window(client, "terminal", "/?session=t1").get_json()["window"]
+    panel_shown = _launch(
+        client, {"app": "panel", "launch": "open", "target": {"kind": "show", "beside": terminal["id"]}}
+    )
+    assert panel_shown.status_code == 200, panel_shown.get_json()
+    assert panel_shown.get_json()["window"]["id"] == panel["id"]
+    assert [
+        (placement["window_id"], placement["state"], placement["frame"] == panel_frame)
+        for placement in _placements(client, "c1")
+    ] == [
+        (pinned["id"], "SNAPPED_RIGHT", False),
+        (terminal["id"], "SNAPPED_RIGHT", False),
+        (panel["id"], "NORMAL", True),
+    ]
+
+
+def test_a_refused_post_launch_passes_on_the_apps_word_on_when_to_ask_again(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The chat's intake answers a refused send with a sentence that leaves the retry advice out and ``retry_advice``
+    saying when to ask again; the shell passes it on beside the sentence, and drops a value it does not know."""
+    poster = _RecordingLaunchPoster(
+        [
+            LaunchPostOutcome(
+                status_code=503,
+                body={
+                    "detail": "agent list not read",
+                    "user_facing_message": "Chat is still starting in this workspace.",
+                    "routine": True,
+                    "kind": "chat_starting",
+                    "retry_advice": "soon",
+                },
+            ),
+            LaunchPostOutcome(
+                status_code=409,
+                body={
+                    "detail": "the agent did not take the message",
+                    "user_facing_message": "Chat couldn't take this.",
+                    "kind": "not_submitted",
+                    "retry_advice": "now",
+                },
+            ),
+            LaunchPostOutcome(
+                status_code=500,
+                body={"detail": "boom", "user_facing_message": "Chat couldn't take this.", "retry_advice": "later"},
+            ),
+        ]
+    )
+    app = _launching_shell(tmp_path, broadcaster, poster)
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    body = {"app": "buddy", "launch": "new", "params": {"message": "hi"}, "target": {"kind": "new"}}
+
+    starting = _launch(client, body)
+    assert starting.status_code == 502
+    assert starting.get_json() == {
+        "detail": "buddy answered the launch with 503: agent list not read",
+        "user_facing_message": "Chat is still starting in this workspace.",
+        "routine": True,
+        "retry_advice": "soon",
+    }
+    not_taken = _launch(client, body)
+    assert not_taken.status_code == 400
+    assert not_taken.get_json() == {
+        "detail": "buddy refused the launch: the agent did not take the message",
+        "user_facing_message": "Chat couldn't take this.",
+        "retry_advice": "now",
+    }
+    unknown = _launch(client, body)
+    assert unknown.get_json() == {
+        "detail": "buddy answered the launch with 500: boom",
+        "user_facing_message": "Chat couldn't take this.",
+    }
+
+
 def test_a_post_launch_the_app_refuses_or_cannot_answer_is_passed_on_and_opens_nothing(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
+    starting = "Buddy is still starting. Try again in a few seconds."
+    # Longer than the cap on a quoted detail: a sentence for people is passed on whole.
+    deleted = "That chat was deleted. " + "Open the chat list to start a new one. " * 12
     poster = _RecordingLaunchPoster(
         [
             LaunchPostOutcome(status_code=400, body={"detail": "no account is signed in"}),
             LaunchPostOutcome(status_code=404, body=None),
             LaunchPostOutcome(status_code=500, body={"detail": "boom"}),
+            LaunchPostOutcome(
+                status_code=503,
+                body={"detail": "agent list not read", "user_facing_message": starting, "routine": True},
+            ),
+            LaunchPostOutcome(status_code=409, body={"detail": "chat is gone", "user_facing_message": deleted}),
             LaunchPostOutcome(status_code=200, body={"nope": True}),
             LaunchPostOutcome(status_code=200, body={"path": "//evil"}),
             LaunchUnavailableError("buddy could not be reached for the launch: refused"),
@@ -3334,20 +4285,136 @@ def test_a_post_launch_the_app_refuses_or_cannot_answer_is_passed_on_and_opens_n
     _register_client(app, "c1", "home")
     body = {"app": "buddy", "launch": "new", "params": {"message": "hi"}, "target": {"kind": "new"}}
 
+    # The shell writes no sentence for people: the frontends word a failed launch, the app's reason behind it.
     refused = _launch(client, body)
     assert refused.status_code == 400
-    assert refused.get_json()["detail"] == "buddy refused the launch: no account is signed in"
+    assert refused.get_json() == {"detail": "buddy refused the launch: no account is signed in"}
     # A 4xx with no detail is not a refusal the app wrote (a missing route answers 404 as HTML): the app could
     # not be asked.
     unrouted = _launch(client, body)
-    assert unrouted.status_code == 502 and "no refusal detail" in unrouted.get_json()["detail"]
-    assert _launch(client, body).status_code == 502
-    assert _launch(client, body).status_code == 502
-    assert _launch(client, body).status_code == 502
-    unreachable = _launch(client, body)
-    assert unreachable.status_code == 502 and "could not be reached" in unreachable.get_json()["detail"]
+    assert unrouted.status_code == 502
+    assert unrouted.get_json() == {"detail": "buddy answered the launch with 404 and no reason"}
+    failed = _launch(client, body)
+    assert failed.status_code == 502
+    assert failed.get_json() == {"detail": "buddy answered the launch with 500: boom"}
+    # A sentence the app wrote for people, and its word that the refusal is routine, are passed on as written.
+    waiting = _launch(client, body)
+    assert waiting.status_code == 502
+    assert waiting.get_json() == {
+        "detail": "buddy answered the launch with 503: agent list not read",
+        "user_facing_message": starting,
+        "routine": True,
+    }
+    gone = _launch(client, body)
+    assert gone.status_code == 400
+    assert gone.get_json() == {
+        "detail": "buddy refused the launch: chat is gone",
+        "user_facing_message": deleted.strip(),
+    }
+    for expected in (
+        "buddy answered the launch with no page path",
+        "buddy answered the launch with a path that is not a window path",
+        "buddy could not be reached for the launch: refused",
+    ):
+        no_page = _launch(client, body)
+        assert no_page.status_code == 502
+        assert set(no_page.get_json()) == {"detail"} and no_page.get_json()["detail"].startswith(expected)
     # Only the pinned window stands: nothing opened for any of them.
     assert len(_desktop_windows(client)) == 1
+
+
+def test_a_send_the_app_took_is_not_failed_by_a_window_path_write_that_fails_after_it(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The app acts on a POST launch (a chat may already be started), so a shell write that then fails does not
+    answer the launch as failed, which would invite a second one: a send into the pinned window whose path for this
+    client cannot be written (a file where its directory should be, which stops root too) is answered with the
+    window at its new page and ``layout_saved`` false, and posted once."""
+    poster = _RecordingLaunchPoster([LaunchPostOutcome(status_code=200, body={"path": "/?chat=agent-1"})])
+    app = _launching_shell(tmp_path, broadcaster, poster)
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    (pinned,) = _desktop_windows(client)
+    window_paths = tmp_path / "state" / WINDOW_PATHS_DIRNAME
+    shutil.rmtree(window_paths, ignore_errors=True)
+    window_paths.write_text("a file where this client's window paths directory should be")
+
+    sent = _launch(
+        client,
+        {
+            "app": "buddy",
+            "launch": "new",
+            "params": {"message": "free up space"},
+            "target": {"kind": "window", "window_id": pinned["id"]},
+        },
+    )
+
+    assert sent.status_code == 200, sent.get_json()
+    assert sent.get_json()["layout_saved"] is False and sent.get_json()["unsaved_kind"] == "not_saved"
+    assert (sent.get_json()["window"]["id"], sent.get_json()["window"]["path"]) == (pinned["id"], "/?chat=agent-1")
+    assert len(poster.posts) == 1
+
+
+def test_a_refusal_for_something_this_window_held_says_it_is_gone_and_that_nothing_was_changed(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The desktop builds its requests from the apps and desktops it last heard of; what went in the meantime is
+    refused before anything is written, in a sentence for people and a kind for the frontend to word with the name
+    and label only it still holds. The developer's reason stays in ``detail``, which agents and the CLI read."""
+    app = _launching_shell(tmp_path, broadcaster, _RecordingLaunchPoster([]))
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    (pinned,) = _desktop_windows(client)
+    gone_app = {"user_facing_message": APP_UNAVAILABLE_SENTENCE, "kind": "app_unavailable"}
+
+    assert _open_window(client, "gone", "/").get_json() == {"detail": "No registered app named 'gone'", **gone_app}
+    assert _launch(client, {"app": "gone", "launch": "new", "target": {"kind": "new"}}).get_json() == {
+        "detail": "No registered app named 'gone'",
+        **gone_app,
+    }
+    shortcut = {
+        "target": {"kind": "launch", "app": "gone", "launch": "open"},
+        "mode": "focus",
+        "cell": {"column": 0, "row": 0},
+    }
+    assert client.post("/api/desktops/home/shortcuts", json=shortcut).get_json()["kind"] == "app_unavailable"
+    quit_answer = client.post("/api/apps/gone/quit")
+    assert quit_answer.status_code == 404 and quit_answer.get_json()["kind"] == "app_unavailable"
+
+    gone_launch = _launch(client, {"app": "buddy", "launch": "old", "target": {"kind": "new"}})
+    assert gone_launch.status_code == 400
+    assert gone_launch.get_json() == {
+        "detail": "App 'buddy' declares no launch path 'old'",
+        "user_facing_message": "Buddy no longer offers that, so nothing was changed.",
+        "kind": "launch_path_gone",
+    }
+
+    # A launch into a window that has gone, or that now shows another app.
+    terminal = _open_window(client, "terminal", "/").get_json()["window"]
+    for window_id in ("win-00000000000000ff", terminal["id"]):
+        into_gone = _launch(
+            client, {"app": "buddy", "launch": "new", "target": {"kind": "window", "window_id": window_id}}
+        )
+        assert into_gone.get_json()["user_facing_message"] == WINDOW_GONE_SENTENCE
+        assert into_gone.get_json()["kind"] == "window_gone"
+        # A stale view the window recovers from by reading again: a routine refusal, which owes no help.
+        assert into_gone.get_json()["routine"] is True
+
+    terminal_shortcut = {**shortcut, "target": {"kind": "launch", "app": "terminal", "launch": "new"}}
+    deleted = client.post("/api/desktops/research/shortcuts", json=terminal_shortcut)
+    assert deleted.status_code == 404
+    assert deleted.get_json() == {
+        "detail": "Desktop 'research' not found",
+        "user_facing_message": DESKTOP_GONE_SENTENCE,
+        "routine": True,
+        "kind": "desktop_gone",
+    }
+
+    only = client.post("/api/desktops/home/delete")
+    assert only.status_code == 409 and only.get_json()["user_facing_message"] == LAST_DESKTOP_SENTENCE
+    assert only.get_json()["routine"] is True
+    # Nothing was opened, launched, or posted for any of them.
+    assert [window["id"] for window in _desktop_windows(client)] == [pinned["id"], terminal["id"]]
 
 
 def test_an_open_op_at_a_post_launch_path_posts_for_its_page_with_and_without_a_client(
@@ -3458,6 +4525,36 @@ def test_the_default_theme_is_set_broadcast_and_refused_when_unavailable(client:
     assert client.post("/api/themes/default", json={"theme": None}).get_json() == {"default": None}
 
 
+def test_a_workspace_colour_studio_announces_is_kept_served_and_broadcast(client: FlaskClient, app: Flask) -> None:
+    shell = _shell(app)
+    client_queue = _register_client(app, "c1", "home")
+    write_standard_theme(shell.repo_root)
+    write_test_theme(shell.repo_root / BUILTIN_THEMES_DIRECTORY, "paper", "")
+
+    changed: list[dict[str, Any]] = []
+
+    def has_heard_the_colour() -> bool:
+        changed.extend(message for message in drain_messages(client_queue) if message["type"] == "themes_changed")
+        return bool(changed) and changed[-1]["catalog"]["workspace_color"] == "3-0b292b"
+
+    before = client.get("/api/themes").get_json()
+    answered = client.post("/api/workspace-color/refresh", json={"hex": "#0B292B"})
+    try:
+        # The colour is kept before it is broadcast, so the kept colour alone does not say the broadcast was sent.
+        wait_for(has_heard_the_colour, timeout=5.0, error_message="no window heard of the workspace colour")
+    finally:
+        # No label will come to say the colour here; end the rereads that wait for it.
+        shell.workspace_color.stop()
+
+    assert before["workspace_color"] == "3-default"
+    assert {theme["id"]: theme["workspace_color"] for theme in before["themes"]} == {"standard": True, "paper": True}
+    assert answered.status_code == 200 and answered.get_json() == {"is_started": True}
+    assert changed and changed[-1]["catalog"]["workspace_color"] == "3-0b292b"
+    assert shell.workspace_color.read().hex == "#0b292b"
+    sheet = client.get("/_static/workspace_color.css?v=1-0b292b")
+    assert sheet.status_code == 200 and "  --color-key-primary: #0b292b;\n" in sheet.get_data(as_text=True)
+
+
 def test_a_theme_bundle_imports_its_chain_and_its_files_are_served_from_this_origin(
     client: FlaskClient, app: Flask
 ) -> None:
@@ -3510,35 +4607,46 @@ def test_a_themeable_app_turns_its_theming_on_and_off(tmp_path: Path, broadcaste
 
 
 def test_the_tour_record_round_trips(client: FlaskClient) -> None:
-    # A workspace the bootstrap did not mark new is not offered the tour until something asks for it.
-    unoffered = {"is_seen": True, "resume_index": None, "is_finished": False}
+    # A workspace the bootstrap did not mark new is not offered the tour or the checklist until something asks.
+    unoffered = {"is_seen": True, "resume_card_id": None, "is_finished": False, "is_checklist_offered": True}
     assert client.get("/api/tour").get_json() == unoffered
     assert client.post("/api/tour", json={"is_seen": True}).get_json() == unoffered
-    assert client.post("/api/tour", json={"is_seen": True, "resume_index": 3}).get_json() == {
+    assert client.post("/api/tour", json={"is_seen": True, "resume_card_id": "connect"}).get_json() == {
         "is_seen": True,
-        "resume_index": 3,
+        "resume_card_id": "connect",
         "is_finished": False,
+        "is_checklist_offered": True,
     }
-    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": 3, "is_finished": False}
-    assert client.post("/api/tour", json={"is_seen": False}).get_json() == {
-        "is_seen": False,
-        "resume_index": None,
+    assert client.get("/api/tour").get_json() == {
+        "is_seen": True,
+        "resume_card_id": "connect",
         "is_finished": False,
+        "is_checklist_offered": True,
+    }
+    assert client.post("/api/tour", json={"is_seen": False, "is_checklist_offered": False}).get_json() == {
+        "is_seen": False,
+        "resume_card_id": None,
+        "is_finished": False,
+        "is_checklist_offered": False,
     }
     assert client.post("/api/tour", json={"is_seen": "not a flag"}).status_code == 400
     assert client.post("/api/tour", json={"is_seen": True, "is_finished": "not a flag"}).status_code == 400
-    assert client.post("/api/tour", json={"is_seen": True, "resume_index": "three"}).status_code == 400
-    assert client.post("/api/tour", json={"is_seen": True, "resume_index": -1}).status_code == 400
+    assert client.post("/api/tour", json={"is_seen": True, "is_checklist_offered": "not a flag"}).status_code == 400
+    assert client.post("/api/tour", json={"is_seen": True, "resume_card_id": 3}).status_code == 400
+    assert client.post("/api/tour", json={"is_seen": True, "resume_card_id": ""}).status_code == 400
+    # The position a record held before it named its card is read from an older file, never taken from a page.
+    assert client.post("/api/tour", json={"is_seen": True, "resume_index": 3}).status_code == 400
 
 
 def test_a_tour_record_written_finished_sets_the_marker_the_rest_of_the_workspace_reads(client: FlaskClient) -> None:
-    assert client.post("/api/tour", json={"is_seen": True, "resume_index": 2}).status_code == 200
+    assert client.post("/api/tour", json={"is_seen": True, "resume_card_id": "workspace"}).status_code == 200
     assert not is_marked(Marker.TOUR_FINISHED)
 
-    finished = client.post("/api/tour", json={"is_seen": True, "resume_index": None, "is_finished": True})
+    finished = client.post("/api/tour", json={"is_seen": True, "resume_card_id": None, "is_finished": True})
 
-    assert finished.get_json() == {"is_seen": True, "resume_index": None, "is_finished": True}
-    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": None, "is_finished": True}
+    expected = {"is_seen": True, "resume_card_id": None, "is_finished": True, "is_checklist_offered": True}
+    assert finished.get_json() == expected
+    assert client.get("/api/tour").get_json() == expected
     assert is_marked(Marker.TOUR_FINISHED)
 
 
@@ -3567,3 +4675,41 @@ def test_the_resource_gauge_settings_round_trip_and_are_the_owners_alone(client:
     refused = client.post("/api/resource-gauge/settings", json={"visibility": "when_warning"}, headers=visitor)
     assert refused.status_code == 403
     assert client.get("/api/resource-gauge", headers=visitor).get_json()["settings"] == chosen
+
+
+class _DesktopStoreOnAFullDisk(DesktopStore):
+    """Reads the desktops as the real store does; writing a new desktop finds the disk full, raised as a state file
+    write raises it (the store's error, from the OS error)."""
+
+    def create_desktop(
+        self,
+        name: str,
+        color: str,
+        glyph: int,
+        shortcuts: Sequence[DesktopShortcut],
+        windows: Sequence[Window],
+        owner: ParticipantKey | None,
+        rows: Sequence[RegistryRow],
+    ) -> Desktop:
+        full = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        raise state_write_error(self.state_directory / DESKTOPS_FILENAME, full) from full
+
+
+def test_a_change_a_full_disk_refused_answers_the_disk_full_status_with_the_shells_out_of_space_wording(
+    client: FlaskClient, app: Flask
+) -> None:
+    """Every caller still reads a full disk as the disk-full status and line; the shell's own frontend also gets the
+    sentence and kind it words a full disk by, and offers to free up space with."""
+    shell = _shell(app)
+    state_of(app).shell = shell.model_copy_update(
+        to_update(shell.field_ref().desktops, _DesktopStoreOnAFullDisk(state_directory=shell.desktops.state_directory))
+    )
+
+    answered = client.post("/api/desktops", json={"name": "Work", "color": "#123456", "glyph": 1})
+
+    assert answered.status_code == DISK_FULL_HTTP_STATUS
+    assert answered.get_json() == {
+        "detail": DISK_FULL_MESSAGE,
+        "user_facing_message": OUT_OF_SPACE_SENTENCE,
+        "kind": RefusalKind.OUT_OF_SPACE.value,
+    }

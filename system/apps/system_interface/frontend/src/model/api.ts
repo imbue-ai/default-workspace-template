@@ -1,13 +1,15 @@
 /**
  * The shell's desktop routes (desktop-interface contracts.md section 5), as the frontend calls
- * them: every function posts or fetches one route and answers the parsed record, throwing with
- * the shell's own ``detail`` on a refusal. A placements save refused as stale throws
- * ``StalePlacementsSaveError`` so the caller can refetch rather than retry.
+ * them: every function posts or fetches one route and answers the parsed record, throwing an
+ * ``HttpError`` (the shared library's reading of the refusal, or of no answer) when it fails. A
+ * placements save refused as stale throws ``StalePlacementsSaveError`` so the caller can refetch
+ * rather than retry, and a launch no app took throws ``LaunchNotTakenError`` so the caller can ask again.
  */
 
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
-import { HttpError, errorDetailFromResponse, postJson } from "@imbue/workspace-ui/src/models/http";
+import { HttpError, getJson, postJson } from "@imbue/workspace-ui/src/models/http";
 import {
+  parseBrowserClient,
   parseClientArrival,
   parseAvatarCatalog,
   parseClientRecord,
@@ -41,17 +43,35 @@ import type {
   WallpaperListing,
   WindowRecord,
 } from "./records";
+import { onboardingActivityBody } from "./onboardingActivity";
+import type { OnboardingActivity } from "./onboardingActivity";
 import { parseThemeCatalog, type ThemeCatalog } from "./themes";
 
 const HTTP_CONFLICT = 409;
+const HTTP_BAD_GATEWAY = 502;
 
 /** The shell refused a placements save because the stored layout is newer than the one it was based on. */
 export class StalePlacementsSaveError extends Error {}
 
-async function getJson(url: string): Promise<unknown> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(await errorDetailFromResponse(response));
-  return (await response.json()) as unknown;
+/** A launch failed before any app took it, so nothing was started: asking again later may pass, and cannot run
+ *  the launch twice. */
+export class LaunchNotTakenError extends HttpError {}
+
+// The shell's details for a launch that failed before its app took it (``shell/launches.py``, ``shell/state.py``):
+// the app was not listening, could not be woken, or answered 503, its "not ready yet". A timeout, a dropped
+// connection, and every other answer of the app's can follow the app acting on the launch, so none of them is here.
+const APP_NOT_READY_DETAILS: readonly RegExp[] = [
+  /could not be reached for the launch: .*Connection refused/,
+  /could not be brought up for the launch/,
+  /answered the launch with 503\b/,
+];
+
+/** Whether a failed launch request is one no app took. The launch route carries no id to tell a repeat by, so a
+ *  failure that leaves this in doubt is not one. */
+function isLaunchNotTaken(error: HttpError): boolean {
+  // No answer at all, or a gateway's bare answer, which carries no reason of the shell's: a shell that is not up.
+  if (error.failure.cause === "not_answered") return true;
+  return error.status === HTTP_BAD_GATEWAY && APP_NOT_READY_DETAILS.some((detail) => detail.test(error.message));
 }
 
 function desktopUrl(desktopId: string, suffix: string = ""): string {
@@ -181,7 +201,8 @@ export async function deleteDesktop(desktopId: string): Promise<string> {
 }
 
 export async function setDesktopShortcut(desktopId: string, shortcut: DesktopShortcut): Promise<Desktop> {
-  return parseDesktop(await postJson<unknown>(desktopUrl(desktopId, "/shortcuts"), shortcut));
+  const { target, mode, cell } = shortcut;
+  return parseDesktop(await postJson<unknown>(desktopUrl(desktopId, "/shortcuts"), { target, mode, cell }));
 }
 
 export async function moveDesktopShortcut(
@@ -292,10 +313,13 @@ export interface LaunchOutcome {
   readonly path: string;
   /** True when a window was opened for the page. */
   readonly isNew: boolean;
+  /** Why the shell could not record where the window is, though the app took the launch; null when it did. */
+  readonly unsavedKind: "out_of_space" | "not_saved" | null;
 }
 
 /** Run a launch path for this client (post-launch-paths plan section 5.3): the shell resolves the page (built for a
- *  GET launch path, asked of the app for a POST one) and opens or navigates a window there. */
+ *  GET launch path, asked of the app for a POST one) and opens or navigates a window there. Throws
+ *  ``LaunchNotTakenError`` when the launch failed before any app took it. */
 export async function launch(desktopId: string, request: LaunchRequest): Promise<LaunchOutcome> {
   const target: Record<string, unknown> = { kind: request.target.kind };
   if (request.target.kind === "window") {
@@ -305,19 +329,36 @@ export async function launch(desktopId: string, request: LaunchRequest): Promise
   if (request.target.kind === "show" && request.target.besideWindowId !== undefined) {
     target.beside = request.target.besideWindowId;
   }
-  const data = await postJson<{ window: unknown; path: string; is_new: boolean }>(desktopUrl(desktopId, "/launch"), {
-    app: request.app,
-    launch: request.launch,
-    params: request.params,
-    client_id: request.clientId,
-    target,
-    minimized: request.isMinimized,
+  const data = await postJson<{ window: unknown; path: string; is_new: boolean; unsaved_kind?: string | null }>(
+    desktopUrl(desktopId, "/launch"),
+    {
+      app: request.app,
+      launch: request.launch,
+      params: request.params,
+      client_id: request.clientId,
+      target,
+      minimized: request.isMinimized,
+    },
+  ).catch((error: unknown) => {
+    if (error instanceof HttpError && isLaunchNotTaken(error)) throw new LaunchNotTakenError(error.failure);
+    throw error;
   });
-  return { window: parseWindow(data.window), path: data.path, isNew: data.is_new === true };
+  const unsavedKind =
+    data.unsaved_kind === "out_of_space" || data.unsaved_kind === "not_saved" ? data.unsaved_kind : null;
+  return { window: parseWindow(data.window), path: data.path, isNew: data.is_new === true, unsavedKind };
 }
 
-export async function closeWindow(desktopId: string, windowId: string): Promise<void> {
-  await postJson<void>(desktopUrl(desktopId, `/windows/${encodeURIComponent(windowId)}/close`), {});
+/** Close a window for everyone, as ``clientId``'s doing: the shell's activity log names the client. */
+export async function closeWindow(desktopId: string, windowId: string, clientId: string): Promise<void> {
+  await postJson<void>(desktopUrl(desktopId, `/windows/${encodeURIComponent(windowId)}/close`), {
+    client_id: clientId,
+  });
+}
+
+/** Report something this client's person did with an onboarding surface, for the shell's activity log
+ *  (contracts.md section 5.1); the shell refuses a report holding anything outside its fixed sets. */
+export async function reportOnboardingActivity(clientId: string, activity: OnboardingActivity): Promise<void> {
+  await postJson<void>(apiUrl("/api/onboarding-activity"), onboardingActivityBody(clientId, activity));
 }
 
 /** Report where a page is; the answer is the window as this client sees it (an independent window at the
@@ -374,11 +415,17 @@ export async function savePlacements(desktopId: string, request: PlacementsSaveR
   return data.updated_at ?? null;
 }
 
-/** Tell the shell this client's page has loaded; it answers the desktop to land on (a first-time user's is seeded). */
-export async function arriveClient(clientId: string): Promise<ClientArrival> {
+/** Tell the shell a page has loaded in this browser; it answers the client the browser is for whoever is signed in,
+ *  and the desktop to land on (a first-time user's is seeded). */
+export async function arriveBrowser(browserId: string): Promise<ClientArrival> {
   return parseClientArrival(
-    await postJson<unknown>(apiUrl(`/api/clients/${encodeURIComponent(clientId)}/arrive`), {}),
+    await postJson<unknown>(apiUrl(`/api/browsers/${encodeURIComponent(browserId)}/arrive`), {}),
   );
+}
+
+/** The client this browser is for whoever is signed in, which the shell answers without recording an arrival. */
+export async function fetchClientOfBrowser(browserId: string): Promise<string> {
+  return parseBrowserClient(await getJson(apiUrl(`/api/browsers/${encodeURIComponent(browserId)}/client`)));
 }
 
 /** The desktops, the apps, and the clients in one read: what a page boots from once it has arrived. */
@@ -475,16 +522,30 @@ export async function quitApp(appName: string): Promise<void> {
   await postJson<void>(apiUrl(`/api/apps/${encodeURIComponent(appName)}/quit`), {});
 }
 
+/** Ask the shell to reread the workspace colour label (Imbue Studio said it changed to `hex`, which the shell wears at
+ *  once and waits for the label to say); a change comes back to every window as `themes_changed`. */
+export async function refreshWorkspaceColor(hex: string | null): Promise<void> {
+  await postJson<unknown>(apiUrl("/api/workspace-color/refresh"), { hex });
+}
+
 /** Ask the shell to deliver a message this client's page received, from the Imbue Studio chrome or from an app's frame
  *  (``sender`` says which: ``embedder`` or the app), to the apps registered for its type (contracts.md section 5.6);
- *  answers what each app did with it, and throws with the shell's detail when an app did not take it. */
+ *  answers what each app did with it, and throws with the shell's detail when an app did not take it. With
+ *  ``isAppStartedFirst`` the shell starts a stopped app, and waits for it, before it shows a page of it. */
 export async function relayEmbedderMessage(
   type: string,
   clientId: string,
   payload: Readonly<Record<string, unknown>>,
   sender: string,
+  isAppStartedFirst: boolean,
 ): Promise<MessageRelay> {
   return parseMessageRelay(
-    await postJson<unknown>(apiUrl("/api/embedder-messages"), { type, client_id: clientId, payload, sender }),
+    await postJson<unknown>(apiUrl("/api/embedder-messages"), {
+      type,
+      client_id: clientId,
+      payload,
+      sender,
+      is_app_started_first: isAppStartedFirst,
+    }),
   );
 }

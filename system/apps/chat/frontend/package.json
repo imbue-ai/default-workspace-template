@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "postbuild": "git rev-parse HEAD:./ HEAD:../../../libs/workspace_ui HEAD:../../../package-lock.json > ../imbue/chat/static/.source-tree-hash 2>/dev/null || rm -f ../imbue/chat/static/.source-tree-hash",
+    "postbuild": "git rev-parse HEAD:./ HEAD:../../../libs/workspace_ui HEAD:../../../libs/workspace_voice HEAD:../../../package-lock.json > ../imbue/chat/static/.source-tree-hash 2>/dev/null || rm -f ../imbue/chat/static/.source-tree-hash",
     "preview": "vite preview",
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",
@@ -15,7 +15,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource/besley": "^5.3.0",
     "@imbue/workspace-ui": "0.1.0",
     "@imbue/workspace-voice": "0.1.0",
     "@tanstack/query-core": "^5.107.1",

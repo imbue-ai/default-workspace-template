@@ -15,12 +15,19 @@ import type { Desktop, DesktopShortcut, GridCell, ShortcutMode } from "../model/
 import { activeDesktop, appByName } from "./desktopState";
 import type { DesktopState } from "./desktopState";
 
+/** Why a launch cannot run: its app is not in the app list, its app no longer offers the launch path,
+ *  or no desktop is active to open it on. */
+export type UnavailableReason =
+  | { readonly kind: "app_gone" }
+  | { readonly kind: "launch_gone"; readonly displayName: string }
+  | { readonly kind: "no_desktop" };
+
 export type ShortcutRun =
   | { readonly kind: "raise"; readonly windowId: string }
   | { readonly kind: "open"; readonly app: string; readonly launch: string }
   /** The app is not known yet because no app list has landed; nothing is wrong with the shortcut. */
   | { readonly kind: "connecting" }
-  | { readonly kind: "unavailable"; readonly reason: string };
+  | { readonly kind: "unavailable"; readonly reason: UnavailableReason };
 
 /** What the user is told when a shortcut is run before the apps are known. */
 export const STILL_CONNECTING_NOTICE = "Still connecting to the workspace; try again in a moment.";
@@ -39,12 +46,14 @@ export function resolveLaunchRun(
   const app = appByName(state, appName);
   if (app === undefined) {
     if (!state.isAppsLoaded) return { kind: "connecting" };
-    return { kind: "unavailable", reason: `${appName} is not registered` };
+    return { kind: "unavailable", reason: { kind: "app_gone" } };
   }
   const launchPath = launchPathOf(app, launch);
-  if (launchPath === null) return { kind: "unavailable", reason: `${app.display_name} has no launch path ${launch}` };
+  if (launchPath === null) {
+    return { kind: "unavailable", reason: { kind: "launch_gone", displayName: app.display_name } };
+  }
   const desktop = activeDesktop(state);
-  if (desktop === null) return { kind: "unavailable", reason: "there is no desktop to open on" };
+  if (desktop === null) return { kind: "unavailable", reason: { kind: "no_desktop" } };
   const isOneWindowAction = launchPath.method === "POST" && launchRowKindOf(app, launchPath) === "one";
   if (mode === "focus" && !isOneWindowAction) {
     const recent = mostRecentlyFocusedWindowOfApp(state.layout, desktop, app.name);
@@ -63,13 +72,20 @@ export function nextDesktopName(desktops: readonly Pick<Desktop, "name" | "id">[
 }
 
 /** Where a shortcut added with no cell goes: the first cell in reading order over the current grid
- *  that no shortcut draws in. */
+ *  that no shortcut is placed in, counting an internal app's undrawn shortcut, which keeps its cell
+ *  for when it is drawn again. */
 export function cellForAddedShortcut(desktop: Desktop, dimensions: GridDimensions): GridCell {
   return firstFreeCellInReadingOrder(drawnCells(placeShortcuts(desktop.shortcuts, dimensions)), dimensions.columns);
 }
 
 export function isShortcutOf(shortcut: DesktopShortcut, app: string, launch: string): boolean {
   return shortcut.target.app === app && shortcut.target.launch === launch;
+}
+
+/** The desktop's shortcuts that are drawn: all but those of an internal app, which no surface offers to open. An app
+ *  the page does not know yet keeps its shortcut, drawn as connecting. */
+export function drawnShortcutsOf(state: DesktopState, desktop: Desktop): DesktopShortcut[] {
+  return desktop.shortcuts.filter((shortcut) => appByName(state, shortcut.target.app)?.internal !== true);
 }
 
 /** The desktop's shortcut of ``(app, launch)``; a desktop holds at most one. */

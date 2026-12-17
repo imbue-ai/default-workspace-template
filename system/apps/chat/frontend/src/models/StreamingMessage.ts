@@ -16,6 +16,7 @@ import {
   getLastEventId,
   hasMoreAfter,
   isTranscriptLoaded,
+  noteHistoryMissing,
   requestEventsAfter,
   type TranscriptEvent,
 } from "./Response";
@@ -242,6 +243,7 @@ export async function catchUpLiveTail(chatId: string): Promise<void> {
     console.warn(`[si-sse] catch-up fetch failed for chat ${chatId}`, error);
     return;
   }
+  noteHistoryMissing(chatId, result);
   // Where the route places the first event after the held last one, and how long it says the
   // transcript is. Either beyond the window means an event the stream never carried sits
   // inside the window, where appending cannot put it.

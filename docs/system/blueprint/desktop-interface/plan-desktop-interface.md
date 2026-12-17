@@ -98,12 +98,12 @@ A missing placement reads as `{frame: cascade, state: NORMAL, is_minimized: true
 "The most recently focused window of an app" in a layout means the window of that app nearest the top of the stack, minimized or not, since raising moves a placement to the top and minimizing leaves it where it is.
 Nothing writes a placement until this client's own gesture does, except the open that this client itself requested (section 4.1), which writes it at once.
 
-Saves work as today: the browser writes its own gestures with a save id and the stamp it was based on, a save over a newer stored file is refused with `409` and the window refetches, the shell writes agent ops itself, and every write is broadcast as `placements_updated` with the owning client id.
+Saves work as today: the browser writes its own gestures with a save id and the stamp it was based on, a save over a newer stored file is refused with `409` and the window refetches, the shell writes agent ops itself, and every write is broadcast as `placements_updated` with the owning client id. A layout read still out when one of the window's own saves is answered may have been taken before that save, so the window reads again instead of taking it: taken, it would put back the layout the save replaced.
 
 ### 3.5 Clients
 
 A client is `{id, active_desktop, last_seen, user_id}` in `clients.json`; the device kind is gone.
-The active desktop is stored on the server so a client resumes where it was and its windows mirror each other; `user_id` is the signed-in visitor the client last arrived as (3.10), null for the owner.
+The active desktop is stored on the server so a client resumes where it was and its windows mirror each other; `user_id` is the visiting user whose client it is (3.10), null for the owner.
 A client unseen for 90 days is dropped with every layout it owns, by the sweep that runs at shell start and daily.
 A client whose active desktop no longer exists is moved to the first desktop on its next report.
 
@@ -118,7 +118,7 @@ A row naming no program and declaring no `default_shortcut` has none: such a row
 A new desktop is seeded from every app's default shortcuts, in launcher order and each app's own order (by `launcher_rank`, lowest first, then the apps that declare none; registry order breaks every tie), laid out in reading order from the grid origin.
 An app that registers after a desktop was made is added to it as 3.2 says.
 The grid is `columns = max(1, floor((width - inset) / cell_width))` by `rows = max(1, floor((height - inset) / cell_height))` over the backdrop, with the cell size and inset from the theme (contracts.md section 10).
-Rendering places every shortcut that has a free cell inside the grid at its cell, then every other shortcut at the nearest free cell to its clamped cell (Euclidean distance in cell units, ties by column then row); no two shortcuts ever draw in one cell, and nothing is written.
+An internal app is offered no shortcut (a new app built through `build-app` is internal until it goes real, so its shortcut is added then). Rendering skips a shortcut a desktop already holds of an app the registry marks internal at the moment, which keeps its cell (save that a shortcut dropped there displaces it, as it would any occupant) and is drawn again once the app is an ordinary one; it places every other shortcut that has a free cell inside the grid at its cell, then the rest at the nearest free cell to their clamped cell (Euclidean distance in cell units, ties by column then row); no two shortcuts ever draw in one cell, and nothing is written.
 Dragging a shortcut writes its cell; dropping it on an occupied cell moves the occupant to the nearest free cell (that occupant's cell is written too).
 
 ### 3.7 Wallpaper and backdrop
@@ -155,10 +155,10 @@ The backdrop draws the wallpaper with `cover` fit, centred, over the theme's bac
 ### 3.10 Users and their desktops
 
 The shell learns who is asking from the `X-Imbue-Identity` header every request carries (the share identity spec): an `owner` flag, and a `user_id` with an `email` when the workspace is shared and the requester is signed in; what to call them and their profile picture is the account's profile, fetched from imbue_cloud (contracts.md section 5.1).
-A page's first act is to post its arrival (`POST /api/clients/<client_id>/arrive`), and the answer is the desktop the client lands on; it then reads the inventory (`GET /api/inventory`: the desktops, the apps, and the clients in one answer), so it knows every app before it draws a shortcut, and the socket carries the changes from then on.
+A page's first act is to post its arrival (`POST /api/browsers/<browser_id>/arrive`), and the answer is the client the page is (one per person in a browser, contracts.md section 1) and the desktop that client lands on; it then reads the inventory (`GET /api/inventory`: the desktops, the apps, and the clients in one answer), so it knows every app before it draws a shortcut, and the socket carries the changes from then on.
 The owner, and any request without a `user_id`, land as before: the client's stored desktop, else the first.
 A **visiting user** (`owner` false with a `user_id`) landing on someone else's desktop would open and close that person's windows, so on their first arrival the shell makes them a desktop: named after them (display name, else the email's local part, else `Guest`, made unique), with the next free glyph and its colour, seeded from the first desktop (its shortcuts, its wallpaper, and a new window at the path of each of its windows, so they see what is open without touching the originals).
-The shell remembers it in `users.json` and stamps the client's record with the `user_id`; every later client of that user lands on that desktop, and a returning client keeps the desktop it was on (one that last arrived as someone else, or anonymously, is not returning: it lands on the user's desktop).
+The shell remembers it in `users.json` and stamps the client's record with the `user_id`; every later client of that user lands on that desktop, and a returning client keeps the desktop it was on.
 If the desktop was deleted meanwhile, the next arrival seeds another and the page shows a notice naming the deleted one once.
 Every desktop stays shared and visible to everyone in the switcher; the user's desktop is theirs by convention, not by access control.
 Visitors granted a single app never load the shell and are not concerned.
@@ -189,7 +189,7 @@ A click on a window's chrome raises it.
 A click into a page cannot reach the shell across origins, so the shell raises a window when the document's focus lands in its page's frame.
 On a non-touch client every page takes the pointer, the pages of unfocused windows included: a wheel or trackpad scroll over a background window scrolls its page, and a press there is delivered to the page and raises the window; the first press is not consumed.
 A page that receives keyboard focus by other means reports `shell:focused`, and the shell raises its window.
-On a non-touch client the shell also raises the window of a page that sends no report when the page focuses itself while its window is unfocused, except for a focus the page takes in answer to a message the shell has just sent it (section 6.4); a page's own `shell:focused` is not subject to that exception.
+On a non-touch client the shell also raises the window of a page that sends no report when the page focuses itself while its window is unfocused, except for a focus the page takes in answer to a message the shell has just sent it (section 6.4); a page's own `shell:focused` is subject to that exception too, while another window is the focused one.
 A press into a page that does not move the focus into its frame (a page that cancels the press, such as the chat page while its own popover is open) is not seen by the shell, so that window raises on a later press.
 A touch client keeps the pages of every window but the focused one inert (`pointer-events: none` on their iframes) under a transparent shield: the press lands on the shield, and the shell raises the window and makes its page interactive; the first press is consumed.
 While a menu or the launcher is open the shield covers every window, the focused one too, so the click that dismisses them reaches the shell.
@@ -248,7 +248,7 @@ Creating switches the creating client to the new desktop.
 
 ### 4.9 Shortcut gestures
 
-Single click selects; double click, Enter, or Space runs; on touch a tap runs, since a finger has no double tap worth asking for and nothing to select for; a drag beyond the threshold lifts the icon, shows the target cell, and drops it there; right-click or long-press opens the shortcut menu (Open, the complementary mode, Remove from desktop).
+Single click selects; double click, Enter, or Space runs; on touch a tap runs, since a finger has no double tap worth asking for and nothing to select for; a drag beyond the threshold lifts the icon, shows the target cell, and drops it there; right-click or long-press opens the shortcut menu (Open; the other mode's action once, "New window" or "Open last used"; a "Default" row stating the mode, whose submenu lists "Open last used" and "Open new" with a check on the current one; Remove from desktop).
 Adding a shortcut: the right-click menu of the launcher row of each of an app's default shortcuts (3.6), and of a taskbar entry of the app (for its first), offers "Add to desktop", placed at the first free cell in reading order in the shortcut's mode, or "Remove from desktop" when the active desktop holds it (launcher plan section 4.2); no other launch path is offered.
 
 ### 4.10 The taskbar
@@ -367,7 +367,9 @@ A real press into an unfocused window's page that the layer reads within those t
 A landing already waiting in the page when the layer posts it `shell:shown` is judged without that message, so a press that loads another page in the frame (a link, a form) raises the window however soon that page loads; `ttyd-focus` goes only to the focused window's page, where no landing waits.
 After a raise of the layer's takes effect (the store may refuse one, as it does while another window is gestured) it raises no other window for three ticks, so pages that take the focus back whenever they lose it do not turn every press into a fight over the stack; a landing that comes meanwhile stays in the document's focus and is raised by the first tick after the hold.
 The layer posts the focused window's page no `ttyd-focus` while a landing it takes for a press waits in another window's page, not yet read by the timer or held, so no grant takes the focus from it.
-The page-reported `shell:focused` of section 4.2 raises the same window and is subject to neither that exception nor the hold: a page that reports its own focus has its window raised whatever the layer had just sent it.
+The layer keeps the windows the store has focused since its last reconcile: one of them that is no longer the focused window may still hold the document's focus (a press into its page raised it, and its click had the shell raise another window before a redraw), so the timer raises nothing for a landing in it, and the next reconcile takes the focus off it and posts the focused window's page its `ttyd-focus`, even when the focused window is the one the last reconcile focused.
+The page-reported `shell:focused` of section 4.2 raises the same window and is not subject to the hold. It is subject to that exception while another window is the focused one: a `ttyd-focus` posted to a page just before the user chooses another window is answered after, the page reports the focus it took, and raising its window for that report would put it back over the window just chosen.
+While the shell shows a page by itself (the contracts, section 4.5a), a layout that puts in front a window of an app registered to show that message, before the shell answers the relay, or the window it answered with, for 50 ticks after, leaves the document's focus where it is when another window's page or a field of the shell's holds it; the timer raises nothing for that page until the focus leaves it.
 Hidden pages (minimized, on another desktop) are parked: moved out of the viewport and made invisible, which stops every engine rendering them while the page keeps its size, layout, and scroll (`display: none` would collapse its viewport and lose its document scroll, and Safari keeps rendering it).
 A shown page that the windows in front of it wholly cover within the backdrop, and the taskbar's band too while a fullscreen window paints over it (so one dragged wholly below that counts), is parked the same way but stays shown to the contract (it gets no `shell:hidden`); the focused window's page never is, so the keyboard stays in the window the user is in.
 A page is covered only where the windows are both drawn now and going, so a window travelling over it covers it once it lands and one moving away uncovers it at once.

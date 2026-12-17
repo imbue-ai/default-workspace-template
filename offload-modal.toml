@@ -38,6 +38,7 @@ build_inputs = [
     "system/scripts/_provision_guard.sh",
     "system/scripts/install_secret_scanners.sh",
     "system/scripts/agy_install.sh",
+    "system/scripts/install_grok.sh",
     "system/scripts/install_earlyoom.sh",
     "system/scripts/install_agent_plugins.sh",
     "system/scripts/install_dependencies.sh",
@@ -74,13 +75,14 @@ discovery_args = "--assert=plain"
 # The fake agent identity is cleared by the same plugin, so a batch that fails to load it fails.
 env = { DWT_REQUIRE_WORKSPACE_ENV = "1", MNGR_AGENT_ID = "agent-c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1", MNGR_AGENT_NAME = "ci-not-an-agent", MINDS_CHAT_ID = "agent-c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2" }
 
+# The real_claude tests start real agents under mngr and are run by hand, as the app suites' are.
 [groups.all]
 retry_count = 0
-filters = "-m 'not flaky'"
+filters = "-m 'not flaky and not real_claude'"
 
 [groups.flaky]
 retry_count = 4
-filters = "-m 'flaky'"
+filters = "-m 'flaky and not real_claude'"
 
 [report]
 output_dir = "test-results/root"

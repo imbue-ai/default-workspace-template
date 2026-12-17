@@ -36,9 +36,11 @@ from workspace_layout.feed import BubblePost
 from workspace_layout.feed import ChatsActivityReport
 from workspace_layout.interfaces import ShellLayoutInterface
 from workspace_layout.ops import ClientActivityReport
+from workspace_layout.ops import FirstChatSuggestionReport
 from workspace_layout.ops import NavigateArgs
 from workspace_layout.ops import OpenArgs
 from workspace_layout.ops import PlaceArgs
+from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.ops import RefreshArgs
 from workspace_layout.ops import RefreshWindowArgs
 from workspace_layout.ops import ShowArgs
@@ -56,6 +58,7 @@ from workspace_layout.primitives import WindowTitle
 from workspace_layout.records import DesktopLayoutView
 from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import DesktopView
+from workspace_layout.records import ShortcutView
 from workspace_layout.records import WindowView
 from workspace_layout.roster import RosterDocument
 from workspace_layout.roster import RosterParticipant
@@ -101,7 +104,7 @@ def fake_window(
 def fake_desktop(
     desktop_id: str = FAKE_DESKTOP_ID,
     windows: Sequence[WindowView] = (),
-    shortcuts: Sequence[DesktopShortcut] = (),
+    shortcuts: Sequence[DesktopShortcut | ShortcutView] = (),
 ) -> DesktopView:
     """A desktop named for its id, with no wallpaper, as the shell's answers carry it."""
     return DesktopView(
@@ -110,7 +113,12 @@ def fake_desktop(
         color="#4f46e5",
         glyph=0,
         wallpaper=None,
-        shortcuts=tuple(shortcuts),
+        shortcuts=tuple(
+            shortcut
+            if isinstance(shortcut, ShortcutView)
+            else ShortcutView(target=shortcut.target, mode=shortcut.mode, cell=shortcut.cell)
+            for shortcut in shortcuts
+        ),
         windows=tuple(windows),
     )
 
@@ -209,6 +217,12 @@ class FakeShell(ShellLayoutInterface):
     closes: list[WindowArgs] = Field(default_factory=list, description="Every close asked for")
     refreshes: list[RefreshArgs] = Field(default_factory=list, description="Every refresh asked for")
     activities: list[ClientActivityReport] = Field(default_factory=list, description="Every activity reported")
+    provider_activities: list[ProviderActivityReport] = Field(
+        default_factory=list, description="Every provider activity reported"
+    )
+    first_chat_suggestions: list[FirstChatSuggestionReport] = Field(
+        default_factory=list, description="Every first-chat suggestion report it was given, in order"
+    )
     bubbles: list[BubblePost] = Field(default_factory=list, description="Every bubble posted")
     chats_activity: list[ChatsActivityReport] = Field(default_factory=list, description="Every chats-activity report")
     roster_document: RosterDocument = Field(
@@ -288,6 +302,12 @@ class FakeShell(ShellLayoutInterface):
     def record_client_activity(self, report: ClientActivityReport) -> None:
         self.activities.append(report)
 
+    def record_provider_activity(self, report: ProviderActivityReport) -> None:
+        self.provider_activities.append(report)
+
+    def record_first_chat_suggestion(self, report: FirstChatSuggestionReport) -> None:
+        self.first_chat_suggestions.append(report)
+
     def post_bubble(self, bubble: BubblePost) -> None:
         self.bubbles.append(bubble)
 
@@ -330,9 +350,9 @@ def write_registry(path: Path, app_names: list[str]) -> Path:
 
 
 class LoopbackShell(MutableModel):
-    """A stand-in for the shell over loopback: its op route, its client-activity route, and whatever GET routes a
-    test gives answers for, recording every body posted to it. Used as a context manager, it serves inside the
-    ``with`` block and is closed on leaving it.
+    """A stand-in for the shell over loopback: its op route, its client-activity route, and whatever GET and other
+    POST routes a test gives answers for, recording every body posted to it. Used as a context manager, it serves
+    inside the ``with`` block and is closed on leaving it.
 
     Every op body is read as the shell reads one (``describe_op_body_problem``), so a caller that posts a body the
     shell would refuse is refused here too, with a 400 whose detail says why.
@@ -343,6 +363,10 @@ class LoopbackShell(MutableModel):
     get_answers: dict[str, tuple[int, Any]] = Field(
         default_factory=dict,
         description="What each GET route answers, as (status, body): a dict or list is JSON, a str sent as it is",
+    )
+    post_answers: dict[str, tuple[int, Any]] = Field(
+        default_factory=dict,
+        description="What each POST route besides the op and client-activity routes answers, as (status, body)",
     )
     op_answer: dict[str, Any] = Field(
         default_factory=lambda: desktop_answer(fake_desktop(), "c1", None),
@@ -417,6 +441,8 @@ class LoopbackShell(MutableModel):
                     self._respond(*shell.answer_op(body))
                 elif self.path == CLIENT_ACTIVITY_ROUTE:
                     self._respond(shell.activity_status, "" if shell.activity_status == 204 else {"detail": "refused"})
+                elif self.path in shell.post_answers:
+                    self._respond(*shell.post_answers[self.path])
                 else:
                     self._respond(404, {"detail": f"No such API route: {self.path}"})
 

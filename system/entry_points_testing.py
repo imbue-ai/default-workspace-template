@@ -53,12 +53,6 @@ BARE_MODULES = (
     / "scripts"
     / "agents_shared"
     / "resolve_template_base.py",
-    REPO_ROOT
-    / ".agents"
-    / "shared"
-    / "scripts"
-    / "agents_shared"
-    / "preview_wrapper_server.py",
 )
 
 # The only directories bare code may put on sys.path: where the bare packages and the
@@ -68,6 +62,7 @@ BARE_SEARCH_PATHS = (
     UPDATE_SELF_SCRIPTS.parent / "python",
     REPO_ROOT / "system" / "libs" / "tk_command_parsing" / "src",
     REPO_ROOT / "system" / "services" / "oom_priority" / "src",
+    REPO_ROOT / "system" / "libs" / "supervisord_client" / "src",
     REPO_ROOT / "system" / "libs" / "chat_background_tasks" / "src",
     REPO_ROOT / "system" / "libs" / "app_registration" / "src",
     REPO_ROOT / "system" / "libs" / "workspace_update_control" / "src",

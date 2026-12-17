@@ -208,10 +208,8 @@ const GLYPH_INSET = (TILE_SIZE - GLYPH_BOX) / 2;
 // with no icon, and under a line glyph drawn before these rules. One pair for both, so the two
 // read as the same kind of thing -- an app the workspace had to draw for.
 //
-// From the palette in `docs/system/app-icons.md`. It was the board's most neutral pair, on the
-// reasoning that a letter an app wears for want of an identity should not claim a louder one --
-// but that neutral is the arcs wallpaper's own colour, so the tile vanished into the backdrop and
-// left the letter and the shadow standing for the app alone.
+// From the palette in `docs/system/app-icons.md`: not its most neutral pair, which a desktop's own
+// colours can swallow, leaving the letter and the shadow standing for the app alone.
 const FALLBACK_TILE_BACKGROUND = "#F5D6A0";
 const FALLBACK_TILE_INK = "#492222";
 

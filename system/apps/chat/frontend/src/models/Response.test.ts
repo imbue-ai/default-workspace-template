@@ -38,6 +38,7 @@ import {
   hasMoreBefore,
   hasMoreAfter,
   isConversationNotFound,
+  isHistoryMissing,
   isMessageCarriedBySwitch,
   noteLoadedArrivals,
   sentUserTurnIds,
@@ -46,6 +47,7 @@ import {
   type AssistantMessageEvent,
   type ToolCall,
   type TranscriptEvent,
+  type UserMessageEvent,
 } from "./Response";
 import { addOutgoing, getOutgoingMessages } from "./OutgoingMessages";
 
@@ -88,6 +90,7 @@ function assistantWithAgentToolCall(
     is_api_error: false,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
   };
 }
 
@@ -228,7 +231,12 @@ describe("appendEvents and the optimistic bubbles", () => {
 });
 
 describe("hasUserTurnLandedSince", () => {
-  function userTurn(id: string, content: string, source = "test"): TranscriptEvent {
+  function userTurn(
+    id: string,
+    content: string,
+    source = "test",
+    decision: Pick<UserMessageEvent, "display" | "display_body"> = {},
+  ): TranscriptEvent {
     return {
       timestamp: "2026-01-01T00:00:00Z",
       type: "user_message",
@@ -237,6 +245,7 @@ describe("hasUserTurnLandedSince", () => {
       message_uuid: id,
       role: "user",
       content,
+      ...decision,
     };
   }
 
@@ -264,6 +273,22 @@ describe("hasUserTurnLandedSince", () => {
     const prior = sentUserTurnIds(chat);
     appendEvents(chat, [userTurn("seed-0", "hello", "seed")]);
     expect(hasUserTurnLandedSince(chat, "hello", prior)).toBe(false);
+  });
+
+  it("finds a turn that shows the sent text behind machine context the chat app put ahead of it", () => {
+    const chat = freshChat();
+    const prior = sentUserTurnIds(chat);
+    const words = "Can you help me build an app?";
+    appendEvents(chat, [
+      userTurn("chip", "<note>\nlint failed\n</note>", "test", { display: "chip", display_body: words }),
+    ]);
+    expect(hasUserTurnLandedSince(chat, words, prior)).toBe(false);
+
+    const delivered = `<build-app-request>\nReply.\n</build-app-request>\n${words}`;
+    appendEvents(chat, [
+      userTurn("landed", delivered, "test", { display: "prompt_with_context", display_body: words }),
+    ]);
+    expect(hasUserTurnLandedSince(chat, words, prior)).toBe(true);
   });
 
   it("lists every copy that landed since, oldest first, and none from before", () => {
@@ -471,6 +496,23 @@ describe("window position (offset / total)", () => {
     mockRequest.mockClear();
     await fetchBackfillEvents(agent, 50);
     expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it("a page that reaches an earlier agent's deleted history reports it, as a snapshot would", async () => {
+    // The tail read only loads the live agent's segment, so only the page reaching the earlier one can know.
+    const agent = freshChat();
+    mockRequest.mockResolvedValueOnce({ events: [makeEvent("b")], offset: 1, total: 2, history_missing: false });
+    await fetchEvents(agent);
+    expect(isHistoryMissing(agent)).toBe(false);
+
+    mockRequest.mockResolvedValueOnce({ events: [makeEvent("a")], offset: 0, total: 2, history_missing: true });
+    await fetchBackfillEvents(agent, 50);
+    expect(isHistoryMissing(agent)).toBe(true);
+
+    // Restored: the next read says so and the notice goes.
+    mockRequest.mockResolvedValueOnce({ events: [makeEvent("a"), makeEvent("b")], offset: 0, total: 2 });
+    await fetchEvents(agent);
+    expect(isHistoryMissing(agent)).toBe(false);
   });
 
   it("backfill pages before the first held event", async () => {
@@ -793,11 +835,12 @@ describe("snapshot load state", () => {
     return Object.assign(new Error(String(null)), { code: 503, response: null });
   }
 
-  it("records a message naming the status when the body carries no detail", async () => {
+  it("records the no-answer sentence when a gateway status carries no detail", async () => {
     const agent = freshChat();
     mockRequest.mockRejectedValueOnce(proxyUnavailableError());
     await expect(fetchEvents(agent)).rejects.toThrow();
-    expect(getConversationLoadState(agent)).toEqual({ phase: "error", error: "request failed (HTTP 503)" });
+    expect(getConversationLoadState(agent).phase).toBe("error");
+    expect(getConversationLoadState(agent).error?.cause).toBe("not_answered");
   });
 
   it("prefers the server's own detail when the body has one", async () => {
@@ -806,7 +849,7 @@ describe("snapshot load state", () => {
       Object.assign(new Error("{}"), { code: 404, response: { detail: "Agent 'x' not found" } }),
     );
     await expect(fetchEvents(agent)).rejects.toThrow();
-    expect(getConversationLoadState(agent).error).toBe("Agent 'x' not found");
+    expect(getConversationLoadState(agent).error).toMatchObject({ cause: "reason", reason: "Agent 'x' not found" });
   });
 
   it("reads as loading while the fetch is in flight, so nothing reports an empty transcript", async () => {

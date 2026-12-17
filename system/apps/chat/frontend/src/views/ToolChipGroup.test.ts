@@ -7,22 +7,28 @@ const { mockDetailState, mockRequestDetail, agent } = vi.hoisted(() => ({
   mockDetailState: vi.fn(),
   mockRequestDetail: vi.fn(),
   // What the chats model and the transcript store report for the chat: the agent's activity and its events.
-  agent: { activityState: "IDLE", events: [] as unknown[], hasMoreAfter: false },
+  agent: { activityState: "IDLE", runningCallId: null as string | null, events: [] as unknown[] },
 }));
 vi.mock("../models/Response", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Response")>()),
   getEventDetailState: mockDetailState,
   getEventDetailVersion: () => 0,
   getEventsForChat: () => agent.events,
-  hasMoreAfter: () => agent.hasMoreAfter,
   requestEventDetail: mockRequestDetail,
 }));
 vi.mock("../models/Chats", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Chats")>()),
-  getChatById: () => ({ active_agent: { activity_state: agent.activityState } }),
+  getChatById: () => ({
+    active_agent: {
+      activity_state: agent.activityState,
+      running_tool_call:
+        agent.runningCallId === null ? null : { tool_call_id: agent.runningCallId, caption_label: null },
+    },
+  }),
 }));
 
 import m from "mithril";
+import { icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import type { ToolCall, ToolResultEvent } from "../models/Response";
 import { setBlockExpanded } from "./expansion-state";
 import { ToolChipGroup, formatToolInput, type ChipCall, type ChipEntry, type StatusChip } from "./ToolChipGroup";
@@ -73,8 +79,8 @@ beforeEach(() => {
   mockDetailState.mockReset();
   mockRequestDetail.mockReset();
   agent.activityState = "IDLE";
+  agent.runningCallId = null;
   agent.events = [];
-  agent.hasMoreAfter = false;
   root = document.createElement("div");
   document.body.appendChild(root);
 });
@@ -136,7 +142,7 @@ describe("the tool chip row", () => {
     expect(labels()).toEqual(["Grep"]);
   });
 
-  it("carries the whole phrase and the tool it came from in the hover title", () => {
+  it("carries the whole phrase in the tooltip, and the tool's name only for an outside tool", () => {
     const edit: ToolCall = {
       tool_call_id: "c-title",
       tool_name: "Edit",
@@ -144,10 +150,22 @@ describe("the tool chip row", () => {
       action_verb: "edited",
       action_target: "timeline-node.ts",
     };
-    mount([chip(edit)]);
-    // The row truncates a long target, and the chip does not name its tool
-    // anywhere -- the title is where both are recoverable.
-    expect(chipButtons()[0].title).toBe("edited timeline-node.ts\nEdit");
+    const outside: ToolCall = {
+      tool_call_id: "c-mcp",
+      tool_name: "mcp__linear__create_issue",
+      input_chars: 20,
+      action_verb: "called create issue",
+      action_target: "",
+    };
+    mount([chip(edit), chip(outside, "a-2")]);
+    const [builtIn, connected] = chipButtons();
+    // The row truncates a long target, so the tooltip carries the whole phrase. A built-in tool's verb already
+    // says which tool ran ("edited" is Edit); an outside tool's does not say which service it came from.
+    expect(builtIn.getAttribute("data-hover-tooltip")).toBe("edited timeline-node.ts");
+    expect(builtIn.hasAttribute("data-hover-tooltip-detail")).toBe(false);
+    expect(builtIn.hasAttribute("title")).toBe(false);
+    expect(connected.getAttribute("data-hover-tooltip")).toBe("called create issue");
+    expect(connected.getAttribute("data-hover-tooltip-detail")).toBe("mcp__linear__create_issue");
   });
 
   it("shows no detail until a chip is picked", () => {
@@ -238,9 +256,9 @@ describe("the tool chip row", () => {
     setBlockExpanded("chip:c1", false);
     setBlockExpanded("chip:c2", false);
     mount([chip(read), chip(exec)], [result({ tool_call_id: "c2", is_error: true })]);
-    expect(chipButtons()[0].className).toContain("text-faint");
-    expect(chipButtons()[1].className).toContain("text-faint");
-    expect(chipButtons()[1].className).not.toContain("text-danger");
+    expect(chipButtons()[0].className).toContain("text-content-subtlest");
+    expect(chipButtons()[1].className).toContain("text-content-subtlest");
+    expect(chipButtons()[1].className).not.toContain("text-content-danger");
   });
 });
 
@@ -262,6 +280,7 @@ describe("the call the agent is running", () => {
   it("shows the call running in its chip on the stretch's line, with how long the turn has run, then settles", () => {
     vi.spyOn(Date, "now").mockReturnValue(NOW);
     agent.activityState = "TOOL_RUNNING";
+    agent.runningCallId = "c2";
     agent.events = [
       {
         timestamp: new Date(NOW - 75_000).toISOString(),
@@ -285,6 +304,7 @@ describe("the call the agent is running", () => {
         is_api_error: false,
         api_error_kind: null,
         is_provider_fault: false,
+        api_error_message: null,
       },
       result({ tool_call_id: "c1", timestamp: new Date(NOW - 69_000).toISOString() }),
     ];
@@ -307,16 +327,15 @@ describe("the call the agent is running", () => {
     expect(offLine.querySelector(".tool-chip-icon")).not.toBeNull();
     expect(offLine.querySelector(".tool-chip-label")?.textContent).toBe("Run the tests");
 
-    // The reader paged back and the window stops short of the live end: the call running now is past the held
-    // events, so the last unanswered one held is not it.
-    agent.hasMoreAfter = true;
+    // The call running now is one past the held events (the reader paged back), so no held chip is it.
+    agent.runningCallId = "c3";
     mount(chips, [result({ tool_call_id: "c1" })], true);
-    const shortOfLiveEnd = chipButtons()[1];
-    expect(shortOfLiveEnd.classList.contains("tool-chip--running")).toBe(false);
-    expect(shortOfLiveEnd.querySelector(".tool-chip-label")?.textContent).toBe("Run the tests");
-    agent.hasMoreAfter = false;
+    const pastTheWindow = chipButtons()[1];
+    expect(pastTheWindow.classList.contains("tool-chip--running")).toBe(false);
+    expect(pastTheWindow.querySelector(".tool-chip-label")?.textContent).toBe("Run the tests");
 
     agent.activityState = "THINKING";
+    agent.runningCallId = null;
     mount(chips, [result({ tool_call_id: "c1" }), result({ tool_call_id: "c2" })], true);
     const settled = chipButtons()[1];
     expect(settled.classList.contains("tool-chip--running")).toBe(false);
@@ -515,7 +534,7 @@ describe("a status chip in the row", () => {
     const button = chipButtons()[1];
     expect(button.className).toContain("tool-chip");
     expect(button.className).toContain("status-marker");
-    expect(button.title).toBe("Status sc-1");
+    expect(button.getAttribute("data-hover-tooltip")).toBe("Status sc-1");
     expect(labels()[1]).toBe("Status sc-1");
     // lucide `package`: the polyline that draws its lid.
     expect(button.querySelector("svg polyline")?.getAttribute("points")).toBe("3.29 7 12 12 20.71 7");
@@ -658,7 +677,92 @@ describe("the input a panel shows", () => {
     setBlockExpanded("chip:pv-2", false);
   });
 
+  it("leads a call that was refused or failed with no output with no verb, since it may not have run", () => {
+    const sleep: ToolCall = {
+      tool_call_id: "pv-3",
+      tool_name: "Shell",
+      input_chars: 60,
+      action_verb: "ran",
+      action_target: "sleep 20",
+      action_note: "slow foreground sleep",
+    };
+    mockDetailState.mockReturnValue({
+      state: "loaded",
+      detail: {
+        inputs_by_tool_call_id: {
+          "pv-3": JSON.stringify({ command: "sleep 20", description: "slow foreground sleep" }),
+        },
+        output: "Blocked by a workspace guard: Do not wait with a foreground `sleep`.",
+        thinking: null,
+      },
+    });
+    const refused = result({ tool_call_id: "pv-3", is_error: true, output_chars: 69 });
+
+    setBlockExpanded("chip:pv-3", true);
+    mount([chip(sleep)], [refused]);
+    expect(root.querySelector(".tool-call-input")?.textContent).toBe("sleep 20");
+    expect(root.querySelector(".tool-call-input .tool-call-verb")).toBeNull();
+    // A call that failed with an error of its own ran, and still says so.
+    mount([chip(sleep)], [{ ...refused, error_snippet: "Exit code 1" }]);
+    expect(root.querySelector(".tool-call-input .tool-call-verb")?.textContent).toBe("ran");
+    setBlockExpanded("chip:pv-3", false);
+  });
+
   it("renders nothing when the chip already said everything the input held", () => {
     expect(formatToolInput(JSON.stringify({ description: "Only a note" }), "Only a note")).toBe("");
+  });
+});
+
+describe("tool chip icons", () => {
+  function renderedIconHtml(call: ToolCall): string {
+    mount([chip(call)]);
+    return root.querySelector(".tool-chip-icon")?.innerHTML ?? "";
+  }
+
+  function expectedIconHtml(name: IconName): string {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = icon(name);
+    return tmp.querySelector("svg")?.innerHTML ?? "";
+  }
+
+  it.each<[string, ToolCall, IconName]>([
+    [
+      "codex exec_command uses terminal via header_label",
+      { tool_call_id: "i1", tool_name: "exec", input_chars: 10, header_label: "Tool: Bash" },
+      "terminal",
+    ],
+    [
+      "codex apply_patch update uses edit via header_label",
+      { tool_call_id: "i2", tool_name: "exec", input_chars: 10, header_label: "Tool: Edit" },
+      "edit",
+    ],
+    [
+      "codex apply_patch delete uses trash via header_label",
+      { tool_call_id: "i3", tool_name: "exec", input_chars: 10, header_label: "Tool: Delete" },
+      "trash",
+    ],
+    [
+      "codex web search uses globe via header_label",
+      { tool_call_id: "i4", tool_name: "exec", input_chars: 10, header_label: "Tool: WebSearch" },
+      "globe",
+    ],
+    [
+      "codex view_image uses file via header_label",
+      { tool_call_id: "i5", tool_name: "exec", input_chars: 10, header_label: "Tool: ViewImage" },
+      "file",
+    ],
+    [
+      "snake_case tool_name uses normalized header_label",
+      { tool_call_id: "i6", tool_name: "read_file", input_chars: 10, header_label: "Tool: Read" },
+      "file",
+    ],
+    ["unlabelled call falls back to tool_name", { tool_call_id: "i7", tool_name: "Grep", input_chars: 10 }, "search"],
+    [
+      "unrecognised tool falls back to wrench",
+      { tool_call_id: "i8", tool_name: "wait", input_chars: 0, header_label: "Tool: Wait" },
+      "wrench",
+    ],
+  ])("%s", (_label, call, expectedIcon) => {
+    expect(renderedIconHtml(call)).toBe(expectedIconHtml(expectedIcon));
   });
 });

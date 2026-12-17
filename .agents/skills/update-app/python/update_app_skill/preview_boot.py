@@ -211,15 +211,18 @@ def up(
     with_apps: Sequence[str] = (),
     instance_key: str | None = None,
     title: str | None = None,
+    chat_id: str | None = None,
     is_private: bool = False,
     instances: Instances,
     dump_registry: Callable[[list[dict[str, object]]], str] | None = None,
 ) -> int:
     """Boot the app's preview from ``worktree``, after the siblings named in ``with_apps``.
 
-    ``is_private`` boots it with no registrations, title, or instance key, for an agent
-    to reach on its loopback port. Raises PreviewError for a preview with a window from a
-    ``repo_root`` that is a linked git worktree, and for ``is_private`` with ``with_apps``.
+    The preview's answer buttons act on ``chat_id`` (a sibling's frame carries none).
+    ``is_private`` boots it with no registrations, title, chat, or instance key, for an
+    agent to reach on its loopback port. Raises PreviewError for a preview with a window from a
+    ``repo_root`` that is a linked git worktree, for ``is_private`` with ``with_apps``, and for
+    a user-built app with a dependency at a path that will stop resolving.
     """
     live_root = _live_root(
         repo_root, worktree, is_private=is_private, with_apps=with_apps
@@ -241,6 +244,14 @@ def up(
         )
         return 1
     manifest_path, manifest = find_manifest(worktree, app_name)
+    project = _standalone_project(worktree, manifest)
+    if project is not None:
+        doomed = user_packages.path_source_problems(worktree, project, live_root)
+        if doomed:
+            raise PreviewError(
+                f"{project} depends on a path that will not last: {'; '.join(doomed)}. "
+                "Fix and commit it, then run this again."
+            )
     dump = dump_registry if dump_registry is not None else forward_port.dump_registry
     # Siblings first, because the registry copy this app is booted with has to name their
     # URLs.
@@ -284,7 +295,8 @@ def up(
         window = PreviewWindow(
             service_name=f"{manifest.name}{INNER_SERVICE_SUFFIX}",
             preview_service_name=instance_name(manifest.name),
-            title=title if title is not None else f"{manifest.display_name} (preview)",
+            title=title if title is not None else str(manifest.display_name),
+            chat_id=chat_id,
         )
         inner_path = resolve_open_path(manifest, instance_key)
     spec = build_instance_spec(

@@ -2,6 +2,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 from typing import Final
+from typing import Literal
 from typing import Self
 
 from pydantic import ConfigDict
@@ -16,6 +17,7 @@ from imbue.imbue_common.primitives import NonNegativeInt
 from routines.errors import DefinitionValidationError
 from routines.primitives import Duration
 from routines.primitives import DurationUnit
+from routines.primitives import RecurrenceRefusalReason
 from routines.primitives import RoutineHealth
 from routines.primitives import RoutineId
 from routines.primitives import RunId
@@ -132,8 +134,9 @@ class ScheduleChange(FrozenModel):
 
 
 class ScheduleOverride(ScheduleChange):
-    """The schedule a user gave a routine an app owns, as the routine's state keeps it in place of the file's: the
-    file belongs to the app, so a reschedule never rewrites it. Always one whole schedule a routine can run on."""
+    """A schedule the routine's state keeps in place of its file's: a user's reschedule of a routine an app owns
+    (the file belongs to the app, so a reschedule never rewrites it), or one a program keeps without a commit.
+    Always one whole schedule a routine can run on."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -160,6 +163,31 @@ class LoadedRoutine(FrozenModel):
     )
 
 
+class WakeInFlight(FrozenModel):
+    """The turn of a routine's chat a run is waiting on: a skill run's own, or one a command's ``routines wake``
+    started, so a run paused while it waits can be taken up where it stood."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    routine_id: RoutineId = Field(description="The routine whose chat it is")
+    chat_id: str = Field(description="The chat")
+    opening_event_id: str | None = Field(
+        description="The transcript event that opens the turn's recurrence, after which its reply comes; None when "
+        "the turn is read from the transcript's start"
+    )
+
+
+class PausedRun(FrozenModel):
+    """A run the pause for the workspace's update stopped, which the next run takes over."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    run_id: RunId = Field(description="The run that was stopped")
+    wake: WakeInFlight | None = Field(
+        default=None, description="The chat's turn it was waiting on; None when it waited on none"
+    )
+
+
 class CurrentRun(FrozenModel):
     """The run in flight, as the state records it."""
 
@@ -173,12 +201,25 @@ class CurrentRun(FrozenModel):
         "for the runner; empty where /proc has no answer",
     )
     trigger: RunTrigger = Field(description="What started it")
+    requesting_chat_id: str | None = Field(
+        default=None, description="The chat whose agent started a manual run; None for any other run"
+    )
     started_at: datetime = Field(description="When it started")
     is_blocked: bool = Field(default=False, description="Whether a skill run's agent is waiting on the user")
     command_pgid: int = Field(
         default=0,
         description="The process group of a command run's process, so the reaper can stop what a dead runner "
         "left running; 0 before the command starts and for a skill run",
+    )
+    wake: WakeInFlight | None = Field(
+        default=None,
+        description="The last chat turn the run waited on, kept for the rest of the run; None before it has waited "
+        "on any",
+    )
+    resumes: PausedRun | None = Field(
+        default=None,
+        description="The run the pause for an update stopped, which this run takes over, its turn cleared once this "
+        "run has waited on a turn of that chat; None for none",
     )
 
 
@@ -189,6 +230,9 @@ class LastRun(FrozenModel):
 
     run_id: RunId = Field(description="The run")
     trigger: RunTrigger = Field(description="What started it")
+    requesting_chat_id: str | None = Field(
+        default=None, description="The chat whose agent started a manual run; None for any other run"
+    )
     kind: RunKind = Field(description="A command run or a skill run")
     outcome: RunOutcome = Field(description="How it ended")
     summary: str = Field(description="One line about it, possibly empty")
@@ -208,8 +252,8 @@ class RoutineState(FrozenModel):
     )
     schedule_override: ScheduleOverride | None = Field(
         default=None,
-        description="The user's schedule for a routine an app owns; None means the definition's. Never read for "
-        "a routine under system/routines, whose reschedule rewrites its file",
+        description="The schedule the routine runs on in place of its definition's; None means the definition's. "
+        "The user's reschedule of a routine an app owns, or a schedule a program keeps here without rewriting the file",
     )
     chat_id: str | None = Field(default=None, description="The chat a skill routine runs in")
     last_started_at: datetime | None = Field(default=None, description="When a run last started")
@@ -223,6 +267,11 @@ class RoutineState(FrozenModel):
     is_failure_notified: bool = Field(default=False, description="Whether the feed was told of the current streak")
     current_run: CurrentRun | None = Field(default=None, description="The run in flight")
     last_run: LastRun | None = Field(default=None, description="The most recent finished run")
+    paused_run: PausedRun | None = Field(
+        default=None,
+        description="The run the pause for the workspace's update stopped, until the next run takes it over; the "
+        "routine is due again as soon as the pause lifts",
+    )
 
 
 class ResultLink(FrozenModel):
@@ -242,8 +291,9 @@ class RunResult(FrozenModel):
     chat_id: str | None = Field(default=None, description="The chat a wake inside the run used")
     outcome: RunOutcome | None = Field(
         default=None,
-        description="How the work ended when the command knows better than its exit code (a wake's TIMED_OUT); "
-        "read only for a non-zero exit, and never as a success",
+        description="How the work ended when the command knows better than its exit code: FAILED for work that "
+        "failed although the command exited 0 (``routines report-failure``), or the kind of a failed exit (a "
+        "wake's TIMED_OUT); never read as a success",
     )
     warnings: tuple[RunWarning, ...] = Field(default=(), description="What a wake inside the run had to say")
 
@@ -259,8 +309,14 @@ class RunStartedEvent(RunEvent):
     """A run began."""
 
     trigger: RunTrigger = Field(description="What started it")
+    requesting_chat_id: str | None = Field(
+        default=None, description="The chat whose agent started a manual run; None for any other run"
+    )
     kind: RunKind = Field(description="A command run or a skill run")
     command: str = Field(description="The command line, or the skill's slash command")
+    resumes_run_id: RunId | None = Field(
+        default=None, description="The run the pause for an update stopped, which this run takes over"
+    )
 
 
 class RunBlockedEvent(RunEvent):
@@ -285,6 +341,9 @@ class RunRecord(FrozenModel):
     run_id: RunId = Field(description="The run")
     routine_id: RoutineId = Field(description="The routine")
     trigger: RunTrigger = Field(description="What started it")
+    requesting_chat_id: str | None = Field(
+        description="The chat whose agent started a manual run; None for any other run"
+    )
     kind: RunKind = Field(description="A command run or a skill run")
     outcome: RunOutcome | None = Field(description="How it ended; None while it is going")
     started_at: datetime = Field(description="When it started")
@@ -363,8 +422,8 @@ class RoutineDetail(FrozenModel):
 
     row: RoutineRow = Field(description="The routine as the list shows it")
     definition: RoutineDefinition | None = Field(
-        description="The definition as the routine runs, with the user's schedule in place of the file's for a "
-        "routine an app owns; None when broken"
+        description="The definition as the routine runs, with the schedule its state keeps in place of the "
+        "file's; None when broken"
     )
     definition_path: str = Field(description="Where the definition lives")
     runs: tuple[RunRecord, ...] = Field(description="Recent runs, newest first")
@@ -388,12 +447,89 @@ class WakeOutcome(FrozenModel):
     warnings: tuple[RunWarning, ...] = Field(description="What was worth saying beside the outcome")
 
 
+class RecurrenceStarted(FrozenModel):
+    """``newRecurrence`` answered ``started``: the chat is on a new recurrence, whose agent has taken the opening
+    message."""
+
+    outcome: Literal["started"] = Field(default="started", description="Names the answer")
+    chat_id: str = Field(description="The chat's id")
+    agent_id: str = Field(description="The new recurrence's agent")
+    recurrence: int = Field(ge=1, description="The recurrence's number, from 1")
+    recurrence_id: str = Field(description="The recurrence's own id")
+    is_chat_created: bool = Field(description="Whether the call created the chat")
+    is_busy_replaced: bool = Field(description="Whether the call replaced a recurrence that was still going")
+    opening_event_id: str | None = Field(
+        description="The transcript event that opens the recurrence, which the transcript may come to hold only after "
+        "the answer; None when nothing in the transcript comes before the recurrence, always for a chat the call "
+        "created, and then the run's turn is read from the transcript's start"
+    )
+    name: str = Field(description="The agent's mngr name")
+    display_name: str = Field(description="The chat's title")
+
+
+def _word_in_upper_case(value: Any) -> Any:
+    """A word as the chat app spells it on the wire, ``not_adoptable``, read as the enum's upper case."""
+    return value.upper() if isinstance(value, str) else value
+
+
+class RecurrenceRefused(FrozenModel):
+    """``newRecurrence`` answered ``refused``: the chat is exactly as it was."""
+
+    outcome: Literal["refused"] = Field(default="refused", description="Names the answer")
+    reason: RecurrenceRefusalReason = Field(description="Why it refused")
+    detail: str = Field(description="A sentence for a log")
+
+    _read_reason_in_any_case = field_validator("reason", mode="before")(_word_in_upper_case)
+
+
+class RecurrenceFailed(FrozenModel):
+    """``newRecurrence`` answered ``failed``: the recurrence did not start."""
+
+    outcome: Literal["failed"] = Field(default="failed", description="Names the answer")
+    detail: str = Field(description="Why it did not start")
+
+
+RecurrenceAnswer = RecurrenceStarted | RecurrenceRefused | RecurrenceFailed
+
+
+class UpdateRunIdentity(FrozenModel):
+    """Which run of the workspace's update a pause belongs to, as its run record names it."""
+
+    chat_agent_name: NonEmptyStr = Field(description="The agent leading the run")
+    started_at: float = Field(description="When the run started, in epoch seconds, as its record has it")
+
+
+class UpdatePause(FrozenModel):
+    """Routines are paused while the workspace's update applies: ``data/.state/routines/update-pause.json``."""
+
+    paused_at: datetime = Field(description="When the pause began")
+    update_run: UpdateRunIdentity = Field(description="The update run that paused them, which ending lifts it")
+
+
+class PausedRoutine(FrozenModel):
+    """A routine whose run in flight the pause stopped."""
+
+    routine_id: RoutineId = Field(description="The routine")
+    title: str = Field(description="What the user sees it called")
+    run_id: RunId = Field(description="The run that was stopped")
+
+
+class UpdatePauseReport(FrozenModel):
+    """What pausing the routines for the workspace's update did."""
+
+    paused: tuple[PausedRoutine, ...] = Field(description="The routines whose runs in flight were stopped")
+    unstopped: tuple[PausedRoutine, ...] = Field(
+        description="The runs still going when the pause stopped waiting on them"
+    )
+
+
 class TickReport(FrozenModel):
     """What one tick did."""
 
     started: tuple[RoutineId, ...] = Field(description="The routines whose runs it spawned")
     reaped: tuple[RoutineId, ...] = Field(description="The routines whose dead runs it closed off")
     is_skipped: bool = Field(description="Whether another tick held the lock")
+    is_paused: bool = Field(description="Whether routines are paused for the workspace's update, so it started none")
 
 
 class RunStartReceipt(FrozenModel):

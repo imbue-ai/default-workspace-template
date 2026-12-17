@@ -34,6 +34,11 @@ from pathlib import Path
 from typing import Callable, Collection, NamedTuple, Sequence
 
 from update_self_skill import tool_env, user_packages
+from update_self_skill.npm_workspace import (
+    INSTALLED_LOCKFILE,
+    LOCKFILE_NAME,
+    is_install_current,
+)
 from update_self_skill.update_agent_upgrade import (
     is_agent_upgrade_on,
     upgrade_stopped_agents,
@@ -60,6 +65,7 @@ from update_self_skill.update_apply_contract import (
     read_last_good,
     read_marker,
     read_run_status,
+    recurrence_id_from_environ,
     rollback_lock_path,
     snapshots_root,
     write_emergency,
@@ -97,24 +103,25 @@ from update_self_skill.update_environment import (
     take_snapshots,
     undo_venv_swap,
 )
+from update_self_skill.update_frontend_layout import (
+    FrontendBundle,
+    FrontendLayout,
+    read_frontend_layout,
+)
 from update_self_skill.update_layout import (
     APPS_DIR,
     BUNDLE_STAMP_FILENAME,
     DEFAULT_WORKSPACE_URL,
     ENV_WORKSPACE_URL,
-    FRONTEND_BUNDLES,
-    FRONTEND_DIR,
-    FRONTEND_LIB_DIR,
     MANIFEST_FILENAME,
     MNGR_ASSETS_DIR,
     MNGR_ASSETS_SCRIPT,
     MNGR_ASSETS_STAGING_DIR,
-    NPM_LOCKFILE,
     NPM_ROOT_DIR,
     PROVISIONER_SCRIPT,
     SUPERVISORD_CONF,
     SUPERVISORD_DROPIN_DIR,
-    FrontendBundle,
+    SYSTEM_INTERFACE_DIR,
 )
 from update_self_skill.update_ledger import (
     LedgerCommitError,
@@ -133,6 +140,13 @@ from update_self_skill.update_probes import (
     read_critical_programs,
     refresh_workspace_view,
     wait_settled,
+)
+from update_self_skill.update_program_restore import (
+    clear_programs_to_start_again,
+    read_programs_to_start_again,
+    read_started_programs,
+    record_programs_to_start_again,
+    restore_stopped_programs,
 )
 from update_self_skill.update_runtime import (
     ApplyFailed,
@@ -521,20 +535,14 @@ def _refuse_a_merge_that_leaves_an_update_rolled_back(
 def _expected_frontend_tree_hash(
     repo_root: Path, runner: Runner, bundle: FrontendBundle
 ) -> str | None:
-    """The merged tree's source hashes for one bundle (its frontend directory,
-    the shared library, the npm lockfile: what its postbuild stamps), or
-    ``None`` when git cannot answer (verification then degrades to the
-    index-only check with a warning rather than blocking an apply over a read
-    failure)."""
+    """The stamp the merged tree's own build of one bundle writes: the hashes of the trees its
+    ``postbuild`` names, resolved as that ``postbuild`` resolves them. ``None`` when git cannot
+    answer (verification then degrades to the page-only check with a warning rather than
+    blocking an apply over a read failure)."""
+    frontend_dir = repo_root / bundle.frontend_dir
     result = runner.run(
-        [
-            "git",
-            "rev-parse",
-            f"HEAD:{bundle.frontend_dir}",
-            f"HEAD:{FRONTEND_LIB_DIR}",
-            f"HEAD:{NPM_LOCKFILE}",
-        ],
-        cwd=str(repo_root),
+        ["git", "rev-parse", *(f"HEAD:{path}" for path in bundle.stamped_paths)],
+        cwd=str(frontend_dir),
         capture_output=True,
         text=True,
         check=False,
@@ -544,6 +552,12 @@ def _expected_frontend_tree_hash(
     return (getattr(result, "stdout", "") or "").strip() or None
 
 
+def _holds_a_page(bundle_dir: Path) -> bool:
+    """Whether a build wrote a bundle into ``bundle_dir`` at all: vite empties it first, and
+    every bundle carries at least one HTML document."""
+    return bundle_dir.is_dir() and any(bundle_dir.glob("*.html"))
+
+
 def _read_bundle_stamp(bundle_dir: Path) -> str | None:
     try:
         return (bundle_dir / BUNDLE_STAMP_FILENAME).read_text().strip() or None
@@ -551,10 +565,9 @@ def _read_bundle_stamp(bundle_dir: Path) -> str | None:
         return None
 
 
-def _worker_bundle_reject_reason(
-    worker_bundle: str | None, expected_hash: str | None, bundle: FrontendBundle
-) -> str | None:
-    """Why one app's ``--worker-bundle`` cannot be installed as-is, or ``None``.
+def _worker_bundle_reject_reason(source: Path, expected_hash: str | None) -> str | None:
+    """Why the worker tree's bundle for one app (``source``) cannot be installed as-is, or
+    ``None``.
 
     The stamp check is what keeps a stale-but-populated directory from being
     copied over the live UI while the source says otherwise -- the "source
@@ -563,15 +576,11 @@ def _worker_bundle_reject_reason(
     correct bundle is still produced (only the "what the worker validated is
     what ships" guarantee is lost, which the caller's note says).
     """
-    if worker_bundle is None:
-        return f"names no bundle for {bundle.app}"
-    source = Path(worker_bundle)
-    index_name = Path(bundle.index_path).name
-    if not (source / index_name).exists():
-        return f"holds no built bundle ({index_name} missing)"
+    if not _holds_a_page(source):
+        return "holds no built bundle (no HTML document)"
     if expected_hash is None:
         # Cannot verify (git could not resolve the merged frontend tree); the
-        # index-only acceptance is all there is.
+        # page-only acceptance is all there is.
         return None
     stamp = _read_bundle_stamp(source)
     if stamp is None:
@@ -592,13 +601,13 @@ def _assert_bundles_built(
     expected_hashes: Mapping[str, str | None] | None,
     *,
     live_service_restarted: bool,
-    bundles: Sequence[FrontendBundle] = FRONTEND_BUNDLES,
+    bundles: Sequence[FrontendBundle],
 ) -> None:
-    """Raise unless the build actually left every servable bundle (``bundles``: every
-    one by default) of the merged source behind.
+    """Raise unless the build actually left every servable bundle (``bundles``) of the
+    merged source behind.
 
     A build tool that empties its output directory and then exits 0 without
-    writing passes an exit-code check while leaving nothing to serve; the index
+    writing passes an exit-code check while leaving nothing to serve; the page
     check catches that. The stamp comparison is the consistency check on top:
     whatever is installed (a copied worker bundle, or a live build whose
     postbuild stamped it) must have been built from the merged tree's frontend
@@ -608,11 +617,11 @@ def _assert_bundles_built(
     without a git repo writes none).
     """
     for bundle in bundles:
-        index = repo_root / bundle.index_path
-        if not index.exists():
+        static = repo_root / bundle.static_dir
+        if not _holds_a_page(static):
             raise ApplyFailed(
                 f"the frontend build reported success but wrote no {bundle.app} bundle "
-                f"({index} is missing)",
+                f"({static} holds no HTML document)",
                 live_service_restarted=live_service_restarted,
             )
         expected_hash = (
@@ -641,7 +650,8 @@ def _one_line(stamp: str) -> str:
 
 
 def _install_or_build_bundles(
-    worker_bundles: Mapping[str, str] | None,
+    worker_tree: Path | None,
+    bundles: Sequence[FrontendBundle],
     repo_root: Path,
     runner: Runner,
     expend: ExpendWrapper,
@@ -649,19 +659,20 @@ def _install_or_build_bundles(
 ) -> None:
     """Put the merged source's bundles in place: the worker's, or a live build.
 
-    ``worker_bundles`` is every app's already-built ``static/`` once the caller has
-    verified each against the merged source (:func:`_worker_bundle_reject_reason`);
-    each is copied over the app's served directory as-is, so what the worker
-    validated is exactly what ships. Otherwise one ``npm run build`` at the npm
-    root emits them all.
+    ``worker_tree`` is the worker's checkout once the caller has verified each of its
+    ``bundles`` against the merged source (:func:`_worker_bundle_reject_reason`); each is
+    copied over the app's served directory as-is, so what the worker validated is
+    exactly what ships. Otherwise one ``npm run build`` at the npm root emits them all.
     """
-    if worker_bundles is not None:
-        for bundle in FRONTEND_BUNDLES:
-            source = Path(worker_bundles[bundle.app])
+    if worker_tree is not None:
+        for bundle in bundles:
+            source = worker_tree / bundle.static_dir
             destination = repo_root / bundle.static_dir
             try:
                 shutil.rmtree(destination, ignore_errors=True)
-                shutil.copytree(source, destination)
+                # A fresh mtime, not the worker's: `app-manifest ensure-frontends` reads a
+                # stamp older than the mngr-assets fetch or the merge above as stale.
+                shutil.copytree(source, destination, copy_function=shutil.copy)
             except OSError as exc:
                 raise ApplyFailed(
                     f"installing the worker's built {bundle.app} bundle from {source} failed "
@@ -696,26 +707,37 @@ _NOT_RECOVERED = RecoveryOutcome(is_recovered=False, is_frontend_confirmed=False
 
 
 class _RestoredFrontend(NamedTuple):
-    """What a restored tree's frontend looks like: where npm runs and which bundles it serves."""
+    """What a restored tree's frontend looks like: where npm runs, which bundles it serves, and
+    whether it builds one this apply cannot locate."""
 
     npm_root: Path
     bundles: tuple[FrontendBundle, ...]
+    has_unlocated: bool
     is_npm_workspace: bool
+
+
+def _is_shell_bundle(bundle: FrontendBundle) -> bool:
+    return bundle.frontend_dir.startswith(f"{SYSTEM_INTERFACE_DIR}/")
 
 
 # CLEANUP: drop the non-workspace branch below and the always-True arm of
 # ``_is_recovery_npm_ci_needed`` once every workspace has updated past the release that
 # introduced the ``system/`` npm workspace: a rollback can then only land on a tree
 # that has it.
-def _restored_frontend_layout(repo_root: Path) -> _RestoredFrontend:
-    """The frontend layout of the tree the rollback restored.
+def _restored_frontend_layout(
+    repo_root: Path, forward: FrontendLayout
+) -> _RestoredFrontend:
+    """The frontend layout of the tree the rollback restored, out of ``forward``, the layout
+    of the tree it rolled back from.
 
     A tree with no npm workspace at ``system/`` and no chat frontend builds its one
     bundle from the shell's own frontend directory, with the node_modules there. The
     forward apply never asks this (the merged tree always has the workspace), but a
     rollback lands on whatever tree the workspace ran before -- which, workspace or not,
     serves only the bundles whose frontends it carries: one from before an app's
-    frontend existed (getting_started's, say) cannot build that app's bundle.
+    frontend existed (getting_started's, say) cannot build that app's bundle. Where each
+    bundle goes is read from the forward tree, whose ``postbuild``s stamp every bundle; a
+    tree from before the stamps does not say.
 
     A frontend is told by its tracked manifest, not its directory: the rollback removes the
     tracked files, but the forward build leaves ignored files under a frontend's
@@ -726,17 +748,25 @@ def _restored_frontend_layout(repo_root: Path) -> _RestoredFrontend:
     # every other bundle depends on the restored tree carrying its app's frontend.
     served = tuple(
         bundle
-        for bundle in FRONTEND_BUNDLES
-        if bundle.frontend_dir == FRONTEND_DIR
+        for bundle in forward.bundles
+        if _is_shell_bundle(bundle)
         or (repo_root / bundle.frontend_dir / "package.json").is_file()
     )
+    has_unlocated = any(
+        (repo_root / package_dir / "package.json").is_file()
+        for package_dir in forward.unlocated
+    )
     if (repo_root / NPM_ROOT_DIR / "package.json").is_file():
-        return _RestoredFrontend(repo_root / NPM_ROOT_DIR, served, True)
-    return _RestoredFrontend(repo_root / FRONTEND_DIR, served, False)
+        return _RestoredFrontend(repo_root / NPM_ROOT_DIR, served, has_unlocated, True)
+    shell_frontend = next(
+        (bundle.frontend_dir for bundle in served if _is_shell_bundle(bundle)),
+        f"{SYSTEM_INTERFACE_DIR}/frontend",
+    )
+    return _RestoredFrontend(repo_root / shell_frontend, served, has_unlocated, False)
 
 
 def _remove_outputs_the_restored_tree_does_not_produce(
-    repo_root: Path, frontend: _RestoredFrontend
+    repo_root: Path, forward: FrontendLayout, frontend: _RestoredFrontend
 ) -> None:
     """Remove what the forward apply generated that the restored tree has no producer for.
 
@@ -747,7 +777,7 @@ def _remove_outputs_the_restored_tree_does_not_produce(
     tree neither tracks nor ignores them -- left standing they keep the tree dirty and
     every later apply refused. Every rollback path lands on such a tree the same way.
     """
-    for bundle in FRONTEND_BUNDLES:
+    for bundle in forward.bundles:
         unserved_static = repo_root / bundle.static_dir
         if bundle not in frontend.bundles and unserved_static.exists():
             shutil.rmtree(unserved_static)
@@ -757,15 +787,52 @@ def _remove_outputs_the_restored_tree_does_not_produce(
                 shutil.rmtree(repo_root / assets)
 
 
-def _are_npm_dependencies_missing(npm_root: Path) -> bool:
-    """Whether ``npm_root`` lacks a finished npm install, so a build there may have no tsc or vite.
+def _is_npm_install_stale(npm_root: Path) -> bool:
+    """Whether ``npm_root`` lacks a finished npm install of its lockfile, so a build there
+    may have no tsc or vite, or miss a dependency the lockfile added.
 
     The node_modules directory standing is no sign of one: ``npm ci`` empties it but
-    keeps the directory, so one that died leaves it empty or half-filled. npm writes
-    ``node_modules/.package-lock.json`` only once an install completes, and ``npm ci``
-    deletes it along with everything else first.
+    keeps the directory, so one that died leaves it empty or half-filled. The answer is
+    ``ensure-frontends``' own (:func:`is_install_current`).
     """
-    return not (npm_root / "node_modules" / ".package-lock.json").is_file()
+    return not is_install_current(
+        npm_root / INSTALLED_LOCKFILE, npm_root / LOCKFILE_NAME
+    )
+
+
+def _reinstall_stale_npm_dependencies(
+    repo_root: Path, runner: Runner, expend: ExpendWrapper
+) -> None:
+    """Bring the live node_modules up to the landed lockfile when they lag it.
+
+    Installing the worker's bundles skips the pre-build ``npm ci``, so a merge that
+    moved the lockfile leaves the live install behind it, and the next build in this
+    tree runs against it. Never fatal: the update is landed, and an install that dies
+    empties node_modules, which the next apply's pre-build check reinstalls.
+    """
+    npm_root = repo_root / NPM_ROOT_DIR
+    if not _is_npm_install_stale(npm_root):
+        return
+    try:
+        run_checked(
+            runner,
+            expend(["npm", "ci"]),
+            npm_root,
+            "npm ci",
+            timeout=_NPM_CI_TIMEOUT_SECONDS,
+        )
+    except ApplyFailed as exc:
+        sys.stderr.write(
+            f"warning: {NPM_ROOT_DIR}/node_modules did not match the landed package-lock.json, "
+            f"and reinstalling it failed ({exc}), which can leave it empty: a frontend build "
+            f"there fails until it is reinstalled. The update is applied and serving; the next "
+            f"apply reinstalls it before any build, or run `npm ci` in {NPM_ROOT_DIR}/ once "
+            "the cause is fixed.\n"
+        )
+        return
+    sys.stderr.write(
+        f"refresh: reinstalled {NPM_ROOT_DIR}/node_modules to match the landed package-lock.json\n"
+    )
 
 
 def _is_recovery_npm_ci_needed(
@@ -794,6 +861,7 @@ def _recover_running_state(
     is_frontend_expected: bool,
     provisioner_ran: bool,
     venv_swap: VenvSwap | None,
+    programs_started_before_restart: Sequence[str] | None,
 ) -> RecoveryOutcome:
     """After the tree is restored to known-good, restore the pre-apply state and
     confirm the workspace is healthy.
@@ -817,6 +885,13 @@ def _recover_running_state(
     try:
         failed = set(restore_snapshots(snapshots))
         restored = {record.name for record in snapshots} - failed
+        # By where each copy came from, not its name: a marker an older apply wrote
+        # names its copies its own way.
+        restored_sources = {
+            Path(record.source).resolve()
+            for record in snapshots
+            if record.name not in failed
+        }
         is_venv_restored = venv_swap is None or undo_venv_swap(repo_root, venv_swap)
         if provisioner_ran:
             provisioner_failure = run_provisioner(runner, repo_root)
@@ -830,16 +905,24 @@ def _recover_running_state(
         # Only the bundles the restored tree serves count, at the npm root that tree
         # has: a rollback into a tree without the npm workspace has neither a chat
         # bundle to restore nor a workspace to build it from.
-        frontend = _restored_frontend_layout(repo_root)
-        _remove_outputs_the_restored_tree_does_not_produce(repo_root, frontend)
-        if plan.frontend and any(
-            bundle.snapshot_name not in restored for bundle in frontend.bundles
+        frontend = _restored_frontend_layout(repo_root, plan.frontend_layout)
+        _remove_outputs_the_restored_tree_does_not_produce(
+            repo_root, plan.frontend_layout, frontend
+        )
+        if plan.frontend and (
+            frontend.has_unlocated
+            or any(
+                (repo_root / bundle.static_dir).resolve() not in restored_sources
+                for bundle in frontend.bundles
+            )
         ):
             # No copy to put back: compile from source. node_modules likewise
             # has to match the restored lockfile when its own copy is gone, and
-            # has to be installed at all: a forward pass that installed a worker
-            # bundle never ran `npm ci`, and one whose `npm ci` died emptied it.
-            if _are_npm_dependencies_missing(frontend.npm_root) or (
+            # has to be a finished install of it at all: a forward pass that
+            # installed a worker bundle never ran `npm ci`, one whose `npm ci`
+            # died emptied it, and an earlier bundle install left it on an older
+            # lockfile.
+            if _is_npm_install_stale(frontend.npm_root) or (
                 plan.frontend_manifest
                 and _is_recovery_npm_ci_needed(frontend, restored)
             ):
@@ -892,6 +975,10 @@ def _recover_running_state(
             sys.stderr.write(
                 f"recovery: the workspace did not settle healthy ({unsettled})\n"
             )
+        elif live_service_restarted:
+            _restart_programs_the_restart_stopped(
+                repo_root, runner, programs_started_before_restart, sleeper
+            )
     except (ApplyFailed, OSError) as exc:
         sys.stderr.write(f"recovery step failed: {exc}\n")
         return _NOT_RECOVERED
@@ -911,6 +998,71 @@ def _recover_running_state(
     return RecoveryOutcome(
         is_recovered=True, is_frontend_confirmed=frontend_failure is None
     )
+
+
+def _restart_programs_the_restart_stopped(
+    repo_root: Path,
+    runner: Runner,
+    started_before: Sequence[str] | None,
+    sleeper: Callable[[float], None],
+) -> None:
+    """Start again what was running before the services restart and is stopped now, and
+    say what came back and what did not: a program left off is otherwise noticed only
+    when something it does goes missing."""
+    if not started_before:
+        return
+    restore = restore_stopped_programs(repo_root, runner, started_before, sleeper)
+    if restore.started:
+        was, does = ("was", "does") if len(restore.started) == 1 else ("were", "do")
+        sys.stderr.write(
+            f"restart: started {', '.join(restore.started)} again, which {was} running "
+            f"before the restart and {does} not start at boot\n"
+        )
+    for problem in restore.problems:
+        sys.stderr.write(
+            f"warning: {problem}; it was running before the restart, so start it by hand "
+            "once the cause is fixed\n"
+        )
+
+
+def _leave_programs_to_start_again(
+    repo_root: Path, started_before: Sequence[str] | None
+) -> None:
+    """On the boot path nothing is running to start: leave what was running before the
+    restart for the recovery guard, which starts it once supervisord is up."""
+    if not started_before:
+        return
+    try:
+        record_programs_to_start_again(repo_root, started_before)
+    except OSError as exc:
+        sys.stderr.write(
+            f"warning: could not leave {', '.join(started_before)} for the recovery guard to "
+            f"start again ({exc}); start any of them that is stopped by hand once the "
+            "workspace is up\n"
+        )
+        return
+    sys.stderr.write(
+        f"recover: left {', '.join(started_before)} for the recovery guard, which starts "
+        "again each of them the restart left stopped once the services are up\n"
+    )
+
+
+def _start_again_what_a_boot_rollback_left(
+    repo_root: Path, runner: Runner, sleeper: Callable[[float], None]
+) -> None:
+    """Start the programs a boot-time rollback left to start, once supervisord answers;
+    until it does, the list stays for the next pass."""
+    programs = read_programs_to_start_again(repo_root)
+    if programs is None:
+        return
+    if read_started_programs(repo_root, runner) is None:
+        sys.stderr.write(
+            "note: supervisord is not answering yet, so the programs a boot-time rollback "
+            "left to start again wait for the next pass\n"
+        )
+        return
+    _restart_programs_the_restart_stopped(repo_root, runner, programs, sleeper)
+    clear_programs_to_start_again(repo_root)
 
 
 def _phase_timing_line(marker: ApplyMarker) -> str:
@@ -952,6 +1104,7 @@ def _report_emergency(
     reason: str,
     dri_agent: str,
     now: Callable[[], float],
+    snapshots: Sequence[SnapshotRecord],
 ) -> None:
     sys.stderr.write(
         "EMERGENCY: rollback did not restore a healthy workspace. The system interface "
@@ -964,10 +1117,16 @@ def _report_emergency(
     # a plain file copy that needs neither npm nor a registry, so it is the way
     # out of exactly the failure that gets here. Only pointed at when the apply
     # touched the frontend -- after a backend-only apply the bundle copy is
-    # byte-identical to what is already being served.
-    for bundle in FRONTEND_BUNDLES:
-        bundle_copy = snapshots_root(repo_root) / bundle.snapshot_name
-        if plan.frontend and bundle_copy.exists():
+    # byte-identical to what is already being served. Each copy is found by where it came
+    # from, not its name: a marker an older apply wrote names its copies its own way.
+    if not plan.frontend:
+        return
+    copy_by_source = {
+        Path(record.source).resolve(): Path(record.copy) for record in snapshots
+    }
+    for bundle in plan.frontend_layout.bundles:
+        bundle_copy = copy_by_source.get((repo_root / bundle.static_dir).resolve())
+        if bundle_copy is not None and bundle_copy.exists():
             sys.stderr.write(
                 f"the pre-apply {bundle.app} bundle was kept at {bundle_copy} -- copying it over "
                 f"{repo_root / bundle.static_dir} restores the UI without needing npm or a "
@@ -979,14 +1138,19 @@ def _stop_update_worker(repo_root: Path, runner: Runner, dri_agent: str) -> None
     """Stop the worker the run record names, keeping it, so its idle session's memory is free
     for the apply's boots and build.
 
-    Only when ``dri_agent`` is the run's lead: a critical-app pass lands through this same
-    apply from another chat, possibly while the update's worker is still mid-work. By the
-    lead's apply the worker's ``done`` is in hand, and a retry's catch-up message starts it
-    again with its branch and conversation intact. A stop that fails holds the apply back no
-    more than a worker left running would.
+    Only when ``dri_agent`` is the run's lead, in the run's recurrence when both have one: a
+    critical-app pass lands through this same apply from another chat, possibly while the
+    update's worker is still mid-work, and every update in the one Updates chat has the same
+    lead's name. By the lead's apply the worker's ``done`` is in hand, and a retry's catch-up
+    message starts it again with its branch and conversation intact. A stop that fails holds
+    the apply back no more than a worker left running would.
     """
     status = read_run_status(repo_root)
-    if status is None or not dri_agent or status.chat_agent_name != dri_agent:
+    if (
+        status is None
+        or not dri_agent
+        or not status.is_run_of(dri_agent, recurrence_id_from_environ())
+    ):
         return
     worker = status.worker_agent_name
     if not worker:
@@ -1022,7 +1186,7 @@ def apply_update(
     repo_root: Path,
     *,
     ff_only: bool,
-    worker_bundles: Mapping[str, str] | None,
+    worker_tree: Path | None,
     target_ref: str | None,
     runner: Runner,
     http: HttpClient,
@@ -1093,10 +1257,10 @@ def apply_update(
         marker.pid = os.getpid()
         # The re-run's own flags win over the recorded ones -- the DRI agent
         # re-invokes with the same command, and a deliberate change (say a
-        # corrected --worker-bundle path) must not be silently ignored.
+        # corrected --worker-tree) must not be silently ignored.
         marker.ff_only = ff_only
         marker.target_ref = target_ref
-        marker.worker_bundles = None if worker_bundles is None else dict(worker_bundles)
+        marker.worker_tree = None if worker_tree is None else str(worker_tree)
         # A kill inside ``git merge`` leaves the merge staged but uncommitted.
         # That half-motion is this apply's own, so undo it and re-merge from a
         # clean tree rather than refusing on the dirt it left. Only here: on a
@@ -1114,7 +1278,7 @@ def apply_update(
             merge_ref=merge_ref,
             target_ref=target_ref,
             ff_only=ff_only,
-            worker_bundles=None if worker_bundles is None else dict(worker_bundles),
+            worker_tree=None if worker_tree is None else str(worker_tree),
             phase=PHASE_STARTED,
             pid=os.getpid(),
             started_at=now(),
@@ -1221,6 +1385,7 @@ def apply_update(
         [path for _, path in name_status],
         read_provisioner_inputs(repo_root),
         user_packages.user_packages(repo_root),
+        read_frontend_layout(repo_root),
     )
 
     unresolved_frontend_failure: str | None = None
@@ -1247,42 +1412,62 @@ def apply_update(
     # rejected here, so the live-build fallback (and its npm refresh) still
     # runs for it.
     expected_bundle_hashes: dict[str, str | None] | None = None
-    usable_worker_bundles: dict[str, str] | None = None
+    usable_worker_tree: Path | None = None
+    bundles = plan.frontend_layout.bundles
     if plan.frontend:
-        expected_bundle_hashes = {
-            bundle.app: _expected_frontend_tree_hash(repo_root, runner, bundle)
-            for bundle in FRONTEND_BUNDLES
-        }
-        for bundle in FRONTEND_BUNDLES:
+        expected_bundle_hashes = {}
+        for bundle in bundles:
+            expected_bundle_hashes[bundle.app] = _expected_frontend_tree_hash(
+                repo_root, runner, bundle
+            )
             if expected_bundle_hashes[bundle.app] is None:
                 sys.stderr.write(
                     f"note: could not resolve the merged tree's {bundle.frontend_dir} hash, so "
                     f"the {bundle.app} bundle cannot be verified against the merged source; "
-                    "accepting it on its index alone.\n"
+                    "accepting it on its HTML documents alone.\n"
                 )
-        if marker.worker_bundles is not None:
+        for package_dir in plan.frontend_layout.unlocated:
+            sys.stderr.write(
+                f"note: the bundle the merged {package_dir} builds cannot be located (its "
+                "package.json cannot be read, its postbuild writes no stamp this apply can "
+                "read, or another build of its app writes one too), so it cannot be verified "
+                "or installed from the worker's tree; building live instead.\n"
+            )
+        is_served_tree = (
+            marker.worker_tree is not None
+            and Path(marker.worker_tree).resolve() == repo_root.resolve()
+        )
+        if is_served_tree:
+            # Its bundles are the ones the install replaces: copying them over themselves
+            # deletes them before the copy reads them.
+            sys.stderr.write(
+                f"note: --worker-tree {marker.worker_tree} is the served checkout itself, "
+                "not a worker's; building live instead.\n"
+            )
+        elif marker.worker_tree is not None and not plan.frontend_layout.unlocated:
             # All or nothing: the bundles are built together from one tree, and a
             # live build emits them all, so one that cannot be installed means a
             # live build for all of them.
+            worker_tree = Path(marker.worker_tree)
             rejections = {
-                bundle.app: _worker_bundle_reject_reason(
-                    marker.worker_bundles.get(bundle.app),
+                bundle: _worker_bundle_reject_reason(
+                    worker_tree / bundle.static_dir,
                     expected_bundle_hashes[bundle.app],
-                    bundle,
                 )
-                for bundle in FRONTEND_BUNDLES
+                for bundle in bundles
             }
             if all(reason is None for reason in rejections.values()):
-                usable_worker_bundles = dict(marker.worker_bundles)
+                usable_worker_tree = worker_tree
             else:
-                for app, reason in rejections.items():
+                for bundle, reason in rejections.items():
                     if reason is not None:
                         sys.stderr.write(
-                            f"note: --worker-bundle {app}={marker.worker_bundles.get(app, '')} "
-                            f"{reason}; building live instead.\n"
+                            f"note: the worker's {bundle.app} bundle at "
+                            f"{worker_tree / bundle.static_dir} {reason}; building live instead.\n"
                         )
 
     failure: ApplyFailed | None = None
+    is_npm_install_caught_up = False
     try:
         destinations = resolve_tool_destinations(plan, runner)
         marker.snapshots = take_snapshots(
@@ -1298,16 +1483,15 @@ def apply_update(
 
         # Whether the npm manifest *changed* says nothing about whether the
         # dependencies are *installed*: a merge that touches neither
-        # package.json nor package-lock.json still has to build, and a tree with
-        # no finished install has no tsc or vite to build with. Either is reason
-        # enough to refresh. The bundle-copy shortcut still wins over both:
-        # installing a verified worker bundle needs no node_modules.
-        if usable_worker_bundles is None and (
+        # package.json nor package-lock.json still has to build, and a tree
+        # whose install is missing or lags its lockfile has no tsc or vite, or
+        # not every dependency, to build with. Either is reason enough to
+        # refresh. The bundle-copy shortcut still wins over both: installing a
+        # verified worker bundle needs no node_modules, and the install catches
+        # up once the update has landed.
+        if usable_worker_tree is None and (
             plan.frontend_manifest
-            or (
-                plan.frontend
-                and _are_npm_dependencies_missing(repo_root / NPM_ROOT_DIR)
-            )
+            or (plan.frontend and _is_npm_install_stale(repo_root / NPM_ROOT_DIR))
         ):
             run_checked(
                 runner,
@@ -1408,14 +1592,18 @@ def apply_update(
 
         if plan.frontend:
             _install_or_build_bundles(
-                usable_worker_bundles,
+                usable_worker_tree,
+                bundles,
                 repo_root,
                 runner,
                 expend,
                 _FRONTEND_BUILD_TIMEOUT_SECONDS,
             )
             _assert_bundles_built(
-                repo_root, expected_bundle_hashes, live_service_restarted=False
+                repo_root,
+                expected_bundle_hashes,
+                live_service_restarted=False,
+                bundles=bundles,
             )
             _advance(PHASE_BUILT)
 
@@ -1439,6 +1627,22 @@ def apply_update(
         # this line leaves a marker that tells recovery to restart.
         if marker.venv_swap is not None:
             switch_venv(repo_root, marker.venv_swap)
+        # What is running now, before the restart replaces supervisord: a resumed apply
+        # keeps the list its first run took, since its own restart may have stopped them.
+        if marker.programs_started_before_restart is None:
+            started_before = read_started_programs(repo_root, runner)
+            if started_before is None:
+                sys.stderr.write(
+                    "warning: supervisorctl gave no status before the restart, so a program "
+                    "started by hand that does not start at boot may be left stopped; check "
+                    "`supervisorctl status` once the update lands\n"
+                )
+            marker.programs_started_before_restart = (
+                [] if started_before is None else list(started_before)
+            )
+            # A list an earlier boot-time rollback left is superseded by this one; a
+            # rolled-back tree whose guard predates the list never reads or removes it.
+            clear_programs_to_start_again(repo_root)
         marker.live_service_restarted = True
         write_marker(marker, repo_root, now)
         run_checked(
@@ -1522,6 +1726,10 @@ def apply_update(
             )
             discard_snapshots(repo_root)
         elif keep_rollback_point:
+            # Before the record: it is what lets a rollback start, and a rollback
+            # restoring node_modules while `npm ci` rewrites them leaves a mixed tree.
+            _reinstall_stale_npm_dependencies(repo_root, runner, expend)
+            is_npm_install_caught_up = True
             # The copies stay where they are, and the record says what this apply
             # touched, so the shell can offer the previous version back until a
             # person confirms the update or the next apply replaces the point.
@@ -1561,6 +1769,11 @@ def apply_update(
         if unresolved_frontend_failure is None:
             clear_emergency(repo_root)
         refresh_workspace_view(repo_root, runner)
+        # Last: a start can take minutes, and nothing above waits on these programs. Past
+        # the marker, so a kill during it cannot roll back an update that settled healthy.
+        _restart_programs_the_restart_stopped(
+            repo_root, runner, marker.programs_started_before_restart, sleeper
+        )
     except ApplyFailed as failed:
         failure = failed
     except Exception as unexpected:
@@ -1608,6 +1821,7 @@ def apply_update(
                 is_frontend_expected=is_frontend_expected,
                 provisioner_ran=marker.provisioner_ran,
                 venv_swap=marker.venv_swap,
+                programs_started_before_restart=marker.programs_started_before_restart,
             )
         except (subprocess.CalledProcessError, OSError) as rollback_exc:
             sys.stderr.write(f"the rollback itself failed: {rollback_exc}\n")
@@ -1634,6 +1848,7 @@ def apply_update(
             f"health: {failure.headline()}",
             marker.dri_agent,
             now,
+            marker.snapshots,
         )
         return 3
 
@@ -1723,6 +1938,11 @@ def apply_update(
         elif getattr(converge, "stdout", ""):
             sys.stdout.write(converge.stdout)
 
+    # After the bookkeeping: it is optional and can run for minutes, so an apply cut
+    # off during it has still recorded the update.
+    if not is_npm_install_caught_up:
+        _reinstall_stale_npm_dependencies(repo_root, runner, expend)
+
     if provisioner_failure is not None:
         sys.stderr.write(
             f"applied with incomplete provisioning: {provisioner_failure}\nThe update "
@@ -1767,8 +1987,15 @@ def _touched_critical_apps(
     apps_dir = repo_root / APPS_DIR
     if not apps_dir.is_dir():
         return []
-    rebuilt_bundle_owners = (
-        {bundle.app for bundle in FRONTEND_BUNDLES} if plan.frontend else set()
+    # Every package the build emits from, the ones whose bundle cannot be located included
+    # (an unreadable npm root stands for all of them).
+    rebuilt_frontend_dirs = (
+        [
+            *(bundle.frontend_dir for bundle in plan.frontend_layout.bundles),
+            *plan.frontend_layout.unlocated,
+        ]
+        if plan.frontend
+        else []
     )
     touched: list[tuple[str, str | None]] = []
     for directory in sorted(apps_dir.iterdir()):
@@ -1789,7 +2016,11 @@ def _touched_critical_apps(
         app_directory = f"{APPS_DIR}/{directory.name}"
         is_touched = (
             any(path.startswith(f"{app_directory}/") for path in paths)
-            or name in rebuilt_bundle_owners
+            or any(
+                frontend_dir.startswith(f"{app_directory}/")
+                or app_directory.startswith(f"{frontend_dir}/")
+                for frontend_dir in rebuilt_frontend_dirs
+            )
             or plan.resyncs_venv
             or (name == SHELL_PROGRAM and plan.backend)
         )
@@ -1926,6 +2157,13 @@ _ROLLBACK_PROGRESS_UPGRADING_AGENTS = "Bringing your chats up to date"
 _ROLLBACK_PROGRESS_RESTARTING = "Restarting"
 _ROLLBACK_PROGRESS_CHECKING = "Checking that everything came back"
 SERVICES_RESTART_COMMAND = "mngr start --restart system-services"
+# What the notice says of a rollback that restored the files of an update that changed
+# how the workspace starts, which a restart of the workspace's system services finishes.
+# The command stays out of it: the shell's notice shows it behind "See details" and hands
+# it to the agent it asks to finish.
+SERVICES_RESTART_OUTCOME = (
+    "The previous version is restored. To finish, the workspace needs to restart."
+)
 
 
 def _record_rollback_progress(
@@ -2077,6 +2315,8 @@ def _run_rollback(
 ) -> int:
     """Revert the merge forward, restore the copies, restart the touched programs, and
     confirm health. Every ``return`` here has already settled the record."""
+    # Read before the revert, while the tree that built the update's bundles is on disk.
+    forward_layout = read_frontend_layout(repo_root)
     reverted = runner.run(
         ["git", "revert", "-m", "1", "--no-commit", record.merge_sha],
         cwd=str(repo_root),
@@ -2114,7 +2354,9 @@ def _run_rollback(
     failed = restore_snapshots(record.snapshots)
     try:
         _remove_outputs_the_restored_tree_does_not_produce(
-            repo_root, _restored_frontend_layout(repo_root)
+            repo_root,
+            forward_layout,
+            _restored_frontend_layout(repo_root, forward_layout),
         )
     except OSError as exc:
         failed.append(
@@ -2129,6 +2371,7 @@ def _run_rollback(
         changed,
         read_provisioner_inputs(repo_root),
         user_packages.user_packages(repo_root),
+        forward_layout,
     ).resyncs_venv
     if resyncs_venv:
         try:
@@ -2169,10 +2412,7 @@ def _run_rollback(
         _finish_rollback(
             record,
             repo_root,
-            "The previous version is restored, but this update also changed how the workspace "
-            "starts, which only a restart of the workspace's system services finishes. Ask your "
-            "agent to run "
-            f"`{SERVICES_RESTART_COMMAND}`.{unrestarted_note}",
+            f"{SERVICES_RESTART_OUTCOME}{unrestarted_note}",
         )
         sys.stderr.write(
             "rolled back: the files are restored; the workspace's system services must be restarted "
@@ -2332,24 +2572,30 @@ def recover(
     ``--if-stale`` is the unattended guard (boot and cron): act only when a
     marker exists, its recorded process is dead, and it has gone ``grace``
     without an update -- and stay silent in every normal state, because the
-    cron runs forever. Bare ``recover`` is the explicit agent-driven rollback.
+    cron runs forever. With no marker it still starts what a boot-time
+    rollback left (below). Bare ``recover`` is the explicit agent-driven
+    rollback.
 
     ``--no-restart`` is the boot path: nothing is running yet, so disk state is
     the whole job (bootstrap starts the services fresh from the restored tree)
     and the health probes would only time out against a server that has not
-    booted. The marker survives a failed *tree restore* (exit 1) so the next
-    pass retries it; a rollback that restored the tree but could not put the
-    pre-apply state back (boot path) or confirm a healthy workspace (live
-    path) clears the marker and records the emergency (exit 3), like the
-    apply's own emergency path -- re-running the same failed rollback from
-    cron would not help, and the record is what makes the state visible once
-    the marker is gone.
+    booted. It leaves the programs the marker found running for a later pass
+    without ``--no-restart`` that finds no marker, which starts any of them
+    left stopped once supervisord answers and then drops the list. The marker
+    survives a failed *tree restore* (exit 1) so the next pass retries it; a
+    rollback that restored the tree but could not put the pre-apply state back
+    (boot path) or confirm a healthy workspace (live path) clears the marker
+    and records the emergency (exit 3), like the apply's own emergency path --
+    re-running the same failed rollback from cron would not help, and the
+    record is what makes the state visible once the marker is gone.
     """
     resolved_base = (
         base_url or os.environ.get(ENV_WORKSPACE_URL, DEFAULT_WORKSPACE_URL)
     ).rstrip("/")
     marker = read_marker(repo_root)
     if marker is None:
+        if not no_restart:
+            _start_again_what_a_boot_rollback_left(repo_root, runner, sleeper)
         if not if_stale:
             sys.stderr.write("no interrupted apply to recover (no marker found).\n")
         return 0
@@ -2378,10 +2624,13 @@ def recover(
     marker.pid = os.getpid()
     write_marker(marker, repo_root, now)
     name_status = diff_name_status(repo_root, marker.rollback_to, runner)
+    # Read before the tree restore, like the rest of the plan: the bundles to remove are
+    # the ones the interrupted apply's tree builds.
     plan = plan_apply(
         [path for _, path in name_status],
         read_provisioner_inputs(repo_root),
         user_packages.user_packages(repo_root),
+        read_frontend_layout(repo_root),
     )
     try:
         # Before anything commits: an apply killed inside its merge left the
@@ -2409,7 +2658,9 @@ def recover(
         if marker.venv_swap is not None:
             undo_venv_swap(repo_root, marker.venv_swap)
         _remove_outputs_the_restored_tree_does_not_produce(
-            repo_root, _restored_frontend_layout(repo_root)
+            repo_root,
+            plan.frontend_layout,
+            _restored_frontend_layout(repo_root, plan.frontend_layout),
         )
         if marker.provisioner_ran:
             provisioner_failure = run_provisioner(runner, repo_root)
@@ -2419,6 +2670,9 @@ def recover(
                     f"({provisioner_failure}); the globally pinned tools may be left "
                     "ahead of the tree.\n"
                 )
+        _leave_programs_to_start_again(
+            repo_root, marker.programs_started_before_restart
+        )
         clear_marker(repo_root)
         if failed:
             # The copies stay, for the same reason the emergency path keeps
@@ -2465,6 +2719,7 @@ def recover(
         is_frontend_expected=bool(marker.frontend_expected),
         provisioner_ran=marker.provisioner_ran,
         venv_swap=marker.venv_swap,
+        programs_started_before_restart=marker.programs_started_before_restart,
     )
     if outcome.is_recovered:
         clear_marker(repo_root)
@@ -2507,5 +2762,6 @@ def recover(
         "confirmed healthy",
         marker.dri_agent,
         now,
+        marker.snapshots,
     )
     return 3

@@ -53,8 +53,11 @@ sys.exit(int(os.environ.get("STAND_IN_EXIT", "0")))
 def _exports(tmp_path: Path) -> BackupExports:
     program = tmp_path / "stand_in_export.py"
     program.write_text(_STAND_IN_PROGRAM)
+    # pytest's tmp_path is under a workspace's /tmp, which has less free space than an export needs.
     return BackupExports(
-        scratch_root=tmp_path / "backup-export", program=(sys.executable, str(program))
+        scratch_root=tmp_path / "backup-export",
+        program=(sys.executable, str(program)),
+        needed_free_bytes=1,
     )
 
 

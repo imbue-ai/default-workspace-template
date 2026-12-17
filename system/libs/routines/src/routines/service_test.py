@@ -67,6 +67,32 @@ def test_a_removal_whose_commit_is_refused_still_stops_the_chat_and_drops_the_st
     assert not paths.workspace_definition_path(SYNC).exists()
 
 
+def test_a_removal_stops_the_chat_and_removes_the_key_once_going_ahead_when_the_key_cannot_be_removed(
+    paths: RoutinesPaths,
+    repository: RecordingRepository,
+    clock: FakeClock,
+    chat_app: ScriptedChatApp,
+    notifier: RecordingNotifier,
+) -> None:
+    service = build_test_service(paths, repository, FileStateStore(paths=paths), clock, chat_app, notifier)
+    definition = RoutineDefinition.model_validate({"title": "Digest", "what": "Digests.", "every": "1d", "skill": "x"})
+    never_run = RoutineId("never-run")
+    service.add(SYNC, definition)
+    service.add(never_run, definition)
+    service.states.update(SYNC, lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "agent-1")))
+    chat_app.is_key_removal_refused = True
+
+    service.remove(SYNC)
+    chat_app.is_key_removal_refused = False
+    service.remove(never_run)
+
+    assert chat_app.verbs == [("agent-1", "stop")]
+    assert chat_app.key_removals == [SYNC, never_run]
+    assert not paths.workspace_definition_path(SYNC).exists()
+    assert not paths.routine_state_dir(SYNC).exists()
+    assert not paths.workspace_definition_path(never_run).exists()
+
+
 def test_a_run_record_a_dead_runner_left_is_not_a_run_in_flight(
     paths: RoutinesPaths,
     clock: FakeClock,
@@ -122,9 +148,12 @@ def test_a_manual_start_answers_once_the_run_has_taken_hold(
     repository: RecordingRepository,
     chat_app: ScriptedChatApp,
     notifier: RecordingNotifier,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The receipt means a run is going: a page that reads the routine right after it sees the run, not a gap
-    before the spawned interpreter has taken the lock."""
+    before the spawned interpreter has taken the lock. A start that names no requesting chat records none, even
+    from a process whose environment names a chat."""
+    monkeypatch.setenv("MINDS_CHAT_ID", "some-chat")
     service = build_test_service(paths, repository, FileStateStore(paths=paths), SystemClock(), chat_app, notifier)
     service.add(
         SYNC,
@@ -133,14 +162,15 @@ def test_a_manual_start_answers_once_the_run_has_taken_hold(
         ),
     )
 
-    receipt = service.start_run_detached(SYNC)
+    receipt = service.start_run_detached(SYNC, None)
 
     assert service.is_running(SYNC)
     with pytest.raises(RunInFlightError):
-        service.start_run_detached(SYNC)
+        service.start_run_detached(SYNC, None)
     last_run = wait_for_last_run(service.states, SYNC, 15)
     assert last_run.run_id == receipt.run_id
     assert last_run.trigger is RunTrigger.MANUAL
+    assert last_run.requesting_chat_id is None
 
 
 def test_a_manual_start_that_loses_the_routine_to_another_run_is_refused(
@@ -163,7 +193,7 @@ def test_a_manual_start_that_loses_the_routine_to_another_run_is_refused(
     )
 
     with pytest.raises(RunInFlightError):
-        service.start_run_detached(SYNC)
+        service.start_run_detached(SYNC, None)
 
 
 def test_rescheduling_a_routine_an_app_owns_keeps_the_schedule_in_its_state_and_leaves_the_file_alone(
@@ -234,9 +264,13 @@ def test_a_schedule_put_back_with_its_weekdays_in_another_order_is_the_files_own
     write_app_definition(paths, "news_sync", SYNC, _DAILY_TOML + 'days = ["mon", "wed", "fri"]\n')
     file_schedule = service.effective(SYNC).definition
     assert file_schedule is not None
-    reordered = ScheduleChange(every=Duration("1d"), at=TimeOfDay("07:30"), days=(Weekday.MON, Weekday.FRI, Weekday.WED))
+    reordered = ScheduleChange(
+        every=Duration("1d"), at=TimeOfDay("07:30"), days=(Weekday.MON, Weekday.FRI, Weekday.WED)
+    )
 
-    service.change_schedule(SYNC, ScheduleChange(every=Duration("1d"), at=TimeOfDay("07:30"), days=(Weekday.MON, Weekday.FRI)))
+    service.change_schedule(
+        SYNC, ScheduleChange(every=Duration("1d"), at=TimeOfDay("07:30"), days=(Weekday.MON, Weekday.FRI))
+    )
     service.change_schedule(SYNC, reordered)
     after_the_editor = service.states.read(SYNC).schedule_override
     service.change_schedule(SYNC, _EVERY_TWO_HOURS)
@@ -266,6 +300,63 @@ def test_rescheduling_a_routine_the_workspace_owns_rewrites_its_file_and_commits
     assert service.states.read(SYNC).schedule_override is None
     assert service.row(SYNC).schedule_text == "Every 2 hours"
     assert service.detail(SYNC).definition_path == str(path)
+
+
+def test_a_schedule_kept_in_state_moves_a_workspace_routine_without_a_commit_until_its_user_reschedules_it(
+    paths: RoutinesPaths,
+    repository: RecordingRepository,
+    clock: FakeClock,
+    chat_app: ScriptedChatApp,
+    notifier: RecordingNotifier,
+    service: RoutinesService,
+) -> None:
+    path = service.add(
+        SYNC,
+        RoutineDefinition.model_validate(
+            {"title": "Nightly sync", "what": "Syncs.", "every": "1d", "at": "07:30", "command": ["true"]}
+        ),
+    )
+    written = path.read_bytes()
+    commits_before = list(repository.commits)
+
+    service.keep_schedule_in_state(SYNC, ScheduleChange(every=Duration("1d"), at=TimeOfDay("21:00")))
+
+    assert path.read_bytes() == written
+    assert repository.commits == commits_before
+    assert service.row(SYNC).schedule_text == "Every day at 9:00 pm"
+    # The next process, built over the same files, runs on it too.
+    reloaded = build_test_service(paths, repository, FileStateStore(paths=paths), clock, chat_app, notifier)
+    assert reloaded.row(SYNC).schedule_text == "Every day at 9:00 pm"
+
+    # The file's own schedule again clears what is kept.
+    service.keep_schedule_in_state(SYNC, ScheduleChange(every=Duration("1d"), at=TimeOfDay("07:30")))
+    assert service.states.read(SYNC).schedule_override is None
+
+    # The user's reschedule rewrites the file, and the file is what runs from then on.
+    service.keep_schedule_in_state(SYNC, ScheduleChange(every=Duration("1d"), at=TimeOfDay("21:00")))
+    service.change_schedule(SYNC, _EVERY_TWO_HOURS)
+    assert service.states.read(SYNC).schedule_override is None
+    assert service.row(SYNC).schedule_text == "Every 2 hours"
+
+
+def test_a_new_routine_does_not_run_on_a_schedule_an_earlier_one_of_its_id_left(
+    service: RoutinesService,
+) -> None:
+    service.states.update(
+        SYNC,
+        lambda state: state.model_copy_update(
+            to_update(state.field_ref().schedule_override, ScheduleOverride(every=Duration("2h")))
+        ),
+    )
+
+    service.add(
+        SYNC,
+        RoutineDefinition.model_validate(
+            {"title": "Nightly sync", "what": "Syncs.", "every": "1d", "at": "07:30", "command": ["true"]}
+        ),
+    )
+
+    assert service.row(SYNC).schedule_text == "Every day at 7:30 am"
 
 
 def test_a_definition_of_an_apps_routine_is_taken_for_its_schedule_alone(

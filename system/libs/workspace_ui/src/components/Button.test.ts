@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import m from "mithril";
-import { Button } from "./Button";
+import { Button, buttonClass } from "./Button";
 
 /** Render a Button synchronously and return the real <button> element. */
 function renderButton(attrs: Record<string, unknown>, label = "Press"): HTMLButtonElement {
@@ -34,7 +34,7 @@ describe("Button readonly option", () => {
     const element = renderButton({});
     expect(element.getAttribute("aria-disabled")).toBeNull();
     expect(element.classList.contains("cursor-pointer")).toBe(true);
-    expect(element.classList.contains("aria-disabled:opacity-40")).toBe(true);
+    expect(element.classList.contains("aria-disabled:opacity-disabled")).toBe(true);
   });
 
   it("stays a real enabled <button> (not disabled), so hover/focus events still fire", () => {
@@ -66,22 +66,53 @@ describe("Button lifecycle passthrough", () => {
   });
 });
 
-describe("Button quiet option", () => {
-  it("swaps the medium weight for regular, emitting exactly one weight utility", () => {
-    const quiet = renderButton({ quiet: true });
-    expect(quiet.classList.contains("font-normal")).toBe(true);
-    expect(quiet.classList.contains("font-medium")).toBe(false);
-    const standard = renderButton({});
-    expect(standard.classList.contains("font-medium")).toBe(true);
-    expect(standard.classList.contains("font-normal")).toBe(false);
+describe("Button iconStart option", () => {
+  it("tightens the left side by size, and leaves an icon-only button alone", () => {
+    expect(buttonClass("secondary", { iconStart: true }).split(" ")).toContain("pl-2.5");
+    expect(buttonClass("secondary", { iconStart: true, sm: true }).split(" ")).toContain("pl-2");
+    expect(buttonClass("secondary", { iconStart: true, icon: true })).not.toMatch(/\bpl-/);
+    expect(buttonClass("secondary")).not.toMatch(/\bpl-/);
+  });
+});
+
+describe("Button iconStart as an icon name", () => {
+  it("draws the icon before the label and tightens the left side", () => {
+    const root = document.createElement("div");
+    m.render(root, m(Button, { iconStart: "plus" }, "New chat"));
+    const button = root.querySelector("button");
+    expect(button?.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(button?.textContent).toBe("New chat");
+    expect(button?.classList.contains("pl-2.5")).toBe(true);
+    expect(button?.hasAttribute("iconstart")).toBe(false);
+  });
+});
+
+describe("Button iconEnd", () => {
+  it("draws the icon after the label and tightens the right side", () => {
+    const root = document.createElement("div");
+    m.render(root, m(Button, { iconEnd: "chevron-down" }, "Open"));
+    const button = root.querySelector("button");
+    expect(button?.lastElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(button?.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+    expect(button?.classList.contains("pr-2.5")).toBe(true);
+    expect(button?.classList.contains("pl-2.5")).toBe(false);
+    expect(buttonClass("secondary", { iconEnd: true, sm: true }).split(" ")).toContain("pr-2");
+  });
+});
+
+describe("Button text", () => {
+  it("is the control type role, with no weight of its own to fight it", () => {
+    const element = renderButton({});
+    expect(element.classList.contains("type-control")).toBe(true);
+    expect(Array.from(element.classList).filter((name) => name.startsWith("font-"))).toEqual([]);
   });
 });
 
 describe("Button selected option", () => {
-  it("swaps the ghost palette for the accent tint, dropping the hover utilities", () => {
+  it("swaps the ghost palette for the selected fill, dropping the hover utilities", () => {
     const element = renderButton({ variant: "ghost", selected: true });
-    expect(element.classList.contains("bg-accent-light")).toBe(true);
-    expect(element.classList.contains("text-accent")).toBe(true);
+    expect(element.classList.contains("bg-surface-selected")).toBe(true);
+    expect(element.classList.contains("text-content")).toBe(true);
     const hoverUtilities = Array.from(element.classList).filter((name) => name.includes("hover:"));
     expect(hoverUtilities).toEqual([]);
   });
@@ -97,16 +128,16 @@ describe("Button selected option", () => {
 describe("Button pressed option", () => {
   it("holds the ghost's own pressed tint in the text colour, with no accent and no hover utilities", () => {
     const element = renderButton({ variant: "ghost", pressed: true });
-    expect(element.classList.contains("bg-fill-active")).toBe(true);
-    expect(element.classList.contains("text-primary")).toBe(true);
-    expect(element.classList.contains("bg-accent-light")).toBe(false);
+    expect(element.classList.contains("bg-neutral-pressed")).toBe(true);
+    expect(element.classList.contains("text-content")).toBe(true);
+    expect(element.classList.contains("bg-surface-selected")).toBe(false);
     expect(Array.from(element.classList).filter((name) => name.includes("hover:"))).toEqual([]);
   });
 
   it("wins over selected", () => {
     const element = renderButton({ variant: "ghost", pressed: true, selected: true });
-    expect(element.classList.contains("bg-fill-active")).toBe(true);
-    expect(element.classList.contains("bg-accent-light")).toBe(false);
+    expect(element.classList.contains("bg-neutral-pressed")).toBe(true);
+    expect(element.classList.contains("bg-surface-selected")).toBe(false);
   });
 });
 
@@ -121,5 +152,49 @@ describe("Button theme part", () => {
       "ghost",
       "icon",
     ]);
+  });
+});
+
+describe("Button touch size", () => {
+  it("is 44px tall with the lg corner, over sm", () => {
+    const element = renderButton({ touch: true, sm: true });
+    expect(element.classList.contains("h-control-touch")).toBe(true);
+    expect(element.classList.contains("rounded-lg")).toBe(true);
+    expect(element.classList.contains("h-control-sm")).toBe(false);
+    expect(element.classList.contains("rounded-md")).toBe(false);
+    expect(element.hasAttribute("touch")).toBe(false);
+  });
+
+  it("is a 44px square for an icon, over xs", () => {
+    const element = renderButton({ touch: true, icon: true, xs: true });
+    expect(element.classList.contains("size-control-touch")).toBe(true);
+    expect(element.classList.contains("size-control-xs")).toBe(false);
+    expect(element.classList.contains("rounded-lg")).toBe(true);
+  });
+});
+
+describe("Button quiet variant", () => {
+  it("is caption text with no box, fill or height", () => {
+    const element = renderButton({ variant: "quiet", sm: true });
+    const names = Array.from(element.classList);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "btn--quiet",
+        "type-caption",
+        "p-0",
+        "bg-transparent",
+        "text-content-subtlest",
+        "focus-ring-gap",
+        "cursor-pointer",
+      ]),
+    );
+    expect(names).not.toContain("border");
+    expect(names).not.toContain("type-control");
+    expect(names.some((name) => name.startsWith("h-control") || name.includes("hover:bg-"))).toBe(false);
+  });
+
+  it("carries no theme part, since a theme dresses a button as a box", () => {
+    expect(renderButton({ variant: "quiet" }).hasAttribute("data-part")).toBe(false);
+    expect(renderButton({ variant: "ghost" }).getAttribute("data-part")).toBe("button");
   });
 });

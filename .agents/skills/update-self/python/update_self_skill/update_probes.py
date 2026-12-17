@@ -159,6 +159,18 @@ def read_critical_programs(repo_root: Path) -> tuple[str, ...]:
     return tuple(programs)
 
 
+def read_on_demand_programs(repo_root: Path) -> frozenset[str]:
+    """The supervisord programs an app's manifest owns under ``[wiring]``: ones the app's
+    own service starts and stops (the Screen's stack), never supervisord at boot."""
+    programs: set[str] = set()
+    for manifest in _read_app_manifests(repo_root):
+        wiring = manifest.get("wiring")
+        listed = wiring.get("programs") if isinstance(wiring, dict) else None
+        if isinstance(listed, list):
+            programs.update(name for name in listed if isinstance(name, str))
+    return frozenset(programs)
+
+
 def _read_app_manifests(repo_root: Path) -> list[dict]:
     """Every app manifest in the tree at ``repo_root`` that parses and names its app,
     in directory order. A manifest that will not parse or names no app is skipped
@@ -592,7 +604,12 @@ def preflight(
     The boot keeps its state and presence folders in a scratch directory of its own:
     the shell resolves its default ones against its working directory, the app's
     folder here, and writes into them as it starts, which would leave files in the
-    tree for the next apply to refuse as uncommitted changes."""
+    tree for the next apply to refuse as uncommitted changes.
+
+    It boots as a preview, the shell's mode for running beside the live one. A shell
+    that is not a preview registers itself as it starts: here that would put the
+    throwaway port in the live registry, and it reads its manifest from the repo
+    root, which this boot does not run from, so the boot would fail."""
     port = find_free_port()
     with tempfile.TemporaryDirectory(prefix="shell-preflight-") as scratch:
         return _preflight_boot(
@@ -602,6 +619,7 @@ def preflight(
                 str(Path(scratch) / "state"),
                 "--presence-dir",
                 str(Path(scratch) / "presence"),
+                "--preview",
             ],
             cwd=repo_root / SYSTEM_INTERFACE_DIR,
             env_overrides={

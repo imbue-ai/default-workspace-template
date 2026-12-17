@@ -1,7 +1,7 @@
 /**
- * A file's own page: `?view` shows it (a picture, a player, a PDF, or its text), `?edit` opens its text in an editor
- * that saves back with Cmd/Ctrl+S. It is a window of its own, closed when done with, so the header names the file and
- * carries what can be done to it, with no way off to the folder.
+ * A file's own page: `?view` shows it (a picture, a player, a PDF, markdown formatted, or its text), `?edit` opens its
+ * text in an editor that saves back with Cmd/Ctrl+S. It is a window of its own, closed when done with, so the header
+ * names the file and carries what can be done to it, with no way off to the folder.
  */
 
 import m from "mithril";
@@ -10,20 +10,25 @@ import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu, type Menu } from "@imbue/workspace-ui/src/components/menu";
-import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { Toasts, askAgentFromToasts } from "@imbue/workspace-ui/src/components/toasts";
 import { ToastQueue } from "@imbue/workspace-ui/src/models/toasts";
 import { startDownload } from "@imbue/workspace-ui/src/download";
 
 import { isLiveShared } from "../models/connections";
 import * as server from "../models/server";
+import { reportBugAction, toastFailures, toldFailure, type FailureHost, type FilesFailure } from "../models/failures";
+import { downloadFailure, nameTakenAt, renameOnServer } from "../models/FilesModel";
 import { isTextLike, previewKindOf } from "../models/fileKinds";
 import { formatSize } from "../models/format";
 import { matchesKeybinding } from "../models/keybindings";
 import { childPath, nameOf, parentOf } from "../models/paths";
+import { LazyMarkdownViewer } from "../markdown/LazyMarkdownViewer";
 import { LazyPdfViewer } from "../pdf/LazyPdfViewer";
 import { Dialogs } from "./dialogs";
 import { FileIcon } from "./FileIcon";
 import { iconButton } from "./iconButton";
+import { emptyState, TOOLBAR_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { ZoomableImage } from "./ZoomableImage";
 
 export interface FilePageOptions {
@@ -35,7 +40,22 @@ export interface FilePageOptions {
   size: number | null;
 }
 
-type TextState = { status: "loading" } | { status: "ready"; saved: string } | { status: "error"; error: string };
+type TextState =
+  { status: "loading" } | { status: "ready"; saved: string } | { status: "error"; failure: FilesFailure };
+
+/** Why the text of the file at `path` could not be loaded: gone since the page was asked for, or anything else in
+ *  words. */
+function loadFailureOf(error: unknown, path: string): FilesFailure {
+  const told = toldFailure(error, {
+    whatFailed: "This file couldn't be opened",
+    operation: "open",
+    tried: `open the file ${path}`,
+    item: nameOf(path),
+    retry: "button",
+  });
+  // The page shows this one file, so it needs no name.
+  return told.isGone ? { ...told, message: "This file is no longer there. It may have been moved or deleted." } : told;
+}
 
 export class FilePageModel {
   text: TextState = { status: "loading" };
@@ -46,7 +66,11 @@ export class FilePageModel {
   size: number | null;
   readonly dialogs = new Dialogs();
 
-  constructor(readonly options: FilePageOptions) {
+  constructor(
+    readonly options: FilePageOptions,
+    /** The shell connection a failure's buttons go through. */
+    readonly reporter: FailureHost,
+  ) {
     this.size = options.size;
   }
 
@@ -55,17 +79,24 @@ export class FilePageModel {
   }
 
   get showsText(): boolean {
-    return previewKindOf(nameOf(this.options.path), this.options.isText) === "text";
+    const preview = previewKindOf(nameOf(this.options.path), this.options.isText);
+    return preview === "text" || preview === "markdown";
   }
 
   async load(): Promise<void> {
     if (!this.showsText) return;
+    await this.loadText();
+  }
+
+  /** Read the file's text into the editor; what went wrong takes its place when it cannot be read. */
+  async loadText(): Promise<void> {
+    this.text = { status: "loading" };
     try {
       const text = await server.readText(this.options.path);
       this.text = { status: "ready", saved: text };
       this.draft = text;
     } catch (error) {
-      this.text = { status: "error", error: error instanceof Error ? error.message : String(error) };
+      this.text = { status: "error", failure: loadFailureOf(error, this.options.path) };
     }
     m.redraw();
   }
@@ -80,7 +111,16 @@ export class FilePageModel {
       this.text = { status: "ready", saved: content };
       this.size = new Blob([content]).size;
     } catch (error) {
-      this.toasts.show(error instanceof Error ? error.message : String(error));
+      const path = this.options.path;
+      const name = nameOf(path);
+      const failure = toldFailure(error, {
+        whatFailed: `Couldn't save "${name}"`,
+        operation: "in-place",
+        tried: `save ${path}`,
+        item: name,
+        retry: "redo",
+      });
+      toastFailures(this.toasts, [failure], this.reporter, () => m.redraw());
     }
     this.isSaving = false;
     m.redraw();
@@ -88,19 +128,28 @@ export class FilePageModel {
 
   async rename(): Promise<void> {
     const path = this.options.path;
-    const name = await this.dialogs.askName(nameOf(path));
     const parent = parentOf(path);
-    if (name === null || parent === null) return;
+    if (parent === null) return;
+    const name = await this.dialogs.askName(nameOf(path), (candidate) =>
+      nameTakenAt(childPath(parent, candidate, false), candidate),
+    );
+    if (name === null) return;
     const target = childPath(parent, name, false);
-    try {
-      if (await server.exists(target)) throw new Error(`"${name}" is already taken.`);
-      await server.movePath(path, target);
-    } catch (error) {
-      this.toasts.show(error instanceof Error ? error.message : String(error));
+    const failure = await renameOnServer(path, target, name);
+    if (failure !== null) {
+      toastFailures(this.toasts, [failure], this.reporter, () => m.redraw());
       m.redraw();
       return;
     }
     window.location.replace(server.pageUrlOf(target, this.options.page));
+  }
+
+  /** Say that a download of the file did not start: in `note`, its own words, unless the server, asked again, says
+   *  why in full (a failure that owes help stays with its remedies). */
+  async tellDownloadFailure(note: string): Promise<void> {
+    const failure = await downloadFailure(this.options.path, false);
+    if (failure === null) this.toasts.show(note);
+    else toastFailures(this.toasts, [failure], this.reporter, () => m.redraw());
   }
 
   async copyPath(): Promise<void> {
@@ -118,9 +167,19 @@ export class FilePageModel {
     try {
       await server.deletePath(path);
     } catch (error) {
-      this.toasts.show(error instanceof Error ? error.message : String(error));
-      m.redraw();
-      return;
+      const failure = toldFailure(error, {
+        whatFailed: `Couldn't delete "${nameOf(path)}"`,
+        operation: "in-place",
+        tried: `delete ${path}`,
+        item: nameOf(path),
+        retry: "redo",
+      });
+      // Already gone is what was asked for.
+      if (!failure.isGone) {
+        toastFailures(this.toasts, [failure], this.reporter, () => m.redraw());
+        m.redraw();
+        return;
+      }
     }
     // The window shows this one file, so with it gone there is nothing left to show here but the fact.
     this.isDeleted = true;
@@ -133,16 +192,17 @@ function body(page: FilePageModel): m.Children {
   const name = nameOf(path);
   const url = server.urlOf(path);
   const preview = previewKindOf(name, page.options.isText);
-  const centred = "flex h-full items-center justify-center overflow-auto bg-page p-6";
+  const centred = "flex h-full items-center justify-center overflow-auto bg-surface p-6";
   if (page.isDeleted) {
-    return m("div.files-file-deleted", { class: `${centred} flex-col gap-1 text-center` }, [
-      m("div", { class: "type-label text-secondary" }, `"${name}" was deleted`),
-      m("div", { class: "type-helper text-faint" }, "You can close this window."),
-    ]);
+    return m(
+      "div.files-file-deleted",
+      { class: centred },
+      emptyState("", `"${name}" was deleted`, "You can close this window."),
+    );
   }
   switch (preview) {
     case "image":
-      return m(ZoomableImage, { src: url, alt: name, frameClass: "h-full bg-page" });
+      return m(ZoomableImage, { src: url, alt: name, frameClass: "h-full bg-surface" });
     case "video":
       return m("div", { class: centred }, m("video", { src: url, controls: true, class: "max-h-full max-w-full" }));
     case "audio":
@@ -152,34 +212,68 @@ function body(page: FilePageModel): m.Children {
       ]);
     case "pdf":
       return m(LazyPdfViewer, { path, onDownload: () => downloadFile(page, path) });
-    case "text": {
-      const text = page.text;
-      if (text.status === "loading") return m("div", { class: centred }, m("div.spinner"));
-      if (text.status === "error") return m("div", { class: `${centred} type-body text-danger` }, text.error);
-      return m("textarea.files-editor", {
-        value: page.draft,
-        readOnly: kind === "view",
-        spellcheck: false,
-        "aria-label": kind === "edit" ? `Editing ${name}` : name,
-        class:
-          "block h-full w-full resize-none border-0 bg-surface px-6 py-4 font-mono text-(length:--font-size-body) leading-relaxed text-primary outline-none",
-        oninput: (event: InputEvent) => {
-          page.draft = (event.target as HTMLTextAreaElement).value;
-        },
-      });
-    }
+    case "markdown":
+      // Its edit page is its text, as any text file's is.
+      return textBody(page, centred, (saved) =>
+        kind === "view" ? m(LazyMarkdownViewer, { path, text: saved }) : textEditor(page),
+      );
+    case "text":
+      return textBody(page, centred, () => textEditor(page));
     case "none":
-      return m("div", { class: `${centred} flex-col gap-3 text-center` }, [
+      return m("div", { class: `${centred} flex-col gap-3` }, [
         m(FileIcon, { entry: { name, path, isFolder: false, isSymlink: false, size: 0, mtime: 0 }, size: 128 }),
-        m("div", { class: "type-label text-secondary" }, "No preview available"),
-        m("div", { class: "type-helper text-faint" }, "This file is too large to show, or isn't text."),
-        m(Button, { sm: true, extra: "mt-2", onclick: () => downloadFile(page, path) }, "Download"),
+        emptyState("", "No preview available", "This file is too large to show, or isn't text.", {
+          label: "Download",
+          onclick: () => downloadFile(page, path),
+        }),
       ]);
   }
 }
 
+/** A body drawn from the file's text: a spinner while it is read, why it could not be, or what `ready` draws of it. */
+function textBody(page: FilePageModel, centred: string, ready: (saved: string) => m.Children): m.Children {
+  const text = page.text;
+  if (text.status === "loading") return m("div", { class: centred }, m("div.spinner"));
+  if (text.status === "error") {
+    return m(
+      "div",
+      { class: centred },
+      m(FailureState, {
+        connection: page.reporter,
+        failure: text.failure,
+        // A file that is gone would only be found gone again.
+        action: text.failure.isGone ? null : { label: "Try again", onclick: () => void page.loadText() },
+        extra: "files-load-failure",
+      }),
+    );
+  }
+  return ready(text.saved);
+}
+
+/** The file's text in the editor, which a view page only reads. */
+function textEditor(page: FilePageModel): m.Children {
+  const { path, page: kind } = page.options;
+  const name = nameOf(path);
+  return m("textarea.files-editor", {
+    value: page.draft,
+    readOnly: kind === "view",
+    spellcheck: false,
+    "aria-label": kind === "edit" ? `Editing ${name}` : name,
+    class:
+      "block h-full w-full resize-none border-0 bg-surface-raised px-6 py-4 type-body type-literal text-content outline-none",
+    oninput: (event: InputEvent) => {
+      page.draft = (event.target as HTMLTextAreaElement).value;
+    },
+  });
+}
+
 function downloadFile(page: FilePageModel, path: string): void {
-  startDownload(document, server.downloadUrlOf(path, false), nameOf(path), (note) => page.toasts.show(note));
+  startDownload(
+    document,
+    server.downloadUrlOf(path, false),
+    nameOf(path),
+    (note) => void page.tellDownloadFailure(note),
+  );
 }
 
 export function FilePage(): m.Component<{ page: FilePageModel }> {
@@ -212,15 +306,21 @@ export function FilePage(): m.Component<{ page: FilePageModel }> {
       const name = nameOf(path);
       // The server calls any small file that decodes as text editable; Edit is offered only on one named as text.
       const canEdit = page.showsText && page.text.status === "ready" && isTextLike(name);
-      return m("div.files-file-page", { class: "flex h-screen min-h-0 flex-col bg-surface text-primary" }, [
-        m("header.files-toolbar", { class: "flex shrink-0 items-center gap-2 px-3 py-1" }, [
+      return m("div.files-file-page", { class: "flex h-svh min-h-0 flex-col bg-surface text-content" }, [
+        m("header.files-toolbar", { class: TOOLBAR_CLASS }, [
           m("div", { class: "flex min-w-0 flex-1 items-center gap-2" }, [
             m(FileIcon, { entry: { name, path, isFolder: false, isSymlink: false, size: 0, mtime: 0 }, size: 20 }),
-            m("span.files-file-name", { class: "truncate text-(length:--font-size-row) font-semibold" }, name),
-            page.isDirty ? m("span.files-file-dirty", { class: "type-helper text-faint" }, "Edited") : null,
+            m("span.files-file-name", { class: "truncate type-title" }, name),
+            page.isDirty
+              ? m("span.files-file-dirty", { class: "type-caption text-content-subtlest" }, "Edited")
+              : null,
             page.size === null
               ? null
-              : m("span.files-file-size", { class: "shrink-0 type-helper text-faint" }, formatSize(page.size)),
+              : m(
+                  "span.files-file-size",
+                  { class: "shrink-0 type-caption text-content-subtlest" },
+                  formatSize(page.size),
+                ),
           ]),
           kind === "edit"
             ? [
@@ -297,6 +397,10 @@ export function FilePage(): m.Component<{ page: FilePageModel }> {
           toasts: page.toasts.current(),
           placementClass: "fixed bottom-6",
           onDismiss: (id: number) => page.toasts.dismiss(id),
+          closesPlainToasts: true,
+          onReportBug: reportBugAction(page.reporter),
+          onAskAgent: askAgentFromToasts(page.reporter),
+          onHold: (id: number) => page.toasts.hold(id),
         }),
         page.dialogs.view(),
       ]);

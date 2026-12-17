@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Final
 
 from workspace_update_control.dispatcher import write_log_line
+from workspace_update_control.protocol import ARCHIVED_AT_LABEL, RECURRENCE_ID_LABEL
 from workspace_update_control.support import as_json_object
 
 # mngr's conventions, duplicated rather than imported: the host directory's environment variable and
@@ -46,6 +47,8 @@ _LISTED_LABELS: Final[tuple[str, ...]] = (
     "is_primary",
     "chat_id",
     "update_dispatch_attempt",
+    RECURRENCE_ID_LABEL,
+    ARCHIVED_AT_LABEL,
 )
 
 

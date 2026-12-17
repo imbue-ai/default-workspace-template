@@ -28,6 +28,8 @@ from flask.typing import ResponseReturnValue
 from loguru import logger
 from pydantic import ValidationError
 from werkzeug.serving import run_simple
+from workspace_themes.fonts import FONT_ROUTE_TABLE
+from workspace_themes.fonts import register_design_fonts_route
 
 from app_manifest.built_assets import send_built_asset
 from app_manifest.content_security_policy import attach_document_policy
@@ -58,10 +60,10 @@ from routines.errors import DefinitionValidationError
 from routines.errors import DuplicateRoutineError
 from routines.errors import InvalidRoutineIdError
 from routines.errors import RoutineNotFoundError
+from routines.errors import RoutinesPausedError
 from routines.errors import RunInFlightError
 from routines.errors import RunNotFoundError
 from routines.errors import StateRemovalError
-from routines.fix_brief import build_fix_brief
 from routines.fix_brief import fix_chat_name
 from routines.paths import RoutinesPaths
 from routines.paths import paths_from_environment
@@ -130,6 +132,7 @@ ROUTE_TABLE: RouteTable = {
     ("DELETE", "/api/routines/{routine_id}/schedule"): RouteModels(response_model=RoutineRow),
     ("POST", "/api/routines/{routine_id}/fix"): RouteModels(response_model=FixChatResponse),
     ("DELETE", "/api/routines/{routine_id}"): RouteModels(response_model=None, success_status=HTTP_NO_CONTENT),
+    **FONT_ROUTE_TABLE,
 }
 
 
@@ -156,6 +159,7 @@ def create_app(
         app, DEFAULT_API_SCHEMA_PATH, title=APP_DISPLAY_NAME, description=APP_DESCRIPTION, route_table=ROUTE_TABLE
     )
     attach_document_policy(app, None)
+    register_design_fonts_route(app, Path.cwd())
     static_directory = static_directory.resolve()
 
     def page() -> ResponseReturnValue:
@@ -258,17 +262,18 @@ def create_app(
 
     @app.post("/api/routines/<routine_id>/run")
     def run_now(routine_id: str) -> ResponseReturnValue:
-        """Start a manual run in a process of its own; 409 while one is already going, 400 for a broken definition."""
+        """Start a manual run in a process of its own; 409 while one is already going or routines are paused for the
+        workspace's update, 400 for a broken definition."""
         wanted = _routine_id(routine_id)
         if wanted is None:
             return not_found(routine_id)
         if is_preview:
             return error_response(PREVIEW_REFUSAL, HTTP_FORBIDDEN)
         try:
-            return model_response(service.start_run_detached(wanted))
+            return model_response(service.start_run_detached(wanted, None))
         except RoutineNotFoundError:
             return not_found(routine_id)
-        except RunInFlightError as e:
+        except (RunInFlightError, RoutinesPausedError) as e:
             return error_response(str(e), HTTP_CONFLICT)
         except DefinitionValidationError as e:
             return error_response(str(e), HTTP_BAD_REQUEST)
@@ -348,11 +353,8 @@ def create_app(
             routine_detail = service.detail(wanted)
         except RoutineNotFoundError:
             return not_found(routine_id)
-        last_finished = next((run for run in routine_detail.runs if run.outcome is not None), None)
-        last_run_log = service.log_tail(wanted, last_finished.run_id)[0] if last_finished is not None else ""
-        brief = build_fix_brief(routine_detail, f"/{wanted}", last_run_log)
         try:
-            chat_id = fix_chat_starter.start(brief, fix_chat_name(routine_detail.row.title))
+            chat_id = fix_chat_starter.start(service.fix_brief(wanted), fix_chat_name(routine_detail.row.title))
         except FixChatError as e:
             return error_response(str(e), HTTP_BAD_GATEWAY)
         return model_response(FixChatResponse(chat_id=chat_id))

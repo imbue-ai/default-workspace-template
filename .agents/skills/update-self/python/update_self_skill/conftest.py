@@ -7,6 +7,10 @@ import pytest
 
 from update_self_skill.agents_testing import FakeAgents
 from update_self_skill.chat_app_testing import FakeChatAppServer
+from update_self_skill.git_gateway_testing import (
+    RefusingGitGateway,
+    write_gateway_gitconfig,
+)
 from update_self_skill.machine_gateway_testing import FakeMachineGateway
 from update_self_skill.messenger_testing import RecordingMessengers
 from update_self_skill.update_layout import APPS_REGISTRY_PATH
@@ -52,6 +56,17 @@ def _isolate_shed_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
     monkeypatch.setenv(
         "OOM_PRIORITY_RUNTIME_DIR", str(tmp_path / "oom-priority-runtime")
     )
+
+
+@pytest.fixture(autouse=True)
+def _isolate_recurrence_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the recurrence of the agent running the suite out of every run record a test writes.
+
+    An agent of a recurring chat carries its recurrence's id in its environment, and every write
+    of the run record stamps it, so a test run from the Updates chat would otherwise decide whose
+    record is whose by an id the test never set.
+    """
+    monkeypatch.delenv("MINDS_RECURRENCE_ID", raising=False)
 
 
 @pytest.fixture
@@ -101,6 +116,28 @@ def fake_machine_gateway() -> Iterator[FakeMachineGateway]:
         target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
     )
     thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+@pytest.fixture
+def refusing_git_gateway(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[RefusingGitGateway]:
+    """A latchkey gateway whose GitHub connection has expired, with the global git config
+    (``GIT_CONFIG_GLOBAL``, at ``tmp_path / "gitconfig"``) routing GitHub through it."""
+    server = RefusingGitGateway()
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
+    thread.start()
+    gitconfig = tmp_path / "gitconfig"
+    write_gateway_gitconfig(gitconfig, server.url)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
     try:
         yield server
     finally:

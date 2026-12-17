@@ -18,7 +18,7 @@ import { StudioPicker } from "./StudioPickers";
 
 /** The bubbles' text edge, for a line of the agent's that stands outside a stretch (the status row under a person's
  *  turn, a notice not yet on the transcript): the face column plus a bubble's left padding. */
-export const AGENT_TEXT_EDGE_CLASS = "ml-[calc(var(--width-face-gutter)+1rem)]";
+export const AGENT_TEXT_EDGE_CLASS = "ml-(--width-agent-text-edge)";
 
 /** The bubbles' text edge, for a piece inside a stretch's column. */
 export const STRETCH_TEXT_EDGE_CLASS = "pl-4";
@@ -28,8 +28,8 @@ export const STRETCH_PIECES_CLASS = "flex flex-col gap-3";
 
 /** A prose bubble, as wide as its text and capped a little past a person's: 80% of the column plus its own padding. */
 const AGENT_BUBBLE_CLASS =
-  "machine-bubble w-fit min-w-0 max-w-[calc(80%+2rem)] rounded-[18px] bg-fill-active/75 px-4 py-2.5 " +
-  "text-(length:--font-size-body) leading-normal text-primary wrap-break-word";
+  "machine-bubble w-fit min-w-0 max-w-[calc(80%+2rem)] rounded-xl bg-surface-sunken px-4 py-2.5 " +
+  "type-body text-content wrap-break-word";
 
 /** Where the agent's prose sits: a bubble of its own in a stretch, or plain text inside a piece that holds it (a
  *  step's unfurled work, a handoff's summary turn). */
@@ -92,9 +92,32 @@ export function renderAgentProse(attrs: AgentProseAttrs): m.Vnode | null {
   );
 }
 
+/** A stretch drawn while something introduces it (the first-run welcome, ``views/first-run-welcome.ts``): its
+ *  parts as they come in, its name, picture and line held back until they do, and what stands over it meanwhile.
+ *  Everything keeps its place throughout, so the transcript's layout never moves under it. */
+export interface StretchStaging {
+  /** What `class` the part that shows the message `eventId` adds: hidden, coming in, or "" to draw it as usual. */
+  readonly partClass: (eventId: string | null) => string;
+  readonly isNameShown: boolean;
+  /** The picture beside the stretch, and the line through it. */
+  readonly isFaceShown: boolean;
+  /** Drawn over the stretch, in the box its picture sits in. */
+  readonly overlay: m.Children;
+}
+
+/** How the name, and the picture and line, fade in once a staging shows them. */
+const STAGED_NAME_CLASS = "transition-opacity duration-slow";
+const STAGED_FACE_CLASS = "transition-opacity duration-slow ease-out";
+
+/** The transition rides on the shown state alone: a browser reads it off the style being entered, so a part fades in
+ *  when it is shown and is gone at once when it is held back. */
+function stagedClass(isShown: boolean, transition: string): string {
+  return isShown ? transition : "opacity-0";
+}
+
 /** A stretch of the agent's output: the agent's name over it, its face beside the first piece, and `parts` down
  *  the column on the line. Every part is keyed, as the line is. */
-export function renderAgentTurn(parts: m.Children[]): m.Children {
+export function renderAgentTurn(parts: m.Children[], staging: StretchStaging | null = null): m.Children {
   const agent = getWorkspaceAgent();
   const name = agent?.display_name ?? "Agent";
   return [
@@ -103,7 +126,8 @@ export function renderAgentTurn(parts: m.Children[]): m.Children {
       {
         class:
           `machine-bubbles-header mb-1 ${FACE_COLUMN_CLASS} ${STRETCH_TEXT_EDGE_CLASS} ` +
-          "text-(length:--font-size-helper) leading-[1.4] text-faint",
+          "type-caption text-content-subtlest" +
+          (staging === null ? "" : ` ${stagedClass(staging.isNameShown, STAGED_NAME_CLASS)}`),
         "data-machine-header": "",
       },
       name,
@@ -114,13 +138,22 @@ export function renderAgentTurn(parts: m.Children[]): m.Children {
         pictureUrl: agent?.profile_picture_url ?? null,
         color: agent?.color ?? null,
         size: TURN_FACE_SIZE_PX,
-        extra: "machine-face absolute top-0 left-0",
+        extra:
+          "machine-face absolute top-0 left-0" +
+          (staging === null ? "" : ` ${stagedClass(staging.isFaceShown, STAGED_FACE_CLASS)}`),
       }),
       m(
         "div",
         { class: `agent-stretch relative ${FACE_COLUMN_CLASS} ${STRETCH_PIECES_CLASS}`, "data-agent-stretch": "" },
-        [m(AgentRail, { key: "agent-rail" }), ...parts],
+        [
+          m(AgentRail, {
+            key: "agent-rail",
+            extra: staging === null ? "" : stagedClass(staging.isFaceShown, STAGED_FACE_CLASS),
+          }),
+          ...parts,
+        ],
       ),
+      staging?.overlay ?? null,
     ]),
   ];
 }

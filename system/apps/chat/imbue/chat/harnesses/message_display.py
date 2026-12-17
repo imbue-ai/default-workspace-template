@@ -14,9 +14,13 @@ ITS detectors here; a detector only some harnesses emit simply never fires for t
 
 Order of decision (:func:`classify_user_message`):
 
+0. A message opening with a seeded chat's context block is decided by what follows the block, classified as if
+   the block were not there: the seed rides the first message delivered after it was left pending, which can be a
+   verdict or a notice. Only when what follows is a genuine turn does the context-block detector below decide.
 1. An explicit detector matches (stop hook, fleet, task-notification, background-task report,
-   workspace-update note, skill, /welcome, a seeded chat's context block, model-bar traffic, a latchkey resolution,
-   a secret-card resolution, reports merged into a turn with the user's words)
+   workspace-update note, account-switch note, skill, /welcome, a seeded chat's context block, the build-app
+   request's block, model-bar traffic, a latchkey resolution, a secret-card resolution, reports merged into a turn
+   with the user's words)
    -> that decision. Explicit detectors WIN over ``is_meta`` -- Stop-hook feedback is
    ``is_meta`` yet deliberately surfaces as a chip.
 2. else ``is_meta`` (a framework-injected, model-only message) -> hidden. One rule hides the
@@ -28,23 +32,31 @@ Order of decision (:func:`classify_user_message`):
 import re
 from enum import auto
 from typing import Any
+from typing import Final
 from typing import assert_never
 
 from pydantic import Field
 
 from imbue.chat.authors import AUTHOR_NAME_FIELD
+from imbue.chat.authors import AUTHOR_PREFIX_PATTERN
+from imbue.chat.authors import is_unprefixable_input
 from imbue.chat.authors import split_author_prefix
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_BLOCK
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.pure import pure
 
-# Cross-layer contract: the sentinel an automated in-workspace sender (today the agentic
+# Cross-layer contract: the sentinel an automated in-workspace sender (today the
 # browser fleet's wake-ups) wraps its agent-facing nudges in. The wrapping side is
 # ``system/scripts/message_chat.py --browser-fleet`` (``BROWSER_FLEET_TAG``), which posts through
 # this app's send route; keep the two in sync (``message_display_test.py`` pins them equal).
-BROWSER_FLEET_TAG = "agentic-browser-fleet"
+BROWSER_FLEET_TAG = "use-browser"
+# CLEANUP: the tag those nudges carried while the command was named ``agentic-browser-fleet``. A
+# transcript keeps the text it was sent, so this can go only once no transcript from before the
+# rename needs to show its nudges as chips, which in practice takes a migration rewriting them.
+RETIRED_BROWSER_FLEET_TAG = "agentic-browser-fleet"
 
 # Cross-layer contract: the wrapper ``system/scripts/workspace_bare_scripts/run_in_background.py`` puts around the
 # report it sends an agent's own chat when a command it ran for that agent exits. Only its
@@ -76,10 +88,18 @@ _STOP_HOOK_PREFIX = "Stop hook feedback:\n"
 _TASK_NOTIFICATION_OPEN = "<task-notification>"
 _TASK_NOTIFICATION_PREAMBLE = "[SYSTEM NOTIFICATION"
 _TASK_SUMMARY_RE = re.compile(r"<summary>([\s\S]*?)</summary>")
+_TASK_STATUS_RE = re.compile(r"<status>\s*([a-z_]+)\s*</status>", re.IGNORECASE)
 _ZERO_EXIT_CODE_RE = re.compile(r"\s*\(exit code 0\)")
+# A summary's closing outcome when the task did not exit cleanly: a non-zero exit code or a kill by a signal.
+_FAILED_OUTCOME_RE = re.compile(r"\((?:exit code [1-9]\d*|killed by signal \d+)\)\s*$")
+# The task-notification statuses that say the task did not finish cleanly.
+_FAILED_TASK_STATUSES = frozenset({"failed", "killed", "error"})
+_FAILED_TASK_LABEL = "Background task failed"
+# The resolution a NOTICE carries for a task that failed or was killed: a warning mark rather than the tick.
+FAILED_NOTICE_RESOLUTION = "failed"
 # Anchored, DOTALL match of the fleet sentinel wrapping the whole message. We control the
 # format, so an exact match is safe.
-_BROWSER_FLEET_RE = re.compile(rf"^\s*<{BROWSER_FLEET_TAG}>([\s\S]*)</{BROWSER_FLEET_TAG}>\s*$")
+_BROWSER_FLEET_RE = re.compile(rf"^\s*<({BROWSER_FLEET_TAG}|{RETIRED_BROWSER_FLEET_TAG})>([\s\S]*)</\1>\s*$")
 _BACKGROUND_TASK_REPORT_RE = re.compile(
     rf"^\s*<{BACKGROUND_TASK_REPORT_TAG}>\s*<summary>([^\n]*?)</summary>[\s\S]*</{BACKGROUND_TASK_REPORT_TAG}>\s*$"
 )
@@ -91,6 +111,14 @@ _WORKSPACE_UPDATE_LABELS = {
     WORKSPACE_UPDATE_OUTCOME_LANDED: "Workspace updated",
     WORKSPACE_UPDATE_OUTCOME_NOT_LANDED: "Workspace update not applied",
 }
+
+# The wrapper around the note the chat app sends an agent it moved to another account in place
+# (``account_switch_note.py``, delivered by the rebind). Only the ``<summary>`` line is for the user.
+ACCOUNT_SWITCH_NOTE_TAG = "account-switch-note"
+_ACCOUNT_SWITCH_NOTE_RE = re.compile(
+    rf"^\s*<{ACCOUNT_SWITCH_NOTE_TAG}>\s*<summary>([^\n]*?)</summary>[\s\S]*</{ACCOUNT_SWITCH_NOTE_TAG}>\s*$"
+)
+_ACCOUNT_SWITCH_NOTE_LABEL = "Moved to another account"
 # One report in a text that newline-joins several messages (a queue handed back on Stop). A
 # report is a whole message, so its tags sit on lines of their own; its output is the command's
 # raw text and may carry the tag mid-line.
@@ -167,7 +195,15 @@ def _visible_text(content: str) -> str:
 # announcing the outcome, tagged machine-readably by ``format_resolution_notice`` in the
 # mngr repo's ``latchkey/handlers/messaging.py``: "(resolution: granted, request_id: <id>)".
 # The tag is the classification contract -- no reading of the handler-authored English.
-_RESOLUTION_TAG_RE = re.compile(r"\(resolution:\s*(granted|denied|error),\s*request_id:\s*([^)\s]+)\)")
+#
+# The chat app's own notice when the card's offer of the account's cloud connections is taken
+# (``cloud_connections_endpoints`` builds it with ``format_cloud_connections_notice`` below) carries
+# the same tag with a verdict of its own: the request was not answered, and the page shows that.
+CLOUD_CONNECTIONS_RESOLUTION = "cloud_connections"
+_PERMISSION_RESOLUTION_VALUES = ("granted", "denied", "error", CLOUD_CONNECTIONS_RESOLUTION)
+_RESOLUTION_TAG_RE = re.compile(
+    r"\(resolution:\s*(" + "|".join(_PERMISSION_RESOLUTION_VALUES) + r"),\s*request_id:\s*([^)\s]+)\)"
+)
 
 # Legacy notices predating the tag carry only prose (possibly with a bare request_id
 # suffix); recognise them loosely so historical transcripts keep their verdicts hidden
@@ -199,7 +235,24 @@ SECRET_RESOLUTION_VERDICTS = tuple(verdict.value for verdict in SecretResolution
 _SECRET_RESOLUTION_TAG_RE = re.compile(
     r"\(secret:\s*(" + "|".join(SECRET_RESOLUTION_VERDICTS) + r"),\s*request_id:\s*([^)\s]+)\)"
 )
-_RESOLUTION_VALUES = ("granted", "denied", "error", *SECRET_RESOLUTION_VERDICTS)
+_RESOLUTION_VALUES = (*_PERMISSION_RESOLUTION_VALUES, *SECRET_RESOLUTION_VERDICTS, FAILED_NOTICE_RESOLUTION)
+
+
+@pure
+def format_cloud_connections_notice(provider_name: str, request_id: str) -> str:
+    """The user message the chat app sends the agent when the user turns on their account's cloud connections
+    rather than answering a permission request.
+
+    The tag at the end is what :func:`_match_permission_resolution` reads, so the two cannot drift apart. The
+    message says all the agent needs: the connect-external-service skill only tells it to use such tools.
+    """
+    tag = f"(resolution: {CLOUD_CONNECTIONS_RESOLUTION}, request_id: {request_id})"
+    return (
+        f"The user chose to enable the cloud MCP connections of their {provider_name} account instead "
+        f"of answering your permission request, which has been withdrawn. You were restarted so those connections "
+        f"load: the services connected on that account are now tools in your tool list. Use them for what you "
+        f"needed the permission for, and send the request again only if none of those tools can do it. {tag}"
+    )
 
 
 @pure
@@ -242,9 +295,11 @@ class MessageDisplay(FrozenModel):
     # row, the notice alone when background-task reports were flushed with it: the page reads
     # the declined note from it.
     display_body: str | None = None
-    # PERMISSION_RESOLUTION only: granted / denied / error. SECRET_RESOLUTION only: stored /
-    # declined / superseded.
+    # PERMISSION_RESOLUTION only: granted / denied / error / cloud_connections. SECRET_RESOLUTION
+    # only: stored / declined / superseded. NOTICE only: failed, for a background task that did not exit cleanly.
     resolution: str | None = Field(default=None, pattern="^(" + "|".join(_RESOLUTION_VALUES) + ")$")
+    # NOTICE only: what goes behind "See details" -- a notification's own text when it carries no summary line.
+    display_details: str | None = None
     # PERMISSION_RESOLUTION and SECRET_RESOLUTION only: the resolved request's own id, when
     # the notice carries one (see _RESOLUTION_REQUEST_ID_RE). None for a permission notice
     # recorded before request-id embedding shipped; a secret notice always carries one.
@@ -274,6 +329,17 @@ def _match_seed_context(content: str) -> MessageDisplay | None:
     if match is None:
         return None
     return MessageDisplay(display=DisplayKind.PROMPT_WITH_CONTEXT, display_body=content[match.end() :].strip())
+
+
+def _match_build_app_request(content: str) -> MessageDisplay | None:
+    """The request for help building an app behind the block that asks for its scripted reply
+    (``build_app_request.py``). Only that exact block is taken off: it is constant text, so no other text between
+    the same tags is ever hidden from the page."""
+    if not content.startswith(BUILD_APP_REQUEST_BLOCK):
+        return None
+    return MessageDisplay(
+        display=DisplayKind.PROMPT_WITH_CONTEXT, display_body=content[len(BUILD_APP_REQUEST_BLOCK) :].strip()
+    )
 
 
 def _match_first_run_kickoff(content: str) -> MessageDisplay | None:
@@ -314,23 +380,35 @@ def _match_task_notification(content: str) -> MessageDisplay | None:
     )
     if not is_notice:
         return None
+    match = _TASK_SUMMARY_RE.search(content)
+    if match is None:
+        return MessageDisplay(
+            display=DisplayKind.NOTICE,
+            display_label="A background task finished.",
+            display_body="",
+            display_details=content.strip(),
+        )
+    # A zero exit code is dropped: every ordinary completion carries one, so it says nothing that "completed" has not.
+    summary = _ZERO_EXIT_CODE_RE.sub("", match.group(1)).strip()
+    status_match = _TASK_STATUS_RE.search(content)
+    status = status_match.group(1).lower() if status_match is not None else ""
+    if not _ends_in_failed_outcome(summary) and status not in _FAILED_TASK_STATUSES:
+        return MessageDisplay(
+            display=DisplayKind.NOTICE, display_label="Background task completed", display_body=summary
+        )
+    # The summary keeps its exit code or signal: that outcome is the news.
     return MessageDisplay(
         display=DisplayKind.NOTICE,
-        display_label="Background task completed",
-        display_body=_task_notification_summary(content),
+        display_label=_FAILED_TASK_LABEL,
+        display_body=summary,
+        resolution=FAILED_NOTICE_RESOLUTION,
     )
 
 
-def _task_notification_summary(content: str) -> str:
-    """The notice's ``<summary>`` line, or the raw content when it carries none.
-
-    A zero exit code is dropped: every ordinary completion carries one, so it says nothing
-    that "completed" has not already said. A non-zero one stays -- that is the whole news.
-    """
-    match = _TASK_SUMMARY_RE.search(content)
-    if match is None:
-        return content.strip()
-    return _ZERO_EXIT_CODE_RE.sub("", match.group(1)).strip()
+@pure
+def _ends_in_failed_outcome(summary: str) -> bool:
+    """Whether ``summary`` closes with a non-zero exit code or a kill by a signal."""
+    return _FAILED_OUTCOME_RE.search(summary) is not None
 
 
 def _match_background_task_report(content: str) -> MessageDisplay | None:
@@ -346,9 +424,16 @@ def _match_background_task_report(content: str) -> MessageDisplay | None:
         return None
     # Several reports flushed together are one message, so its one notice names each of them.
     each_report = (_BACKGROUND_TASK_REPORT_RE.match(report) for report in reports)
-    summaries = "; ".join(report.group(1).strip() for report in each_report if report is not None)
+    summaries = [report.group(1).strip() for report in each_report if report is not None] or [match.group(1).strip()]
+    if not any(_ends_in_failed_outcome(summary) for summary in summaries):
+        return MessageDisplay(
+            display=DisplayKind.NOTICE, display_label="Background task", display_body="; ".join(summaries)
+        )
     return MessageDisplay(
-        display=DisplayKind.NOTICE, display_label="Background task", display_body=summaries or match.group(1).strip()
+        display=DisplayKind.NOTICE,
+        display_label=_FAILED_TASK_LABEL,
+        display_body="; ".join(summaries),
+        resolution=FAILED_NOTICE_RESOLUTION,
     )
 
 
@@ -362,6 +447,16 @@ def _match_workspace_update_note(content: str) -> MessageDisplay | None:
         display=DisplayKind.NOTICE,
         display_label=_WORKSPACE_UPDATE_LABELS[match.group(1)],
         display_body=match.group(2).strip(),
+    )
+
+
+def _match_account_switch_note(content: str) -> MessageDisplay | None:
+    """The note an agent gets once the chat app has moved it to another account; a NOTICE showing only its summary."""
+    match = _ACCOUNT_SWITCH_NOTE_RE.match(content)
+    if match is None:
+        return None
+    return MessageDisplay(
+        display=DisplayKind.NOTICE, display_label=_ACCOUNT_SWITCH_NOTE_LABEL, display_body=match.group(1).strip()
     )
 
 
@@ -379,7 +474,7 @@ def _match_browser_fleet(content: str) -> MessageDisplay | None:
     match = _BROWSER_FLEET_RE.match(content)
     if match is None:
         return None
-    return MessageDisplay(display=DisplayKind.CHIP, display_label="Browser fleet", display_body=match.group(1).strip())
+    return MessageDisplay(display=DisplayKind.CHIP, display_label="Browser fleet", display_body=match.group(2).strip())
 
 
 def _match_composer_command(content: str) -> MessageDisplay | None:
@@ -483,12 +578,14 @@ def _match_secret_resolution(content: str) -> MessageDisplay | None:
 _DETECTORS = (
     _match_first_run_kickoff,
     _match_seed_context,
+    _match_build_app_request,
     _match_welcome,
     _match_skill_expansion,
     _match_stop_hook,
     _match_task_notification,
     _match_background_task_report,
     _match_workspace_update_note,
+    _match_account_switch_note,
     _match_browser_fleet,
     _match_composer_command,
     _match_handoff_summary_request,
@@ -510,6 +607,22 @@ def classify_user_message(content: str, *, is_meta: bool = False) -> MessageDisp
     ``_visible_text``); see the module docstring for the precedence rules.
     """
     visible = _visible_text(content)
+    seed = _SEED_CONTEXT_RE.match(visible)
+    if seed is not None:
+        # The seed rides the first message delivered after it was left pending, which need not be the user's own
+        # words: what follows the block is classified as it would be without it.
+        behind_seed = content[seed.end() :]
+        decision_behind_seed = classify_user_message(behind_seed)
+        if decision_behind_seed is not None:
+            is_bare_chip = (
+                decision_behind_seed.display in (DisplayKind.CHIP, DisplayKind.PERSON_CHIP)
+                and decision_behind_seed.display_body is None
+            )
+            if is_bare_chip:
+                return decision_behind_seed.model_copy_update(
+                    to_update(decision_behind_seed.field_ref().display_body, behind_seed.strip())
+                )
+            return decision_behind_seed
     decision: MessageDisplay | None = None
     for detect in _DETECTORS:
         decision = detect(visible)
@@ -569,6 +682,38 @@ def classify_delivered_message(content: str, *, is_meta: bool = False) -> Messag
     return decision
 
 
+_REQUEST_ANSWER_KINDS: Final[frozenset[DisplayKind]] = frozenset(
+    {DisplayKind.PERMISSION_RESOLUTION, DisplayKind.SECRET_RESOLUTION}
+)
+
+
+@pure
+def answered_request_id(text: str) -> str | None:
+    """The id of the permission or secret request a delivered message announces the answer to.
+
+    None for any other message and for a legacy prose notice that names no id. None too for a notice a participant
+    could have typed: one behind a ``[from: <name>] `` prefix, or one led by ``/`` or ``!``, which the send route
+    leaves unprefixed. The desktop app and the chat app send their notices as the owner, unprefixed and never led so.
+    """
+    if AUTHOR_PREFIX_PATTERN.match(text) is not None or is_unprefixable_input(text):
+        return None
+    decision = classify_delivered_message(text)
+    if decision is None or decision.display not in _REQUEST_ANSWER_KINDS:
+        return None
+    return decision.request_id
+
+
+@pure
+def is_spoken_turn(content: str) -> bool:
+    """Whether a message about to be delivered is someone's own words, as the transcript will show it.
+
+    A request's verdict, a background command's report, a workspace-update note, a bash-mode block or a command
+    the chat app sends is not: each is drawn as something other than a turn of the conversation.
+    """
+    decision = classify_delivered_message(content)
+    return decision is None or decision.display is DisplayKind.PROMPT_WITH_CONTEXT
+
+
 @pure
 def is_non_turn_tail(content: str, *, is_meta: bool = False) -> bool:
     """True for a user message that is NOT a genuine turn awaiting a reply.
@@ -591,6 +736,16 @@ def is_non_turn_tail(content: str, *, is_meta: bool = False) -> bool:
         return True
     # The detectors themselves, so this can never drift from rendering.
     return _match_composer_command(content) is not None or _match_local_command_output(content) is not None
+
+
+@pure
+def opens_turn(event: dict[str, Any]) -> bool:
+    """Whether a transcript event is a user message that opens a new turn: one that starts a new section of the
+    progress timeline, and was not taken into a turn the agent was already running."""
+    if event.get("type") != "user_message" or event.get("delivered_mid_turn"):
+        return False
+    display = event.get("display")
+    return display is None or not DisplayKind(display).is_in_turn
 
 
 @pure

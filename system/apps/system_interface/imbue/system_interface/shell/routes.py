@@ -2,22 +2,27 @@
 report, an app's stop and start, the clients and the inventory, and the agent-facing op route."""
 
 import json
+import time
 from typing import Final
 from typing import assert_never
 
 from app_manifest.manifest import PinStyle
 from app_manifest.primitives import AppName
+from disk_headroom.full import is_disk_full_error
 from flask import Flask
 from flask import request
 from flask.typing import ResponseReturnValue
 from loguru import logger
 from onboarding_activity.markers import Marker
 from workspace_layout.answers import ClientsListing
+from workspace_layout.client import SHELL_REQUEST_SLOW_SECONDS
 from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.feed import BubblePost
 from workspace_layout.feed import ChatsActivityReport
 from workspace_layout.ops import ClientActivityReport
+from workspace_layout.ops import FirstChatSuggestionReport
 from workspace_layout.ops import OpRequester
+from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.ops import parse_op_body
 from workspace_layout.primitives import ClientActivityKind
 from workspace_layout.primitives import ClientId
@@ -27,9 +32,11 @@ from workspace_layout.shell_url import BUBBLES_ROUTE
 from workspace_layout.shell_url import CHATS_ACTIVITY_ROUTE
 from workspace_layout.shell_url import CLIENTS_ROUTE
 from workspace_layout.shell_url import CLIENT_ACTIVITY_ROUTE
+from workspace_layout.shell_url import FIRST_CHAT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
 from workspace_layout.shell_url import POPPED_OUT_REFUSAL_STATUS
+from workspace_layout.shell_url import PROVIDER_ACTIVITY_ROUTE
 
 from imbue.app_sdk.errors import InvalidIdentityValueError
 from imbue.app_sdk.identity import is_owner_participant
@@ -37,13 +44,17 @@ from imbue.app_sdk.routes import model_response
 from imbue.app_sdk.routes import parse_request_body
 from imbue.system_interface.app_context import get_state
 from imbue.system_interface.presence import utc_now
+from imbue.system_interface.request_helpers import answer_disk_full
 from imbue.system_interface.shell.api_models import AppRunningState
 from imbue.system_interface.shell.api_models import EmbedderMessageRelayResponse
+from imbue.system_interface.shell.api_models import LaunchRefusalResponse
 from imbue.system_interface.shell.api_models import PendingUpdateResponse
 from imbue.system_interface.shell.api_models import UpdateRollbackStarted
 from imbue.system_interface.shell.clients import client_view
 from imbue.system_interface.shell.data_types import AppInventoryEntry
 from imbue.system_interface.shell.data_types import ClientShownRequest
+from imbue.system_interface.shell.data_types import ONBOARDING_ACTIVITY_ROUTE
+from imbue.system_interface.shell.data_types import OnboardingActivityReport
 from imbue.system_interface.shell.data_types import stoppable_program_of
 from imbue.system_interface.shell.desktop_routes import dispatch_desktop_op
 from imbue.system_interface.shell.desktop_routes import inventory_clients
@@ -57,6 +68,7 @@ from imbue.system_interface.shell.embedder_messages import deliver_forwarded_mes
 from imbue.system_interface.shell.embedder_messages import forwarded_messages
 from imbue.system_interface.shell.embedder_messages import message_delivery_view
 from imbue.system_interface.shell.embedder_messages import shown_pages
+from imbue.system_interface.shell.errors import APP_UNAVAILABLE_SENTENCE
 from imbue.system_interface.shell.errors import AppLifecycleRefusedError
 from imbue.system_interface.shell.errors import ClientNotFoundError
 from imbue.system_interface.shell.errors import DesktopConflictError
@@ -64,12 +76,14 @@ from imbue.system_interface.shell.errors import DesktopNotFoundError
 from imbue.system_interface.shell.errors import DesktopValueError
 from imbue.system_interface.shell.errors import InvalidShellValueError
 from imbue.system_interface.shell.errors import LastDesktopError
+from imbue.system_interface.shell.errors import LaunchFailureError
 from imbue.system_interface.shell.errors import LaunchRefusedError
 from imbue.system_interface.shell.errors import LaunchUnavailableError
 from imbue.system_interface.shell.errors import LayoutOpError
 from imbue.system_interface.shell.errors import NoMessageHandlerError
 from imbue.system_interface.shell.errors import NoTargetClientError
 from imbue.system_interface.shell.errors import PinnedWindowError
+from imbue.system_interface.shell.errors import RefusalKind
 from imbue.system_interface.shell.errors import ShellError
 from imbue.system_interface.shell.errors import StalePlacementsSaveError
 from imbue.system_interface.shell.errors import SupervisorProgramActionError
@@ -106,6 +120,10 @@ from imbue.system_interface.shell.tray_feed import speakers_client_ids
 
 
 def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
+    if is_disk_full_error(error):
+        # The shell's frontend words a full disk by its kind (and offers to free up space), so a refusal that names one
+        # keeps it beside the disk-full line every other caller reads.
+        return answer_disk_full(error, error.user_facing_message, None if error.kind is None else error.kind.value)
     match error:
         case (
             UnknownAppError()
@@ -115,7 +133,7 @@ def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
             | WindowNotFoundError()
             | WallpaperNotFoundError()
         ):
-            return detail_response(str(error), HTTP_NOT_FOUND)
+            status = HTTP_NOT_FOUND
         case (
             DesktopConflictError()
             | LastDesktopError()
@@ -123,10 +141,10 @@ def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
             | PinnedWindowError()
             | UpdateNoticeRefusedError()
         ):
-            return detail_response(str(error), HTTP_CONFLICT)
+            status = HTTP_CONFLICT
         case UpdateNoticeCommandError():
             logger.opt(exception=error).error("An update-notice verb failed")
-            return detail_response(str(error), HTTP_INTERNAL_ERROR)
+            status = HTTP_INTERNAL_ERROR
         case (
             InvalidShellValueError()
             | AppLifecycleRefusedError()
@@ -134,16 +152,28 @@ def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
             | DesktopValueError()
             | LaunchRefusedError()
         ):
-            return detail_response(str(error), HTTP_BAD_REQUEST)
+            status = HTTP_BAD_REQUEST
         case LaunchUnavailableError():
-            return detail_response(str(error), HTTP_BAD_GATEWAY)
+            status = HTTP_BAD_GATEWAY
         case NoTargetClientError():
-            return detail_response(str(error), HTTP_PRECONDITION_FAILED)
+            status = HTTP_PRECONDITION_FAILED
         case WindowPoppedOutError():
-            return detail_response(str(error), POPPED_OUT_REFUSAL_STATUS)
+            status = POPPED_OUT_REFUSAL_STATUS
         case _:
             logger.opt(exception=error).error("Failed to serve a shell request")
-            return detail_response(str(error), HTTP_INTERNAL_ERROR)
+            status = HTTP_INTERNAL_ERROR
+    if isinstance(error, LaunchFailureError) and error.retry_advice is not None:
+        return model_response(
+            LaunchRefusalResponse(
+                detail=str(error),
+                user_facing_message=error.user_facing_message,
+                routine=error.is_routine,
+                kind=None if error.kind is None else error.kind.value,
+                retry_advice=error.retry_advice,
+            ),
+            status,
+        )
+    return detail_response(str(error), status, error.user_facing_message, is_routine=error.is_routine, kind=error.kind)
 
 
 def _answer_layout_value_error(error: InvalidLayoutValueError | InvalidIdentityValueError) -> ResponseReturnValue:
@@ -166,14 +196,20 @@ PREVIEW_REFUSAL_DETAIL: Final[str] = "This is a preview of a proposed change; it
 
 def _refuse_if_preview() -> ResponseReturnValue | None:
     if get_state().is_preview:
-        return detail_response(PREVIEW_REFUSAL_DETAIL, HTTP_FORBIDDEN)
+        return detail_response(
+            PREVIEW_REFUSAL_DETAIL, HTTP_FORBIDDEN, user_facing_message=PREVIEW_REFUSAL_DETAIL, is_routine=True
+        )
     return None
 
 
 def _entry_or_raise(name: str) -> AppInventoryEntry:
     entry = _shell().inventory.entry(name)
     if entry is None:
-        raise UnknownAppError(f"No registered app named {name!r}")
+        raise UnknownAppError(
+            f"No registered app named {name!r}",
+            user_facing_message=APP_UNAVAILABLE_SENTENCE,
+            kind=RefusalKind.APP_UNAVAILABLE,
+        )
     return entry
 
 
@@ -192,6 +228,36 @@ def client_activity_route() -> ResponseReturnValue:
             shell.activity.append_message(report)
         case _ as unreachable:
             assert_never(unreachable)
+    return "", HTTP_NO_CONTENT
+
+
+def provider_activity_route() -> ResponseReturnValue:
+    """Record what the chat app reports of the workspace's AI provider accounts (one connected or removed, the first
+    run's provider page shown or left), for the shell's activity log; loopback only."""
+    refusal = require_loopback()
+    if refusal is not None:
+        return refusal
+    _shell().record_provider_activity(parse_request_body(ProviderActivityReport))
+    return "", HTTP_NO_CONTENT
+
+
+def first_chat_activity_route() -> ResponseReturnValue:
+    """Record what the chat app reports of a suggestion picked in the workspace's first conversation, for the
+    shell's activity log; loopback only."""
+    refusal = require_loopback()
+    if refusal is not None:
+        return refusal
+    _shell().record_first_chat_suggestion(parse_request_body(FirstChatSuggestionReport))
+    return "", HTTP_NO_CONTENT
+
+
+def onboarding_activity_route() -> ResponseReturnValue:
+    """Record what the owner's shell page reports of the onboarding surfaces (the tour's cards, a click on the
+    onboarding checklist, a tile of Getting Started), for the shell's activity log. The log's onboarding events are
+    the owner's, so a visitor's report is refused."""
+    if not request_identity().owner:
+        return detail_response("only the workspace's owner reports onboarding activity", HTTP_FORBIDDEN)
+    _shell().record_onboarding_activity(parse_request_body(OnboardingActivityReport).root)
     return "", HTTP_NO_CONTENT
 
 
@@ -390,9 +456,12 @@ def relay_embedder_message() -> ResponseReturnValue:
 
 def _show_relayed_page(shown: ShownPage, relayed: EmbedderMessageRelayRequest) -> MessageDelivery:
     """Run the ``show`` op for one ``show`` handler's page, as the declaring app, for the client whose page received
-    the message; a page that cannot be built or shown is that app's failed delivery, reported with the op's reason."""
+    the message, starting the app first when the relay asks for that; a page that cannot be built or shown is that
+    app's failed delivery, reported with the op's reason."""
     if shown.page is None:
         return MessageDelivery(app=shown.app, status=None, detail=shown.refusal, is_delivered=False)
+    if relayed.is_app_started_first:
+        _shell().bring_up_stopped_app(shown.app)
     requester = OpRequester(app=shown.app, marker="")
     try:
         result = show_page_for_client(
@@ -459,17 +528,33 @@ def layout_broadcast() -> ResponseReturnValue:
     except ValueError as e:
         logger.opt(exception=e).warning("layout broadcast received invalid JSON body")
         return detail_response("Invalid JSON in request body", HTTP_BAD_REQUEST)
-    return dispatch_desktop_op(_shell(), parse_op_body(body))
+    op_body = parse_op_body(body)
+    started_at = time.monotonic()
+    cpu_started_at = time.thread_time()
+    try:
+        return dispatch_desktop_op(_shell(), op_body)
+    finally:
+        elapsed = time.monotonic() - started_at
+        if elapsed > SHELL_REQUEST_SLOW_SECONDS:
+            # Little of it on CPU means the op waited (on the state lock, the disk, or a starved process), not computed.
+            logger.warning(
+                "Ran layout op {} slowly, in {:.1f}s, {:.2f}s of it on CPU",
+                op_body.op,
+                elapsed,
+                time.thread_time() - cpu_started_at,
+            )
 
 
 def get_tour() -> ResponseReturnValue:
-    """Whether the show-around tour has run in this workspace, the card it resumes at, and whether it is finished."""
+    """Whether the show-around tour has run in this workspace, the card an earlier release's tour was to resume at,
+    whether it is finished, and whether the onboarding checklist has been put on screen."""
     return model_response(get_state().shell.tour.read())
 
 
 def set_tour() -> ResponseReturnValue:
-    """Record that the tour has run, where it resumes, and whether it is finished (or clear them all, so a fresh visit
-    offers it again). A record written finished also sets the ``tour_finished`` marker."""
+    """Record that the tour has run, whether it is finished, and whether the checklist has been put
+    on screen (or clear them, ``is_checklist_offered`` false included, so a fresh visit offers the checklist again).
+    A record written finished also sets the ``tour_finished`` marker."""
     get_state().shell.tour.write(parse_request_body(TourProgress))
     return model_response(get_state().shell.tour.read())
 
@@ -499,6 +584,24 @@ def register_shell_routes(application: Flask) -> None:
         view_func=client_activity_route,
         methods=["POST"],
         endpoint="client_activity_route",
+    )
+    application.add_url_rule(
+        PROVIDER_ACTIVITY_ROUTE,
+        view_func=provider_activity_route,
+        methods=["POST"],
+        endpoint="provider_activity_route",
+    )
+    application.add_url_rule(
+        FIRST_CHAT_ACTIVITY_ROUTE,
+        view_func=first_chat_activity_route,
+        methods=["POST"],
+        endpoint="first_chat_activity_route",
+    )
+    application.add_url_rule(
+        ONBOARDING_ACTIVITY_ROUTE,
+        view_func=onboarding_activity_route,
+        methods=["POST"],
+        endpoint="onboarding_activity_route",
     )
     application.add_url_rule(BUBBLES_ROUTE, view_func=bubbles_route, methods=["POST"], endpoint="bubbles_route")
     application.add_url_rule(

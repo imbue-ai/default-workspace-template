@@ -1,12 +1,15 @@
 import json
 import queue
 import threading
+from collections.abc import Sequence
 from typing import Any
 
 from loguru import logger as _loguru_logger
 from pydantic import PrivateAttr
 
+from imbue.chat.first_run_tree import FirstConversationState
 from imbue.chat.models import ChatSnapshot
+from imbue.chat.models import HeldSendSnapshot
 from imbue.chat.models import ProvisionalChatAsShown
 from imbue.chat.primitives import ChatId
 from imbue.imbue_common.mutable_model import MutableModel
@@ -35,16 +38,34 @@ def provisional_chat_created_message(provisional: ProvisionalChatAsShown) -> dic
     }
 
 
-def chats_updated_message(
-    snapshots: list[ChatSnapshot], main_chat_id: ChatId | None, is_first_conversation_pending: bool
+def provisional_chat_completed_message(
+    chat_id: ChatId, success: bool, error: str | None, held_sends: Sequence[HeldSendSnapshot] | None = None
 ) -> dict[str, Any]:
-    """The ``chats_updated`` message: every chat's snapshot, the main chat's id (``main_chat.py``), and whether a
-    first-run chat among them is still following its tree (``first_run_tree.py``)."""
+    """The ``provisional_chat_completed`` message: the chat is an agent, failed, or was discarded. A discard carries
+    the messages the chat held, dropped with it, so the pages that sent them put them back."""
+    message: dict[str, Any] = {
+        "type": "provisional_chat_completed",
+        "chat_id": chat_id,
+        "success": success,
+        "error": error,
+    }
+    if held_sends is not None:
+        message["held_sends"] = [held.model_dump(mode="json") for held in held_sends]
+    return message
+
+
+def chats_updated_message(
+    snapshots: list[ChatSnapshot], main_chat_id: ChatId | None, first_conversation: FirstConversationState
+) -> dict[str, Any]:
+    """The ``chats_updated`` message: every chat's snapshot, the main chat's id (``main_chat.py``), whether a
+    first-run chat among them is still following its tree, and whether one ended it asking to see what Studio can do
+    (``first_run_tree.py``)."""
     return {
         "type": "chats_updated",
         "chats": [snapshot.model_dump(mode="json") for snapshot in snapshots],
         "main_chat_id": main_chat_id,
-        "is_first_conversation_pending": is_first_conversation_pending,
+        "is_first_conversation_pending": first_conversation.is_pending,
+        "is_tour_asked_by_first_conversation": first_conversation.is_tour_asked,
     }
 
 
@@ -141,11 +162,10 @@ class WebSocketBroadcaster(MutableModel):
         )
 
     def broadcast_chats_updated(
-        self, snapshots: list[ChatSnapshot], main_chat_id: ChatId | None, is_first_conversation_pending: bool
+        self, snapshots: list[ChatSnapshot], main_chat_id: ChatId | None, first_conversation: FirstConversationState
     ) -> None:
-        """Broadcast a chats_updated event: every chat's snapshot, the main chat's id, and whether a first-run
-        chat's first conversation is still following its tree."""
-        self.broadcast(chats_updated_message(snapshots, main_chat_id, is_first_conversation_pending))
+        """Broadcast a chats_updated event (``chats_updated_message``)."""
+        self.broadcast(chats_updated_message(snapshots, main_chat_id, first_conversation))
 
     def broadcast_provisional_chat_created(self, provisional: ProvisionalChatAsShown) -> None:
         """Broadcast a provisional_chat_created event: a provisional chat, minted or moved to a new phase."""
@@ -168,16 +188,15 @@ class WebSocketBroadcaster(MutableModel):
         so a page showing the chat reads them again."""
         self.broadcast({"type": "suggestions_updated", "chat_id": chat_id})
 
-    def broadcast_provisional_chat_completed(self, chat_id: ChatId, success: bool, error: str | None) -> None:
+    def broadcast_provisional_chat_completed(
+        self,
+        chat_id: ChatId,
+        success: bool,
+        error: str | None,
+        held_sends: Sequence[HeldSendSnapshot] | None = None,
+    ) -> None:
         """Broadcast a provisional_chat_completed event: the chat is an agent, failed, or was discarded."""
-        self.broadcast(
-            {
-                "type": "provisional_chat_completed",
-                "chat_id": chat_id,
-                "success": success,
-                "error": error,
-            }
-        )
+        self.broadcast(provisional_chat_completed_message(chat_id, success, error, held_sends))
 
     def broadcast_held_send_failed(self, chat_id: ChatId, message_id: str, detail: str, kind: str) -> None:
         """Broadcast a held_send_failed event: a message held while its agent came up never reached it, so the page

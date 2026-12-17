@@ -34,6 +34,7 @@ empty queue -- nothing from the dead generation is revived.
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from collections.abc import Mapping
 from pathlib import Path
@@ -44,9 +45,11 @@ from loguru import logger
 from imbue.chat.harnesses.codex.ledger import CodexMessageLedger
 from imbue.chat.harnesses.codex.ledger import write_codex_model_state
 from imbue.chat.harnesses.codex.model import FAST_SERVICE_TIER
+from imbue.chat.harnesses.codex.model import SubscribedCodexClient
 from imbue.chat.harnesses.codex.model import open_subscribed_codex_client
 from imbue.chat.harnesses.codex.reply_stream import CodexReplyStream
 from imbue.chat.harnesses.session_watcher import StreamedReply
+from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.mngr_codex.app_server_client import CodexAppServerClient
 from imbue.mngr_codex.app_server_client import CodexAppServerError
 from imbue.mngr_codex.app_server_client import CodexModel
@@ -88,6 +91,24 @@ def _seed_model_state_from_resume(client: CodexAppServerClient, model_state_path
     write_codex_model_state(model_state_path, info.model, info.effort, info.service_tier == FAST_SERVICE_TIER)
 
 
+class CodexConnectTimings(FrozenModel):
+    """How long each step of building one live connection took, in monotonic-clock seconds."""
+
+    connect_seconds: float
+    initialize_seconds: float
+    thread_resume_seconds: float
+    thread_read_seconds: float
+    model_list_seconds: float
+
+    def describe(self) -> str:
+        """The steps as ``name=seconds`` pairs, named after the app-server calls they time."""
+        return (
+            f"connect={self.connect_seconds:.3f}s initialize={self.initialize_seconds:.3f}s "
+            f"thread/resume={self.thread_resume_seconds:.3f}s thread/read={self.thread_read_seconds:.3f}s "
+            f"model/list={self.model_list_seconds:.3f}s"
+        )
+
+
 class CodexLiveConnection:
     """The persistent client + ledger + reader thread for one codex agent's daemon generation."""
 
@@ -100,6 +121,9 @@ class CodexLiveConnection:
     # Flipped False when the reader observes a closed/failed transport (the daemon died). The
     # agent manager treats a not-alive connection as absent and rebuilds.
     _is_alive: bool
+    # Why the reader stopped (e.g. "transport closed"), set just before ``_is_alive`` flips False.
+    _end_reason: str | None
+    _connect_timings: CodexConnectTimings
     # The account's models from ``model/list``, fetched once on connect and cached for the whole
     # daemon generation. This is the per-agent model set the chip-match reads (via AgentManager) --
     # no daemon call in the hot recompute path. The picker re-fetches fresh per open (D2); this
@@ -115,7 +139,7 @@ class CodexLiveConnection:
         on_queue_snapshot: Callable[[list[dict[str, Any]]], None],
         on_user_turn: Callable[[dict[str, Any]], None],
         model_state_path: Path,
-        open_client: Callable[[Path], CodexAppServerClient] = open_subscribed_codex_client,
+        open_client: Callable[[Path], SubscribedCodexClient] = open_subscribed_codex_client,
     ) -> "CodexLiveConnection | None":
         """Open the connection and start pumping, or ``None`` if the daemon is not reachable yet.
 
@@ -126,10 +150,12 @@ class CodexLiveConnection:
         stream (a test seam; production connects to the agent's daemon socket).
         """
         try:
-            client = open_client(agent_state_dir)
+            opened = open_client(agent_state_dir)
         except (CodexAppServerError, OSError) as exc:
             logger.debug("codex live connection: daemon not reachable for {} ({})", agent_state_dir, exc)
             return None
+        client = opened.client
+        read_started_at = time.monotonic()
         try:
             # Seed active_turn_id from the live thread status so the first send parks (busy) vs
             # starts (idle) correctly on this fresh connection, exactly as the plugin's send does.
@@ -138,9 +164,11 @@ class CodexLiveConnection:
             logger.debug("codex live connection: status read failed for {} ({}); closing", agent_state_dir, exc)
             client.close()
             return None
+        read_finished_at = time.monotonic()
         # Cache the account's model set once for this daemon generation -- the per-agent set the
         # chip-match reads. A failure yields an empty cache (the chip falls back to the live file).
         codex_models = _fetch_codex_models(client, agent_state_dir)
+        model_list_finished_at = time.monotonic()
         # Seed the durable model-state file from the settings the daemon RESUMED with (§8), so the
         # chip matches the daemon on connect even before any thread/settings/updated fires. The
         # opener captured this ThreadInfo on its thread/resume; None (e.g. a bound test client) skips.
@@ -157,8 +185,16 @@ class CodexLiveConnection:
         self._reply_stream = CodexReplyStream()
         client.add_notification_handler(self._on_notification)
         self._codex_models = codex_models
+        self._connect_timings = CodexConnectTimings(
+            connect_seconds=opened.connect_seconds,
+            initialize_seconds=opened.initialize_seconds,
+            thread_resume_seconds=opened.thread_resume_seconds,
+            thread_read_seconds=read_finished_at - read_started_at,
+            model_list_seconds=model_list_finished_at - read_finished_at,
+        )
         self._stop_event = threading.Event()
         self._is_alive = True
+        self._end_reason = None
         self._reader_thread = threading.Thread(target=self._read_loop, name="codex-ledger-reader", daemon=True)
         self._reader_thread.start()
         return self
@@ -191,6 +227,16 @@ class CodexLiveConnection:
         return self._codex_models
 
     @property
+    def connect_timings(self) -> CodexConnectTimings:
+        """How long each step of building this connection took."""
+        return self._connect_timings
+
+    @property
+    def end_reason(self) -> str | None:
+        """Why the reader stopped, or ``None`` while it runs (or when it exited without saying)."""
+        return self._end_reason
+
+    @property
     def is_alive(self) -> bool:
         """Whether the daemon connection is still up (reader running, transport not closed)."""
         return self._is_alive and self._reader_thread.is_alive()
@@ -208,10 +254,12 @@ class CodexLiveConnection:
                 self._client.poll_notifications(timeout=_READER_POLL_TIMEOUT_SECONDS)
             except TransportClosedError:
                 logger.info("codex live connection: transport closed; connection is done")
+                self._end_reason = "transport closed"
                 self._is_alive = False
                 return
             except (CodexAppServerError, OSError) as exc:
                 logger.info("codex live connection: reader failed ({}); connection is done", exc)
+                self._end_reason = f"reader failed ({exc})"
                 self._is_alive = False
                 return
 

@@ -7,7 +7,7 @@ Usage, from the workspace repo's root::
     uv run --no-sync app-install update <name> [--branch <ref>] [--continue]
     uv run --no-sync app-install regenerate [<name>]
     uv run --no-sync app-install uninstall <name>
-    uv run --no-sync app-install migrate <package> [--dry-run]
+    uv run --no-sync app-install migrate <package> [--dry-run] [--replace-program-files]
     uv run --no-sync app-install link <name> [--refresh] [--create-dev-repo]
     uv run --no-sync app-install reference add <name> <path> [--note <text>]
     uv run --no-sync app-install reference remove <name> <path>
@@ -330,13 +330,19 @@ def _migration_fields(outcome: MigrateOutcome) -> dict[str, object]:
 @main.command("migrate")
 @click.argument("package")
 @click.option("--dry-run", is_flag=True, help="Say what the conversion would do and change nothing")
+@click.option(
+    "--replace-program-files",
+    "is_program_file_replaced",
+    is_flag=True,
+    help="Replace a hand-written program file the generated one would change, noting each line it drops",
+)
 @click.pass_obj
-def migrate_command(repo_root: Path, package: str, dry_run: bool) -> None:
+def migrate_command(repo_root: Path, package: str, dry_run: bool, is_program_file_replaced: bool) -> None:
     """Convert the app at system/apps/PACKAGE, built before apps kept everything in their directory, into a user
     app with a record; an app that cannot be converted as it is is left untouched."""
     with install_lock(repo_root):
         try:
-            outcome = migrate_app(repo_root, package, is_port_bound, dry_run)
+            outcome = migrate_app(repo_root, package, is_port_bound, dry_run, is_program_file_replaced)
         except (AppInstallError, AppManifestError) as e:
             _refuse("refused", package=package, detail=str(e))
     if outcome.problems:
@@ -653,7 +659,8 @@ def publish_record_command(repo_root: Path, name: str) -> None:
 @main.command("check")
 @click.pass_obj
 def check_command(repo_root: Path) -> None:
-    """Fail when a derived file differs from what regenerate would write, or a uniqueness rule is broken."""
+    """Fail when a derived file differs from what regenerate would write, a uniqueness rule is broken, or a record
+    lists a reference it may not (one whose path no longer exists, say)."""
     try:
         problems = check(repo_root)
     except (AppInstallError, AppManifestError) as e:

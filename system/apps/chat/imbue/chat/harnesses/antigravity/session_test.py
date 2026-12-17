@@ -56,6 +56,8 @@ def _session(
             catalog_options=lambda: ANTIGRAVITY_CATALOG.options,
             build_interrupter=unused if interrupter is None else lambda agent_info: interrupter,
             build_shoulder_tap=lambda agent_info: None,
+            read_lifecycle_state=lambda: None,
+            press_key_reporting_failure=lambda key: None,
         )
     )
 
@@ -88,6 +90,15 @@ def test_a_busy_agent_holds_the_message(tmp_path: Path) -> None:
     assert session.send("beep", "m1") is SendOutcome.OK
     assert sent == []
     assert _queued(session) == ["beep"]
+
+
+def test_a_held_message_is_identified_as_agys(tmp_path: Path) -> None:
+    session = _session(tmp_path / "agent-id", [])
+    session.send("beep", "m1")
+
+    (entry,) = session._queue().snapshot()
+
+    assert str(entry["queued_id"]).startswith("agy-")
 
 
 def test_held_messages_keep_send_order(tmp_path: Path) -> None:

@@ -192,6 +192,20 @@ def test_assistant_message_id_dedups_reserialised_copies() -> None:
     assert first[0]["text"] == "hi"
 
 
+def test_an_assistant_text_block_that_is_not_a_string_is_left_out() -> None:
+    line = {
+        "timestamp": "2026-07-19T10:00:02Z",
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "role": "assistant",
+            "id": "msg_abc",
+            "content": [{"type": "output_text", "text": {"a": 1}}, {"type": "output_text", "text": "hi"}],
+        },
+    }
+    assert [event["text"] for event in parse_lines(line, {})] == ["hi"]
+
+
 def test_response_item_user_role_is_dropped() -> None:
     """The model-facing role=user item carries injected AGENTS.md / environment
     context; user bubbles come from event_msg, so this is skipped."""
@@ -295,6 +309,8 @@ def test_labels_read_the_full_input() -> None:
     }
     tc = parse_lines(call, {})[0]["tool_calls"][0]
     assert tc["header_label"] == "Tool: Write"
+    assert tc["action_verb"] == "created"
+    assert tc["action_target"] == "newfile.py"
     # Payload-free wire: the input never rides the event; its size drives the expand.
     assert "input_preview" not in tc
     assert tc["input_chars"] == len(js)
@@ -586,25 +602,79 @@ def test_a_failed_turn_surfaces_its_reason_as_a_message() -> None:
 
 
 def test_a_failed_turn_classifies_off_the_structured_tag() -> None:
-    """The tag survives codex rewording its prose; the prose does not."""
-    events = parse_lines(
-        _task_complete({"message": "the model is busy", "codex_error_info": {"type": "server_error"}}), {}
-    )
+    """The tag survives codex rewording its prose; the prose does not. codex writes a tag
+    without fields as a bare string."""
+    events = parse_lines(_task_complete({"message": "the model is busy", "codex_error_info": "server_overloaded"}), {})
     failure = events[0]
-    assert failure["api_error_kind"] == "api_error"
+    assert failure["api_error_kind"] == "overloaded"
     assert failure["is_provider_fault"] is True
 
 
-def test_a_spent_quota_is_an_auth_failure_not_a_provider_fault() -> None:
-    """Not an authentication failure in the HTTP sense, but the only way forward is different
-    credentials -- which is exactly what the auth subtext offers."""
+def test_a_turn_past_the_context_window_is_a_conversation_too_long() -> None:
     events = parse_lines(
-        _task_complete({"message": "you have hit your usage_limit_exceeded", "codex_error_info": {"type": "quota"}}),
+        _task_complete(
+            {
+                "message": "Codex ran out of room in the model's context window.",
+                "codex_error_info": "context_window_exceeded",
+            }
+        ),
         {},
     )
     failure = events[0]
-    assert failure["is_auth_error"] is True
-    assert failure["is_api_error"] is False
+    assert failure["api_error_kind"] == "context_too_long"
+    assert failure["is_provider_fault"] is False
+
+
+def test_a_spent_plan_is_a_usage_limit_not_an_auth_failure() -> None:
+    """codex's own wording for a spent ChatGPT plan (0.169.0), under its own tag: the plan lifts
+    on its own, so it offers a switch of provider rather than a sign-in."""
+    events = parse_lines(
+        _task_complete(
+            {
+                "message": "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit "
+                "https://chatgpt.com/settings/usage to purchase more credits or try again at 5:00 PM.",
+                "codex_error_info": "usage_limit_exceeded",
+            }
+        ),
+        {},
+    )
+    failure = events[0]
+    assert (failure["is_api_error"], failure["api_error_kind"], failure["is_auth_error"]) == (
+        True,
+        "usage_limit",
+        False,
+    )
+    assert failure["is_provider_fault"] is False
+
+
+def test_a_tag_with_fields_leaves_the_kind_to_the_prose() -> None:
+    """codex writes a variant with fields as a one-key object, which names no kind of its own."""
+    events = parse_lines(
+        _task_complete(
+            {
+                "message": "You've hit your usage limit. Try again at 5:00 PM.",
+                "codex_error_info": {"response_stream_disconnected": {"http_status_code": 429}},
+            }
+        ),
+        {},
+    )
+    assert (events[0]["is_api_error"], events[0]["api_error_kind"]) == (True, "usage_limit")
+
+
+def test_a_credential_codex_could_not_refresh_is_an_auth_failure() -> None:
+    """The error a real codex rollout recorded when its sign-in could not be refreshed. The
+    wording matches nothing in the auth vocabulary; the tag says it, and the turn's marker
+    agrees with its failure."""
+    failure, marker = parse_lines(
+        _task_complete(
+            {
+                "message": "Your access token could not be refreshed. Please log out and sign in again.",
+                "codex_error_info": "unauthorized",
+            }
+        ),
+        {},
+    )
+    assert (failure["is_auth_error"], failure["is_api_error"], marker["is_auth_error"]) == (True, False, True)
 
 
 def test_a_clean_turn_still_yields_only_its_marker() -> None:
@@ -798,6 +868,13 @@ def test_a_generation_that_outlives_its_yield_window_is_marked_on_the_wait_that_
     assert "image_count" not in results["c1"]
     assert results["w1"]["image_count"] == 1
     assert results["w1"]["is_generated_image"] is True
+
+
+def test_a_wait_whose_arguments_nest_deeper_than_the_json_decoder_recurses_still_parses() -> None:
+    line = _wait_call_line("w1", "7")
+    line["payload"]["arguments"] = '{"cell_id": ' + "[" * 100_000 + "]" * 100_000 + "}"
+    events = _parse_all([_exec_call_line("c1", _IMAGEGEN_PROGRAM), _result_line("c1", _yielded_output("7")), line])
+    assert events[-1]["tool_calls"][0]["tool_call_id"] == "w1"
 
 
 def test_a_wait_on_a_cell_that_only_viewed_an_image_is_not_marked_generated() -> None:

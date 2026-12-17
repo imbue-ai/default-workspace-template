@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+from imbue.mngr_latchkey.core import SignInMethod
 
 from auth_sandbox.errors import SignInRequestError
 from auth_sandbox.interfaces import FinishedCommand
@@ -20,6 +21,7 @@ from auth_sandbox.sign_in import (
 from auth_sandbox.testing import SLACK_LISTING, SLACK_SERVICE_INFO
 
 _REGISTRATION = {"origin": "https://api.example.com", "login": None}
+_GITHUB_LISTING = json.dumps({"github": {"octocat": {"credentialType": "oauth"}}})
 
 
 def _request(**overrides: object) -> SignInRequest:
@@ -28,6 +30,7 @@ def _request(**overrides: object) -> SignInRequest:
         "account": None,
         "is_new_account": False,
         "registration": None,
+        "method": None,
     }
     fields.update(overrides)
     return SignInRequest.model_validate(fields)
@@ -88,6 +91,33 @@ def test_a_sign_in_describes_the_service_signs_in_and_names_the_one_account_stor
         run.environment == {"LATCHKEY_DIRECTORY": str(tmp_path)} for run in runner.runs
     )
     assert (tmp_path / "browser_state.json.enc").read_bytes() == b"machine session"
+
+
+def test_a_sign_in_by_a_method_runs_the_method_and_names_the_account_stored(
+    tmp_path: Path,
+) -> None:
+    latchkey = FakeLatchkey()
+    runner = _runner(listing=_GITHUB_LISTING)
+
+    outcome = _run(_request(service="github", method="APP"), latchkey, runner, tmp_path)
+
+    assert outcome == SignInOutcome(is_signed_in=True, account="octocat", detail=None)
+    assert latchkey.method_calls == [("github", SignInMethod.APP)]
+    # Never the service's own sign-in, which creates a token.
+    assert latchkey.browser_calls == []
+
+
+def test_a_sign_in_that_names_no_method_is_the_services_own(
+    tmp_path: Path,
+) -> None:
+    latchkey = FakeLatchkey()
+
+    _run(
+        _request(service="github"), latchkey, _runner(listing=_GITHUB_LISTING), tmp_path
+    )
+
+    assert latchkey.method_calls == []
+    assert latchkey.browser_calls == [("github", None)]
 
 
 def test_a_new_accounts_sign_in_removes_the_browser_state_before_the_browser_starts(
@@ -265,7 +295,11 @@ def test_parse_sign_in_request_reads_every_field_and_ignores_unknown_ones() -> N
         account="work",
         is_new_account=True,
         registration=_REGISTRATION,
+        method=None,
     )
+    assert parse_sign_in_request(
+        {"service": "github", "is_new_account": False, "method": "APP"}
+    ) == _request(service="github", method="APP")
     assert (
         parse_sign_in_request({"service": "slack", "is_new_account": False})
         == _request()
@@ -298,6 +332,18 @@ def test_parse_sign_in_request_reads_every_field_and_ignores_unknown_ones() -> N
         (
             {"service": "slack", "is_new_account": False, "registration": "x"},
             "'registration' must be an object or null",
+        ),
+        (
+            {"service": "github", "is_new_account": False, "method": True},
+            "'method' must be a sign-in method of the service or null",
+        ),
+        (
+            {"service": "github", "is_new_account": False, "method": "MAGIC"},
+            "'method' must be a sign-in method of the service or null",
+        ),
+        (
+            {"service": "slack", "is_new_account": False, "method": "APP"},
+            "'method' must be a sign-in method of the service or null",
         ),
     ],
 )

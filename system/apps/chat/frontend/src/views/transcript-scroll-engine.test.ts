@@ -12,10 +12,15 @@ vi.hoisted(() => {
 
 import m from "mithril";
 import { createTranscriptScrollEngine } from "./transcript-scroll-engine";
-import type { TranscriptScrollDataSource, TranscriptScrollEngine } from "./transcript-scroll-engine";
+import type {
+  TranscriptScrollDataSource,
+  TranscriptScrollEngine,
+  TranscriptScrollEngineConfig,
+} from "./transcript-scroll-engine";
 import type { RowDescriptor } from "./conversation-rows";
 
 const CLIENT_HEIGHT_PX = 655;
+const CLIENT_WIDTH_PX = 393;
 const SCROLL_HEIGHT_PX = 39280;
 const BOTTOM_PX = SCROLL_HEIGHT_PX - CLIENT_HEIGHT_PX;
 
@@ -24,12 +29,13 @@ const BOTTOM_PX = SCROLL_HEIGHT_PX - CLIENT_HEIGHT_PX;
 interface ScrollLayout {
   scrollHeightPx: number;
   clientHeightPx: number;
+  clientWidthPx?: number;
 }
 
 // A scroll element whose scrollTop is a real stored property (jsdom computes no
-// layout, so its native scrollTop/scrollHeight/clientHeight are inert) -- the
-// engine's FOLLOW pin writes scrollTop and reads it back, which this models,
-// clamped to the maximum the way the browser clamps it.
+// layout, so its native scrollTop and sizes are inert) -- the engine's FOLLOW pin
+// writes scrollTop and reads it back, which this models, clamped to the maximum
+// the way the browser clamps it.
 function makeScrollElement(
   layout: ScrollLayout = { scrollHeightPx: SCROLL_HEIGHT_PX, clientHeightPx: CLIENT_HEIGHT_PX },
 ): HTMLElement {
@@ -44,6 +50,10 @@ function makeScrollElement(
   });
   Object.defineProperty(element, "scrollHeight", { configurable: true, get: () => layout.scrollHeightPx });
   Object.defineProperty(element, "clientHeight", { configurable: true, get: () => layout.clientHeightPx });
+  Object.defineProperty(element, "clientWidth", {
+    configurable: true,
+    get: () => layout.clientWidthPx ?? CLIENT_WIDTH_PX,
+  });
   return element;
 }
 
@@ -108,8 +118,9 @@ function fireResizeObserverOf(target: Element): void {
 async function openFollowingChat(
   dataSource: TranscriptScrollDataSource,
   element: HTMLElement,
+  options: Omit<TranscriptScrollEngineConfig, "dataSource"> = {},
 ): Promise<TranscriptScrollEngine> {
-  const engine = createTranscriptScrollEngine({ dataSource });
+  const engine = createTranscriptScrollEngine({ dataSource, ...options });
   engine.setChat("agent-1");
   engine.computeRenderPlan();
   engine.afterRender(element);
@@ -395,5 +406,165 @@ describe("transcript scroll engine with an overlay over the transcript's end", (
 
     expect(redraw).toHaveBeenCalled();
     redraw.mockRestore();
+  });
+});
+
+describe("transcript scroll engine on a touchscreen, as the soft keyboard opens and closes", () => {
+  // What a phone's soft keyboard takes from the bottom of the viewport, where the composer is.
+  const KEYBOARD_PX = 336;
+  const BOTTOM_WITH_KEYBOARD_PX = SCROLL_HEIGHT_PX - (CLIENT_HEIGHT_PX - KEYBOARD_PX);
+  let engine: TranscriptScrollEngine | undefined;
+  let layout: ScrollLayout;
+  let element: HTMLElement;
+
+  function open(): Promise<TranscriptScrollEngine> {
+    return openFollowingChat(makeDataSource(200), element, { isBottomKeptOnViewportResize: () => true });
+  }
+
+  /** A finger dragging the transcript to show what is ``upPx`` above: the browser cancels the press to pan. */
+  async function touchScrollUp(upPx: number): Promise<void> {
+    element.dispatchEvent(new Event("pointerdown"));
+    window.dispatchEvent(new Event("pointercancel"));
+    element.scrollTop -= upPx;
+    element.dispatchEvent(new Event("scroll"));
+    await flushMicrotasks();
+  }
+
+  /** The viewport's height changes at its bottom: the browser clamps the view to the new maximum, then calls the
+   *  observer before it paints. */
+  function resizeViewport(heightPx: number): void {
+    layout.clientHeightPx = heightPx;
+    element.scrollTop = Math.min(element.scrollTop, layout.scrollHeightPx - layout.clientHeightPx);
+    fireResizeObserverOf(element);
+  }
+
+  /** The scroll event for whatever moved the view, then a redraw. */
+  async function settle(scrollEngine: TranscriptScrollEngine): Promise<void> {
+    element.dispatchEvent(new Event("scroll"));
+    scrollEngine.computeRenderPlan();
+    scrollEngine.afterRender(element);
+    await flushMicrotasks();
+  }
+
+  function bottomEdgePx(): number {
+    return element.scrollTop + layout.clientHeightPx;
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    layout = { scrollHeightPx: SCROLL_HEIGHT_PX, clientHeightPx: CLIENT_HEIGHT_PX };
+    element = makeScrollElement(layout);
+  });
+
+  afterEach(() => {
+    engine?.detach();
+    engine = undefined;
+  });
+
+  it("keeps what sat at the bottom of a scrolled-up view there as the keyboard opens, and puts the view back as it closes", async () => {
+    engine = await open();
+    await touchScrollUp(1000);
+    const bottomEdgeBeforePx = bottomEdgePx();
+
+    resizeViewport(CLIENT_HEIGHT_PX - KEYBOARD_PX);
+    expect(bottomEdgePx()).toBe(bottomEdgeBeforePx);
+    await settle(engine);
+    expect(bottomEdgePx()).toBe(bottomEdgeBeforePx);
+
+    resizeViewport(CLIENT_HEIGHT_PX);
+    expect(element.scrollTop).toBe(BOTTOM_PX - 1000);
+    await settle(engine);
+    expect(element.scrollTop).toBe(BOTTOM_PX - 1000);
+  });
+
+  it("keeps a reader at the end who is not following at the end as the keyboard opens and closes", async () => {
+    engine = await open();
+    // A tap on the transcript leaves FOLLOW where the view stands: at the end.
+    element.dispatchEvent(new Event("pointerdown"));
+    window.dispatchEvent(new Event("pointerup"));
+
+    resizeViewport(CLIENT_HEIGHT_PX - KEYBOARD_PX);
+    expect(element.scrollTop).toBe(BOTTOM_WITH_KEYBOARD_PX);
+    await settle(engine);
+    expect(element.scrollTop).toBe(BOTTOM_WITH_KEYBOARD_PX);
+
+    resizeViewport(CLIENT_HEIGHT_PX);
+    await settle(engine);
+    expect(element.scrollTop).toBe(BOTTOM_PX);
+
+    // Held where it now is, and still not following: content that grows does not move the view.
+    engine.computeRenderPlan();
+    layout.scrollHeightPx += 300;
+    engine.afterRender(element);
+    await flushMicrotasks();
+    expect(element.scrollTop).toBe(BOTTOM_PX);
+  });
+
+  it("leaves the view alone while the reader holds a finger on the transcript", async () => {
+    engine = await open();
+    await touchScrollUp(1000);
+    element.dispatchEvent(new Event("pointerdown"));
+
+    resizeViewport(CLIENT_HEIGHT_PX - KEYBOARD_PX);
+
+    expect(element.scrollTop).toBe(BOTTOM_PX - 1000);
+  });
+
+  // A redraw can run in the frame the phone turns in, before the observer, and measure the list at its new width.
+  it.each([{ isRedrawFirst: false }, { isRedrawFirst: true }])(
+    "keeps the top of the view when the width changes with the height, as a phone turned sideways does (a redraw first: $isRedrawFirst)",
+    async ({ isRedrawFirst }) => {
+      const list = document.createElement("div");
+      list.className = "message-list";
+      let listWidthPx = CLIENT_WIDTH_PX;
+      Object.defineProperty(list, "offsetWidth", { configurable: true, get: () => listWidthPx });
+      element.appendChild(list);
+      engine = await open();
+      await touchScrollUp(1000);
+
+      listWidthPx = 852;
+      layout.clientWidthPx = 852;
+      layout.clientHeightPx = 300;
+      if (isRedrawFirst) {
+        engine.computeRenderPlan();
+        engine.afterRender(element);
+        await flushMicrotasks();
+      }
+      fireResizeObserverOf(element);
+
+      expect(element.scrollTop).toBe(BOTTOM_PX - 1000);
+    },
+  );
+
+  it("leaves the view alone as its frame is hidden and shown again", async () => {
+    engine = await open();
+    await touchScrollUp(1000);
+
+    // A frame hidden with display: none lays its transcript out at no size at all.
+    Object.assign(layout, { scrollHeightPx: 0, clientHeightPx: 0, clientWidthPx: 0 });
+    fireResizeObserverOf(element);
+    Object.assign(layout, {
+      scrollHeightPx: SCROLL_HEIGHT_PX,
+      clientHeightPx: CLIENT_HEIGHT_PX,
+      clientWidthPx: undefined,
+    });
+    fireResizeObserverOf(element);
+    await settle(engine);
+
+    expect(element.scrollTop).toBe(BOTTOM_PX - 1000);
+  });
+
+  it("goes to the newest message when the reader sends with the keyboard up", async () => {
+    engine = await open();
+    await touchScrollUp(1000);
+    resizeViewport(CLIENT_HEIGHT_PX - KEYBOARD_PX);
+    await settle(engine);
+
+    engine.noteMessageSent();
+    engine.computeRenderPlan();
+    engine.afterRender(element);
+    await flushMicrotasks();
+
+    expect(element.scrollTop).toBe(BOTTOM_WITH_KEYBOARD_PX);
   });
 });

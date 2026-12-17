@@ -33,13 +33,45 @@ both offer the verbs `sources.py` names. For either:
   something already there; DELETE removes;
 - a path that isn't there is answered with `404.html` when a page was asked for
   (the request accepts `text/html` and is not a `?json`, `?zip`, or `?download`),
-  and in plain words otherwise.
+  and refused as below otherwise.
 
 A computer's file server has no MOVE, and a folder there is not offered as a zip,
 so those are refused, as is a MOVE from the workspace onto a computer. Each name
 header a computer sends is made ASCII-safe: a name with a character outside
 Latin-1 (the narrow space macOS puts in screenshot names) makes the forwarder
 between the workspace and the browser answer with an error in place of the file.
+
+A refusal is an `ErrorResponse` (`app_schema`): a `user_facing_message` naming
+only the cause ("It's no longer there.", "Something with that name is already
+there."), since the page's own words name the file; `detail`; and, for the cases
+the page tells apart, a `kind` (`os_refusals.FailureKind`, which the frontend's
+`FILES_FAILURE_KINDS` lists too, and a test holds the two lists together). A
+sentence said in more than one place is defined once, in `os_refusals.py`,
+and raised from there. A disk
+error people can act on is classified by its errno: no permission
+(`permission_denied`) or a read-only file system (`read_only`), out of disk
+space (`out_of_space`, 507), gone (`not_found`), already there, a name too
+long, a file where a folder should be or a folder already there, in use
+(`in_use`), too large, or a link loop. A MOVE refused for want of write access says which end
+refused (`destination_not_writable`, `source_not_writable`) without saying
+read-only, since either end may lack permission or be on a read-only file
+system. Any other disk error carries a `detail` only, so the page can say no
+more than to try again. A computer's file server refusing a
+change is "Your computer only shares this to read." (`shared_read_only`), "It's
+no longer there." (`not_found`, which a read or a listing of a path the computer
+says is gone answers too), or else "Your computer couldn't do this.", its status
+and own text behind "See details". A refusal that is ordinary operation its
+sentence fully explains says `routine: true`, so the page offers no agent for
+it: in use, a name too long, and a computer that isn't answering. A refusal to a
+`?download` or a `?zip` stays plain text, which is all the hidden frame a
+download loads in can read, unless the request accepts JSON (the page asking
+again why). A refusal to a page the browser loads (a window opening on a folder
+it cannot list, or a file it cannot read) is `refused.html`, which the server
+fills in, like `404.html` copied into the build as-is: the in-page failure
+state, drawn with the page kit and the app contract's `mountFailureState`
+(`fillsWindow`, so it is centred in the window it is the whole of), that
+says what could not be opened and why, with what was tried and the status
+behind "See details", Try again, and the remedies unless it is routine.
 
 `/__files/assets/` is the frontend's build, and `/__files/api/connections` lists
 what the user has shared with the workspace from their computers, read through
@@ -97,9 +129,10 @@ one package of the npm workspace at `system/package.json`. Its vite build writes
 `static/` (gitignored), which the server serves under `/__files/assets/`: the
 files there are named by their content, so a browser keeps them, while
 `index.html`, which names this build's, is read afresh for every page. The PDF
-view is a chunk of its own, and its frame's viewer and PDF.js's worker are built
-as self-contained classic scripts beside it; PDF.js's runtime files keep their
-names under `pdfjs/` and are revalidated. Everything
+view and the markdown view are each a chunk of their own, and the viewer each
+one's frame runs (and PDF.js's worker) is built as a self-contained classic
+script beside it; PDF.js's runtime files keep their names under `pdfjs/` and are
+revalidated. Everything
 after the page goes over the server's HTTP API, which
 `frontend/src/models/server.ts` wraps.
 
@@ -152,8 +185,12 @@ shared by every window.
   which the + button offers too.
 - Download, here and on a file's page, loads the file's `?download` (a folder's
   `?zip`) in a hidden frame (`workspace_ui`'s `startDownload`), so the request
-  carries the workspace's session inside Imbue Studio; what the server says
-  instead of sending the file shows as a toast.
+  carries the workspace's session inside Imbue Studio. The frame reads only the
+  words of a refusal, so the page asks the server again for it in full (the
+  same URL, accepting JSON, its answer left unread if the file comes this
+  time) and tells it as any failed action: a toast that stays with its
+  remedies where it owes help, a note that goes where it does not, and for an
+  item that is gone that it isn't there anymore, its folder read again.
 - Files dragged in from outside upload into the folder under the pointer (a
   folder's tile or row, a column, a shortcut, a path segment) or else the folder
   on show, folders included; entries dragged onto a folder move into it, except
@@ -161,6 +198,79 @@ shared by every window.
   upload whose name is taken asks whether to replace it or keep both. Uploads
   show their progress in a panel at the bottom right, which goes away a moment
   after the last one lands and stays up when one failed.
+
+A failed request is told through `workspace_ui`'s reader (`models/failures.ts`):
+a sentence naming what failed, then the cause the server gave (`Couldn't move
+"notes.txt" into "reports". You can't add things to that folder.`), with what
+was tried in full (`Tried to move /home/user/notes.txt into
+/home/user/reports/`), the status and the server's text behind "See details".
+The cause is the server's sentence, except where its words depend on what the
+person was doing: no permission and the side of a move that refused are worded
+by kind and then operation (making something in the folder on show, changing
+an item in place, moving it), so a rename, which the server sees as a move,
+speaks of the folder the item is in. A request nothing answered says only that.
+A sentence says to try again only where the person does so by doing it again
+(an action, told in a toast), never beside a Try again of its own (a folder or
+file that could not be loaded): an unexplained failure ends "Try again." in a
+toast, and an item in use adds "Try again in a moment." to the server's cause
+there and nowhere else.
+
+A failure that owes the person help leaves a toast that stays, on which the
+page's `Toasts` draws "Ask an agent to fix this" where a shell frames the page,
+and "Report a bug" only where no agent can be asked. That is every failure
+nothing explained and every refusal that leaves the person unable to do what
+they meant, known cause or not: a folder that can't be written, a move onto a
+name already taken, no permission, a computer that shares read-only. The ask (`askAgentFromToasts`, sending the
+toast's `agentRequest` through the app contract's `askAgentToFix`) carries the
+sentence and the details, which say what was being done and where, to the chat
+about Files, opened beside the window (the
+main chat where there is none to take it). For a refusal the server explained,
+the operation is the agent's task: to do what the person was trying to do if it
+can, and otherwise to say why it can't be done and what they can do instead. A
+failure nothing explained, alone or among the items of one change, is left as
+a fault for the agent to find and fix. The shell writes the message's `/assist`
+lead and toasts a refused ask itself. No agent is offered where trying
+again is the whole remedy: a request nothing answered, and a refusal the server
+calls `routine` (in use, a name too long, a computer that isn't answering).
+Those leave a note that goes, its details behind "See details" (opening them
+keeps it up).
+
+A full disk leaves a toast that stays with "Ask an agent to free up space" in
+place of the toasts' own ask. It goes to the main chat (the `main-chat`
+delivery: that chat is already running, and one made for the ask would need
+disk) with freeing up space as its task. The button reads "Asking an agent…"
+until the shell answers, and the toast goes once the ask is delivered; the
+shell toasts an ask it could not send.
+
+An item the server says is gone (`not_found`, never the sentence) is not told
+as a refusal. Deleting it is not a failure at all: no note, and the folder is
+read again, so it goes from the listing. A move, a rename, a save or a download
+of it says `"todo.md" isn't there anymore. It may have been moved or deleted.`
+in a note that goes, and the folder it was in is read again.
+
+A name already taken is the name field's to say, with no remedies: the rename
+field in the folder (checked against the listing, then the server, and the
+folder read again), the Rename dialog of a file's page, and the name dialog of
+New Folder and New File in a computer's live share, which stays open on it. A
+rename the server refuses is a failed action like any other: the field closes,
+a toast says why, and the folder is read again. What could not be loaded is said in its
+place with `workspace_ui`'s `FailureState`, its lead action Try again and, for
+a failure that owes help, "Ask an agent to fix this" ("Report a bug" where no
+agent can be asked): a folder that cannot be listed and a file whose text
+cannot be loaded (formatted markdown included) fill the page with it, and a
+column of the column view and the sidebar's list of what your computers share
+show it inline. A file that is gone is told so with no Try again, which could
+only find it gone again. The uploads panel is where a failed upload is told, not a
+toast: its row says why in short (interrupted, no permission, a read-only
+folder, shared to read only, out of disk space, or failed), with the whole
+sentence, what was uploaded into which folder, and the server's text behind its
+"See details". Once nothing is moving, a panel with any failed upload that owes
+help offers one "Ask an agent to fix this" for all of them (its one failure
+button, so primary), telling the agent
+each file, its folder and why it failed ("Ask an agent to free up space", to the
+main chat, when the disk is full); and a file
+whose location is too long for a window of its own is told rather than asked of
+the shell.
 
 Under 520px of the frame's own width the window lays itself out for a phone:
 the sidebar floats over the folder from a button at the toolbar's start, one
@@ -185,7 +295,7 @@ with `ifPresent: "focus"`, so a window already on that page is raised instead of
 a second one opening. Outside the workspace the page opens in place. A file's
 window is for that file alone and is closed when done with: it offers no way
 back to the folder, and deleting the file leaves it saying so. A view page draws images, video, and audio in the browser's own
-viewers, a PDF with PDF.js (below), and text as text; an image zooms around the pointer with a pinch (on a
+viewers, a PDF with PDF.js and markdown formatted (both below), and text as text; an image zooms around the pointer with a pinch (on a
 trackpad, or two fingers on a touch screen) or Ctrl+scroll, and moves by
 dragging while zoomed, never past its own edges (`views/ZoomableImage.ts`, with
 `@panzoom/panzoom`'s own gestures). An edit page is a text editor
@@ -205,9 +315,17 @@ view (a field to jump to another), the page count, and the zoom (out, fit to wid
 in); a pinch or Ctrl+scroll zooms around the pointer, as on an image. A link within
 the document moves within it, and a link out of it is followed as any link in the
 page is (the app contract's link rule). PDF.js parses bytes nobody vouches for, and
-the Files origin can change the whole workspace, so PDF.js runs in a frame
-sandboxed with `allow-scripts` alone, which has no origin, under a policy that
-reaches no network (`frameDocument.ts`), and never runs a PDF's own JavaScript. The
+the Files origin can change the whole workspace, so PDF.js runs in a viewer frame
+(`frontend/src/viewerFrame/`): sandboxed with `allow-scripts` alone, which has no
+origin, under a policy that reaches no network (`viewerFrame/frameDocument.ts`, with
+what PDF.js adds in `pdf/framePolicy.ts`), and never runs a PDF's own JavaScript.
+The frame's bootstrap is handed one end of a message channel the moment it says it
+is listening, while the frame can hold nothing but the document the page gave it;
+the viewer's code comes on that channel, and from then on the viewer and the page
+talk on it alone (`viewerFrame/ViewerFrame.ts`). It dies with the frame's document,
+so a document that took the viewer's place could neither ask the page for anything
+nor be sent anything; and the bootstrap takes no drop, which would load in the
+viewer's place. The
 page alone talks to the server (`session.ts`): it reads the file in ranges
 (`ranges.ts`: its length from the first answer's `Content-Range`, each later range
 of that same version, by `If-Range`), so a large PDF's first page shows without
@@ -218,6 +336,35 @@ character maps, standard fonts, and image decoders, which the build ships under
 by a password, or not readable from the server) says so and offers Download. The
 browser's own PDF viewer is not used: Chromium does not run it in a sandboxed
 frame, and every Files page sits in two, Imbue Studio's and the shell's.
+
+A markdown file's view page (`.md` or `.markdown`, once the server says it reads as
+text) draws it formatted, as GitHub draws a README (`frontend/src/markdown/`, whose
+code loads only when such a page opens): headings, emphasis, lists and task lists,
+tables, quotes, code blocks (not highlighted), front matter shown as written above
+the document, and the HTML a file carries once DOMPurify has taken out anything
+that runs, restyles the viewer, or sends a form, and the address off every link
+but an HTML one (an SVG link, or an image map's, would take the frame itself
+elsewhere when clicked). It wears the page's theme: the
+page reads the theme's values off its own root and hands them over, and again
+whenever the page puts on another theme (`theme.ts`). A link within the document
+moves within it (a heading's id is GitHub's, `user-content-<slug>`); a link to a
+file or folder, by a path relative to the file, an absolute path, or a `file:` URL,
+opens that file's view page, at the heading it names; any other link is followed
+as any link in the page is (the app contract's link rule). A markdown file is text
+nobody vouches for, and drawing it means turning it into HTML, so it is drawn in a
+viewer frame as a PDF is: the page reads the text, as it does for any text file,
+hands it over by message (`protocol.ts`), and resolves every link the frame hands
+back itself (`references.ts`), one name of its path at a time: a name that decodes
+to hold a slash, a dot name, or an empty one before the last would name another
+place once written back into an address (`//host` is another host), so it leads
+nowhere. The frame cannot read a picture either, so the page
+reads each one the file shows that Files serves (by a path relative to the file, an
+absolute path, or a `file:` URL; only a name that is a picture's, at most 20 MB of
+one, four at a time and each within a minute, and none once a document's have
+passed 256 MB: `pictures.ts`) and hands over its bytes, asked for once however many places show
+it; a picture on the web is not fetched, and it, like one that is missing or too
+large, shows its description and why it isn't shown in its place. The Edit icon opens the text in the editor, as for
+any text file, and Done there shows it formatted again.
 
 ## Opening a linked file or folder
 
@@ -254,3 +401,11 @@ with the shell's sandbox list, the PDF frame's lack of an origin and of the netw
 links within and out of a document, the character maps reaching the frame through
 the page, a damaged PDF and a password-protected one, and a large PDF whose first
 page shows after under half of it is read.
+
+`test_files_markdown.py` (marked `browser`) opens markdown files written by the
+test: a document drawn formatted, Edit showing its text and Done showing it drawn
+again, the markdown frame's lack of an origin and of the network, a file's own
+script never running, links within a document, to another file's heading, and out
+of the document to the shell, the frame wearing the page's theme as it changes, and
+the workspace's pictures drawn while one from the web, and one missing, say why
+they are not.

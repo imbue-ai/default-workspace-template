@@ -41,8 +41,10 @@ export const Taskbar: m.Component<TaskbarAttrs> = {
       {
         "data-taskbar": "",
         ...partAttrs("taskbar"),
-        // No line along the top and no blur behind it: the surface alone.
-        class: "taskbar relative h-(--desk-taskbar-height) shrink-0 bg-(--desk-taskbar-surface)",
+        // A line along the top, between the bar and the desktop; no blur behind it.
+        class:
+          "taskbar relative h-(--desk-taskbar-height) shrink-0 border-t border-(--desk-taskbar-edge) " +
+          "bg-(--desk-taskbar-surface)",
       },
       // One element around everything in the bar, holding the row and nothing else -- no colour, no
       // border, no corner. It is the handle for dressing the bar's contents: give this a background,

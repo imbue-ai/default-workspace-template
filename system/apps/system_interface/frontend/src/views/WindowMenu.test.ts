@@ -12,7 +12,9 @@ import {
 } from "./WindowMenu";
 
 function keysOf(rows: MenuRow[]): string[] {
-  return rows.map((row) => (row.kind === "divider" ? "|" : (row.key ?? "")));
+  return rows.map((row) =>
+    row.kind === "divider" ? "|" : row.kind === "section" ? `§${row.label}` : (row.key ?? ""),
+  );
 }
 
 /** The action row `key` names, for a test that means to run it or read its label. */
@@ -88,7 +90,7 @@ describe("windowMenuRows", () => {
     });
     const shareRow = rowOf(rows, "share");
     expect(shareRow.label).toBe("Share Docs");
-    expect(shareRow.icon).toEqual({ markup: shareIcon(14) });
+    expect(shareRow.icon).toEqual({ markup: shareIcon(16) });
     shareRow.onSelect();
     expect(share).toHaveBeenCalledTimes(1);
   });
@@ -180,6 +182,14 @@ describe("windowMenuRows", () => {
   });
 });
 
+describe("phoneWindowMenuRows", () => {
+  it("offers Refresh, Share and Quit, and drops Refresh for a window with no page to refresh", () => {
+    const actions = { refresh: vi.fn(), share: vi.fn(), quit: vi.fn() };
+    expect(keysOf(phoneWindowMenuRows(appRecord("docs"), actions))).toEqual(["refresh", "share", "quit"]);
+    expect(keysOf(phoneWindowMenuRows(undefined, { refresh: null, share: null, quit: null }))).toEqual([]);
+  });
+});
+
 describe("taskbarEntryMenuRows", () => {
   const actions = {
     isDetached: false,
@@ -244,6 +254,21 @@ describe("taskbarEntryMenuRows", () => {
       "close",
     ]);
     expect(keysOf(taskbarEntryMenuRows({ ...actions, isMinimized: false, isMaximized: true }))).toEqual([
+      "minimize",
+      "unmaximize",
+      "|",
+      "close",
+    ]);
+  });
+
+  it("offers no Maximize for a window that is never maximized, and Restore size only if it is maximized anyway", () => {
+    const neverMaximized = { ...actions, maximize: null };
+    expect(keysOf(taskbarEntryMenuRows({ ...neverMaximized, isMinimized: false, isMaximized: false }))).toEqual([
+      "minimize",
+      "|",
+      "close",
+    ]);
+    expect(keysOf(taskbarEntryMenuRows({ ...neverMaximized, isMinimized: false, isMaximized: true }))).toEqual([
       "minimize",
       "unmaximize",
       "|",

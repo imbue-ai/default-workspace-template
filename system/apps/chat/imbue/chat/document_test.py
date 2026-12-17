@@ -4,18 +4,25 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from app_manifest.registry import APP_CONTRACT_ROUTE
+from app_manifest.registry import SHELL_APP_CONTRACT_PATH
 from flask.testing import FlaskClient
 from workspace_layout.testing import FakeShell
 
 from imbue.chat.agent_manager import AgentManager
+from imbue.chat.chat_seed import FIRST_RUN_WELCOME
+from imbue.chat.chat_seed import SeedRole
+from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.client_activity import client_activity_report
 from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
 from imbue.chat.documents import CHAT_AGENT_ID_META_NAME
 from imbue.chat.documents import CHAT_ID_META_NAME
 from imbue.chat.documents import CHAT_SESSION_ID_META_NAME
+from imbue.chat.documents import CHAT_WELCOME_META_NAME
 from imbue.chat.documents import FRONTEND_BUILT_HEADER
 from imbue.chat.documents import TERMINAL_LABEL_META_NAME
+from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.models import SendMessageRequest
 from imbue.chat.primitives import ChatId
 from imbue.chat.server import create_application
@@ -78,6 +85,37 @@ def test_a_subagent_page_names_its_chat_agent_and_session(tmp_path: Path) -> Non
     assert f'<meta name="{CHAT_SESSION_ID_META_NAME}" content="{session_id}">' in response.text
 
 
+def test_the_chat_page_says_whether_its_chat_is_the_welcome_chat_with_its_welcome_unanswered(tmp_path: Path) -> None:
+    """The welcome chat's page holds the welcome before the chat list reaches it, so its document says which chat it
+    shows. The tag is the chat's, as its kind is: a subagent view of the welcome chat carries it too, and a chat
+    seeded on another conversation, a chat on an agent, and a chat the app has not heard of all say no. Once the
+    welcome is answered the welcome chat says no as well, so a browser that never saw the welcome holds nothing for
+    it."""
+    _write_bundle(tmp_path / "static")
+    manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
+    manager.note_agent_list_known()
+    state = build_test_state(agent_manager=manager)
+    state.static_directory = tmp_path / "static"
+    client = create_application(state).test_client()
+    welcome_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+    seeded_chat_id = manager.seed_chat(
+        "Getting started", (SeedTurn(role=SeedRole.ASSISTANT, text="Software that works for you."),)
+    ).chat_id
+    listed_chat_id = _agent_id()
+    seed_agent_state(manager, listed_chat_id, name="Chat-1", labels={"display_name": "Chat 1"})
+
+    pages_of_the_welcome_chat = (welcome_chat_id, f"{welcome_chat_id}.{welcome_chat_id}.{uuid4().hex}")
+    pages_of_other_chats = (seeded_chat_id, listed_chat_id, _agent_id())
+
+    for key in pages_of_the_welcome_chat:
+        assert f'<meta name="{CHAT_WELCOME_META_NAME}" content="true">' in client.get(f"/{key}").text
+    for key in pages_of_other_chats:
+        assert f'<meta name="{CHAT_WELCOME_META_NAME}" content="false">' in client.get(f"/{key}").text
+    manager.advance_first_run_tree(ChatId(welcome_chat_id), "Hello")
+    for key in pages_of_the_welcome_chat:
+        assert f'<meta name="{CHAT_WELCOME_META_NAME}" content="false">' in client.get(f"/{key}").text
+
+
 def test_a_two_part_key_is_not_a_page(tmp_path: Path) -> None:
     """The pre-split subagent key shape (``<chat>.<session>``) names nothing now."""
     chat_id = _agent_id()
@@ -114,7 +152,25 @@ def test_a_chat_page_without_a_bundle_is_the_not_built_placeholder(tmp_path: Pat
 
     assert response.status_code == 200
     assert response.headers[FRONTEND_BUILT_HEADER] == "false"
-    assert "not built" in response.text
+    assert "Chat isn't available in this workspace right now." in response.text
+
+
+def test_the_chat_origin_serves_the_shells_app_contract_for_the_not_built_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    client, _ = _client(tmp_path / "static", _agent_id())
+
+    missing = client.get(APP_CONTRACT_ROUTE)
+    built = tmp_path / SHELL_APP_CONTRACT_PATH
+    built.parent.mkdir(parents=True)
+    built.write_text("export function connectToShell() {}\n")
+    served = client.get(APP_CONTRACT_ROUTE)
+
+    assert missing.status_code == 404
+    assert served.status_code == 200
+    assert served.mimetype == "text/javascript"
+    assert served.text == "export function connectToShell() {}\n"
 
 
 def test_the_health_route_reports_the_bundle(tmp_path: Path) -> None:
@@ -132,29 +188,35 @@ def test_a_send_is_reported_to_the_shell_only_with_a_client_and_a_desktop() -> N
     assert is_client_activity_reportable(framed)
     assert not is_client_activity_reportable(SendMessageRequest(message="hello", client_id="c1"))
     assert not is_client_activity_reportable(SendMessageRequest(message="hello", desktop_id="home"))
-    assert client_activity_report(chat_id, framed).model_dump(mode="json") == {
+    assert client_activity_report(chat_id, framed, is_owner=True).model_dump(mode="json") == {
         "client_id": "c1",
         "desktop_id": "home",
         "kind": "message",
         "app": "chat",
         "key": "agent-1",
         "text": "hello",
+        "is_owner": True,
     }
+    assert client_activity_report(chat_id, framed, is_owner=False).is_owner is False
 
 
 def test_a_framed_send_is_reported_to_the_shell() -> None:
     chat_id = ChatId("agent-1")
     framed = SendMessageRequest(message="hello", client_id="c1", desktop_id="home")
     shell = FakeShell()
-    record_client_message_activity(shell, chat_id, SendMessageRequest(message="unframed"), is_secondary=False)
+    record_client_message_activity(
+        shell, chat_id, SendMessageRequest(message="unframed"), is_secondary=False, is_owner=True
+    )
     # A secondary chat's send is as framed as any, and still reaches no shell.
-    record_client_message_activity(shell, chat_id, framed, is_secondary=True)
+    record_client_message_activity(shell, chat_id, framed, is_secondary=True, is_owner=True)
     # A client or desktop the shell would refuse is not reported at all.
     unusable = SendMessageRequest(message="hello", client_id="../c1", desktop_id="home")
-    record_client_message_activity(shell, chat_id, unusable, is_secondary=False)
-    record_client_message_activity(shell, chat_id, framed, is_secondary=False)
+    record_client_message_activity(shell, chat_id, unusable, is_secondary=False, is_owner=True)
+    record_client_message_activity(shell, chat_id, framed, is_secondary=False, is_owner=False)
     wait_until_true(
-        lambda: shell.activities == [client_activity_report(chat_id, framed)], 5.0, "the client-activity report"
+        lambda: shell.activities == [client_activity_report(chat_id, framed, is_owner=False)],
+        5.0,
+        "the client-activity report",
     )
 
 

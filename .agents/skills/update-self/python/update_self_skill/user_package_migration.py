@@ -27,13 +27,15 @@ writes today, keeping the versions it runs on:
 5. its program line links its venv, syncs its own project ``--locked`` and execs from its
    own ``.venv/bin``, and each one-off of its commands written in a tracked agent-facing
    file names its project (``uv run --no-sync --project <package> <command>``);
-6. it is locked, every package the root sources from git that it declares directly is held
-   to the root's pin, and its venv is linked and synced.
+6. its own git sources of a repository the root pins are moved to the root's source, it is
+   locked, every package the root sources from git that it declares directly is held to the
+   root's pin, and its venv is linked and synced.
 
 A step that fails puts every file the migration wrote back as it was, so the package can be
 migrated again once the cause is fixed. ``--dry-run`` prints what it would change and
 changes nothing. ``relock`` re-runs step 6's
-lock and pin alignment, for a package whose shared libraries or mngr pin moved.
+alignment and lock for a package whose shared libraries or mngr pin moved; ``relock --all``
+does it for every user package, libraries before the packages that take them by path.
 
 Run from the repo root as update-self's ``user-package-migration`` command:
 ``uv run --no-sync user-package-migration migrate system/apps/<package> --dry-run``.
@@ -54,6 +56,11 @@ from pathlib import Path
 from typing import NamedTuple
 
 from update_self_skill import user_packages, venv_links
+from update_self_skill.update_git import (
+    bypassed_gateway_note,
+    env_without_gateway,
+    refused_twice_message,
+)
 
 # What a package's tests need in its own venv: pytest, or, for tests that use the
 # workspace's ratchet helpers (as build-app's scaffold writes them), imbue-common's testing
@@ -78,6 +85,7 @@ _COOLDOWN_COMMENT = (
 _AGENT_FACING_SUFFIXES = (".md", ".toml", ".sh", ".conf", ".py")
 _CONSOLIDATED_CHANGELOGS = frozenset({"CHANGELOG.md", "UNABRIDGED_CHANGELOG.md"})
 _TABLE_HEADER = re.compile(r"^\s*\[")
+_COMMENT_LINE = re.compile(r"^\s*#")
 # What separates the steps of a program's `bash -c` script, as user_packages splits them.
 _SCRIPT_SEPARATOR = re.compile(r"(&&|\|\||;|\n)")
 _DIRECTORY_CHANGES = frozenset({"cd", "pushd"})
@@ -99,10 +107,34 @@ Run = Callable[[Sequence[str], Path], Completed]
 
 
 def run_subprocess(command: Sequence[str], cwd: Path) -> Completed:
+    """Run ``command``, once more without the latchkey gateway when the gateway refused it
+    (``update_git``): a relock or sync fetches the public mngr pin, which needs no GitHub
+    credential."""
     result = subprocess.run(
         list(command), cwd=cwd, capture_output=True, text=True, check=False
     )
-    return Completed(result.returncode, result.stdout, result.stderr)
+    if result.returncode == 0:
+        return Completed(result.returncode, result.stdout, result.stderr)
+    with env_without_gateway(result.stderr) as direct_env:
+        if direct_env is None:
+            return Completed(result.returncode, result.stdout, result.stderr)
+        retried = subprocess.run(
+            list(command),
+            cwd=cwd,
+            env=direct_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    what = f"`{shlex.join(command)}`"
+    if retried.returncode == 0:
+        sys.stderr.write(bypassed_gateway_note(what))
+        return Completed(retried.returncode, retried.stdout, retried.stderr)
+    return Completed(
+        retried.returncode,
+        retried.stdout,
+        refused_twice_message(what, retried.stderr or retried.stdout),
+    )
 
 
 def _normalize(name: str) -> str:
@@ -201,12 +233,19 @@ def _inline_table(value: dict) -> str:
 
 
 def _table_span(lines: list[str], header: str) -> tuple[int, int] | None:
-    """The ``[start, end)`` line span of the table ``header`` (its header line included)."""
+    """The ``[start, end)`` line span of the table ``header``, from its header line to its
+    last line of content. The blank lines after it are left out, and so is a comment
+    written directly above the next table's header, which describes that table."""
     for index, line in enumerate(lines):
         if line.strip() == header:
             end = index + 1
             while end < len(lines) and not _TABLE_HEADER.match(lines[end]):
                 end += 1
+            if end < len(lines):
+                while end > index + 1 and _COMMENT_LINE.match(lines[end - 1]):
+                    end -= 1
+            while end > index + 1 and not lines[end - 1].strip():
+                end -= 1
             return index, end
     return None
 
@@ -234,8 +273,10 @@ def _set_sources(text: str, sources: dict[str, dict], changed: set[str]) -> str:
     while kept and not kept[-1].strip():
         kept.pop()
     added = [f"{name} = {_inline_table(sources[name])}\n" for name in sorted(changed)]
+    after = lines[end:]
+    separator = ["\n"] if after and after[0].strip() else []
     return (
-        "".join(lines[: start + 1] + kept + added + ["\n"] + lines[end:]).rstrip("\n")
+        "".join(lines[: start + 1] + kept + added + separator + after).rstrip("\n")
         + "\n"
     )
 
@@ -820,6 +861,135 @@ def describe(plan: Plan, repo_root: Path) -> str:
     return "\n".join(lines)
 
 
+def align_own_sources(repo_root: Path, relative: str) -> list[str]:
+    """Move each git source ``relative`` declares itself to the root's source of the same
+    repository wherever the two differ (an older ``rev``, typically: the pin an earlier
+    :func:`align_pins` wrote, left behind by the update's bump of the root's), so the lock
+    that follows sees one URL. A library the package takes by path brings the root's source
+    with it, and uv refuses to lock a package that two URLs reach. Reads only the two
+    pyprojects, so it runs before any lock; a source naming another repository (a fork) is
+    left as written. Returns the packages it moved."""
+    package_dir = repo_root / relative
+    own = {
+        _normalize(name): value
+        for name, value in _uv_sources(
+            _read_toml(package_dir / "pyproject.toml")
+        ).items()
+    }
+    root = _root_sources(repo_root)
+    moved = {
+        name: root[name]
+        for name, value in own.items()
+        if isinstance(value, dict)
+        and name in root
+        and "git" in value
+        and value.get("git") == root[name].get("git")
+        and value != root[name]
+    }
+    if moved:
+        text = (package_dir / "pyproject.toml").read_text()
+        (package_dir / "pyproject.toml").write_text(
+            _set_sources(text, {**own, **moved}, set(moved))
+        )
+    return sorted(moved)
+
+
+def _user_package_dependencies(
+    repo_root: Path, relative: str, packages: Sequence[str]
+) -> list[str]:
+    """The other user packages ``relative`` takes by a path source."""
+    package_dir = repo_root / relative
+    by_directory = {(repo_root / other).resolve(): other for other in packages}
+    dependencies: list[str] = []
+    for value in _uv_sources(_read_toml(package_dir / "pyproject.toml")).values():
+        if not isinstance(value, dict) or not isinstance(value.get("path"), str):
+            continue
+        other = by_directory.get((package_dir / value["path"]).resolve())
+        if other is not None and other != relative and other not in dependencies:
+            dependencies.append(other)
+    return dependencies
+
+
+def relock_order(repo_root: Path) -> list[tuple[str, list[str]]]:
+    """Every user package with the user packages it takes by path, each after those it
+    takes: a library's lock is what its dependents lock against. Packages in a cycle keep
+    the listing's order."""
+    packages = user_packages.user_packages(repo_root)
+    dependencies = {
+        package: _user_package_dependencies(repo_root, package, packages)
+        for package in packages
+    }
+    ordered: list[str] = []
+    remaining = list(packages)
+    while remaining:
+        ready = [
+            package
+            for package in remaining
+            if all(dependency in ordered for dependency in dependencies[package])
+        ]
+        if not ready:
+            ready = remaining[:1]
+        for package in ready:
+            ordered.append(package)
+            remaining.remove(package)
+    return [(package, dependencies[package]) for package in ordered]
+
+
+def relock(repo_root: Path, relative: str, run: Run) -> list[str]:
+    """Align ``relative``'s own sources to the root's, lock it, and pin what it resolved
+    from the index; returns the packages it moved or pinned. A step that fails puts the
+    package's pyproject and lock back as they were, so a rerun reports what it moves."""
+    package_dir = repo_root / relative
+    originals = {
+        path: _read_if_present(path)
+        for path in (package_dir / "pyproject.toml", package_dir / "uv.lock")
+    }
+    try:
+        moved = align_own_sources(repo_root, relative)
+        _lock(repo_root, relative, run)
+        return sorted({*moved, *align_pins(repo_root, relative, run)})
+    except BaseException:
+        _put_back(originals)
+        raise
+
+
+def relock_all(repo_root: Path, run: Run) -> int:
+    """Relock every user package, libraries before what uses them, printing one line each.
+    A package whose library failed is skipped, since it would lock against the failure.
+    0 when every package relocked, 1 otherwise."""
+    try:
+        order = relock_order(repo_root)
+    except (MigrationError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    failed: set[str] = set()
+    for package, dependencies in order:
+        failed_dependencies = [
+            dependency for dependency in dependencies if dependency in failed
+        ]
+        if failed_dependencies:
+            failed.add(package)
+            print(
+                f"{package}: skipped; it takes {', '.join(failed_dependencies)}, which did not relock",
+                file=sys.stderr,
+            )
+            continue
+        try:
+            pinned = relock(repo_root, package, run)
+        except (MigrationError, OSError) as exc:
+            failed.add(package)
+            print(f"{package}: error: {exc}", file=sys.stderr)
+            continue
+        print(_relocked_line(package, pinned))
+    return 1 if failed else 0
+
+
+def _relocked_line(package: str, held: Sequence[str]) -> str:
+    return f"{package}: relocked" + (
+        f"; held {', '.join(held)} to the root's source" if held else ""
+    )
+
+
 def align_pins(repo_root: Path, relative: str, run: Run) -> list[str]:
     """Hold each package the root sources from git, and that ``relative`` declares directly,
     to the root's source: a package with none of its own and none through a shared library
@@ -911,8 +1081,7 @@ def _apply_steps(plan: Plan, repo_root: Path, package_dir: Path, run: Run) -> li
     (repo_root / "pyproject.toml").write_text(plan.root_text)
     for path, text in {**plan.program_files, **plan.caller_files}.items():
         path.write_text(text)
-    _lock(repo_root, plan.relative, run)
-    pinned = align_pins(repo_root, plan.relative, run)
+    pinned = relock(repo_root, plan.relative, run)
     if root_changed:
         result = run(["uv", "lock"], repo_root)
         if result.returncode != 0:
@@ -947,26 +1116,33 @@ def main(argv: Sequence[str] | None = None, run: Run = run_subprocess) -> int:
         default=None,
         help="the root uv.lock the package ran on (from before the update's merge) to seed its lock",
     )
-    relock = commands.add_parser(
-        "relock", help="relock a standalone user package and align its pins"
+    relock_parser = commands.add_parser(
+        "relock",
+        help="relock a standalone user package, or every one with --all, and align its pins",
     )
-    relock.add_argument("package")
+    relock_target = relock_parser.add_mutually_exclusive_group(required=True)
+    relock_target.add_argument("package", nargs="?")
+    relock_target.add_argument(
+        "--all",
+        action="store_true",
+        help="every user package, libraries before the packages that use them",
+    )
     args = parser.parse_args(argv)
     repo_root = args.repo_root.resolve()
-    relative = args.package.rstrip("/")
     if args.command == "relock":
+        if args.all:
+            return relock_all(repo_root, run)
+        relative = args.package.rstrip("/")
         try:
-            _lock(repo_root, relative, run)
-            pinned = align_pins(repo_root, relative, run)
-        except MigrationError as exc:
+            pinned = relock(repo_root, relative, run)
+        except (MigrationError, OSError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
-        print(
-            f"{relative}: relocked"
-            + (f"; pinned {', '.join(pinned)} to the root's" if pinned else "")
-        )
+        print(_relocked_line(relative, pinned))
         return 0
-    return migrate(repo_root, relative, args.shared_lock, args.dry_run, run)
+    return migrate(
+        repo_root, args.package.rstrip("/"), args.shared_lock, args.dry_run, run
+    )
 
 
 def migrate(

@@ -18,11 +18,14 @@ const HANDSHAKE: ShellHandshake = {
   desktopId: "home",
   app: "chat",
   path: "/",
+  canReportBug: true,
   opensLocalFiles: false,
   opensWorkspaceSettings: false,
   showsCoachMarks: false,
   declinesProviderRelay: false,
+  grantsMicrophoneOnRequest: false,
   isViewing: false,
+  shellId: "shell-1",
 };
 
 let container: HTMLElement;
@@ -54,7 +57,9 @@ function loadPage(chatId: string): { [K in keyof ChatPageEmbedApi | "posted"]: R
     shown: vi.fn(),
     hidden: vi.fn(),
     prependDraft: vi.fn(),
+    tellFailure: vi.fn(),
     hintComposer: vi.fn(),
+    attachFiles: vi.fn(),
     setCompact: vi.fn(),
     focus: vi.fn(),
   };
@@ -161,6 +166,22 @@ describe("InnerFramePool", () => {
     pool.show(null);
     expect(pool.focusShown()).toBe(false);
     expect(pageA.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("attaches handed-over files to the shown chat, and takes none when no chat is shown and loaded", () => {
+    const files = [new File(["png"], "harbour.png", { type: "image/png" })];
+    pool.show("agent-a");
+    expect(pool.attachToShown(files)).toBe(false);
+    const pageA = loadPage("agent-a");
+    pool.show("agent-b");
+    const pageB = loadPage("agent-b");
+
+    expect(pool.attachToShown(files)).toBe(true);
+    expect(pageB.attachFiles.mock.calls).toEqual([[files]]);
+    expect(pageA.attachFiles).not.toHaveBeenCalled();
+
+    pool.show(null);
+    expect(pool.attachToShown(files)).toBe(false);
   });
 
   it("hands no keyboard while the root itself is off screen", () => {

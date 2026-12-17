@@ -3,7 +3,7 @@ name: publish-template
 description: Publish a whole workspace as a template -- a clean, bootable snapshot of what this agent built (several apps that work together, skills, chat behavior, workflows, services, config, seed data) on a new GitHub repo on the user's account, which another workspace can be created from. Use when the user asks to publish, share, or export their workspace or a whole setup as a reusable template. To share one app, use publish-app instead (most sharing is of a single app). For a new version of a template already published, use update-published-template.
 metadata:
   author: imbue
-  exempt-checks: size reachability contents
+  exempt-checks: size reachability
   exempt-reason: awaiting-restructure
 ---
 
@@ -296,7 +296,7 @@ The validator must exit 0 and the status must be empty; if not, message the
 worker to finish (per `lead-proxy.md`) rather than finishing it yourself. Every
 path in the diff must fall within an include or data path the user confirmed,
 or be one the assembly generates (`template.md`, `template.toml`,
-`template.svg`, `README.md`, the removed `docs/VERSION_HISTORY.md`). Anything
+`template.svg`, `README.md`, the empty starter `docs/VERSION_HISTORY.md`). Anything
 else -- another app, skill, service or data -- means the base or the include set
 is wrong: re-resolve, fix and reassemble before showing the user anything.
 

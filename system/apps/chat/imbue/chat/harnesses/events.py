@@ -31,6 +31,9 @@ content only where the source truly carries none, and does so position-independe
 from enum import StrEnum
 from typing import Final
 
+from imbue.chat.harnesses.error_patterns import provider_error_message
+from imbue.imbue_common.frozen_model import FrozenModel
+
 # The `type` field of the fourth event kind. The three core types are string literals in
 # each parser, matching the frontend's discriminated union.
 SPECIAL_EVENT_TYPE: Final[str] = "special"
@@ -108,8 +111,9 @@ class DisplayKind(StrEnum):
     # ``user_message`` of this kind, stamped with ``compaction_cause`` (a ``CompactionCause`` value,
     # or null when unknown; absent on an event older than the compaction status timeout).
     STATUS = "status"
-    # A one-line notice on the ASSISTANT rail: a tick, a bold lead (``display_label``) and
-    # the plain summary (``display_body``). For a message the agent is told about rather
+    # A one-line notice on the ASSISTANT rail: a tick (a warning mark when ``resolution`` is
+    # ``failed``), a bold lead (``display_label``) and the plain summary (``display_body``), with
+    # ``display_details`` behind See details. For a message the agent is told about rather
     # than one the user sent -- a background task finishing.
     NOTICE = "notice"
     # user_message only: a genuine human turn carrying machine context beside the user's words (a
@@ -117,3 +121,22 @@ class DisplayKind(StrEnum):
     # reports a harness flushed from its queue into the same turn). The baseline bubble, drawn from
     # ``display_body`` -- the user's own words -- rather than the whole content.
     PROMPT_WITH_CONTEXT = "prompt_with_context"
+
+    @property
+    def is_in_turn(self) -> bool:
+        """Whether a user message of this kind sits inside the turn it arrives in rather than opening one; the
+        frontend's ``KIND_SPEC`` marks the same kinds ``boundary: false``."""
+        return self in (DisplayKind.HIDDEN, DisplayKind.SKILL_EXPANSION, DisplayKind.STATUS)
+
+
+class FailedTurnText(FrozenModel):
+    """What an ``assistant_message`` says about its own text when the turn failed, so no page has to read the text.
+    Off for a turn that did not fail."""
+
+    # The provider's own message for a failed request, on one line; None when the text carries none.
+    api_error_message: str | None
+
+
+def failed_turn_text(text: str, *, is_api_error: bool) -> FailedTurnText:
+    """The :class:`FailedTurnText` of an ``assistant_message`` whose text is ``text``."""
+    return FailedTurnText(api_error_message=provider_error_message(text) if is_api_error else None)

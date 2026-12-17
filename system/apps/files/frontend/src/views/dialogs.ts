@@ -7,11 +7,11 @@
 import m from "mithril";
 
 import { Button } from "@imbue/workspace-ui/src/components/Button";
-import { inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { FIELD_ERROR_CLASS, inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { MODAL_MESSAGE_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 
 import type { Entry } from "../models/server";
-import type { ConflictChoice } from "../models/FilesModel";
+import type { ConflictChoice, NameCheck } from "../models/FilesModel";
 import { invalidNameReason, stemLength } from "../models/paths";
 
 type Dialog =
@@ -25,6 +25,10 @@ type Dialog =
       title: string;
       draft: string;
       error: string | null;
+      /** Why a submitted name cannot be used (one already taken there), said under the field. */
+      check: NameCheck;
+      /** A submitted name is being checked. */
+      isChecking: boolean;
       resolve: (name: string | null) => void;
     };
 
@@ -34,7 +38,7 @@ const LISTED_NAMES = 5;
 function listedNames(names: readonly string[]): m.Children {
   const shown = names.slice(0, LISTED_NAMES);
   const more = names.length - shown.length;
-  return m("ul.files-dialog-names.mb-4.list-none.p-0.type-body.text-secondary", [
+  return m("ul.files-dialog-names.mb-4.list-none.p-0.type-body.text-content-subtle", [
     shown.map((name) => m("li.truncate", { key: name }, name)),
     more > 0 ? m("li", `and ${more} more`) : null,
   ]);
@@ -51,18 +55,19 @@ export class Dialogs {
     return new Promise((resolve) => this.show({ kind: "replace", names, resolve }));
   }
 
-  /** Ask for a new name for `name`; null when the user backs out. */
-  askName(name: string): Promise<string | null> {
-    return new Promise((resolve) =>
-      this.show({ kind: "rename", name, isNew: false, title: "Rename", draft: name, error: null, resolve }),
-    );
+  /** Ask for a new name for `name`, held to `check`; null when the user backs out. */
+  askName(name: string, check: NameCheck): Promise<string | null> {
+    return this.askForName(name, false, "Rename", check);
   }
 
-  /** Ask what to call a new folder or file, `suggested` filled in; null when the user backs out. */
-  askNewName(suggested: string, isFolder: boolean): Promise<string | null> {
-    const title = isFolder ? "New Folder" : "New File";
+  /** Ask what to call a new folder or file, `suggested` filled in, held to `check`; null when the user backs out. */
+  askNewName(suggested: string, isFolder: boolean, check: NameCheck): Promise<string | null> {
+    return this.askForName(suggested, true, isFolder ? "New Folder" : "New File", check);
+  }
+
+  private askForName(name: string, isNew: boolean, title: string, check: NameCheck): Promise<string | null> {
     return new Promise((resolve) =>
-      this.show({ kind: "rename", name: suggested, isNew: true, title, draft: suggested, error: null, resolve }),
+      this.show({ kind: "rename", name, isNew, title, draft: name, error: null, check, isChecking: false, resolve }),
     );
   }
 
@@ -163,14 +168,29 @@ export class Dialogs {
         ],
       );
     }
-    const submit = (): void => {
+    const submit = async (): Promise<void> => {
+      if (dialog.isChecking) return;
       const name = dialog.draft.trim();
+      if (name === dialog.name && !dialog.isNew) {
+        this.answer(() => dialog.resolve(null));
+        return;
+      }
       const problem = invalidNameReason(name);
       if (problem !== null) {
         dialog.error = problem;
         return;
       }
-      this.answer(() => dialog.resolve(name === dialog.name && !dialog.isNew ? null : name));
+      dialog.isChecking = true;
+      const taken = await dialog.check(name);
+      dialog.isChecking = false;
+      // Closed while the name was checked.
+      if (this.current !== dialog) return;
+      if (taken !== null) {
+        dialog.error = taken;
+        m.redraw();
+        return;
+      }
+      this.answer(() => dialog.resolve(name));
     };
     const action = dialog.isNew ? "create" : "rename";
     return m(
@@ -184,16 +204,22 @@ export class Dialogs {
           m(Button, { onclick: dismiss }, "Cancel"),
           m(
             Button,
-            { variant: "primary", "data-dialog-action": action, onclick: submit },
+            {
+              variant: "primary",
+              "data-dialog-action": action,
+              disabled: dialog.isChecking,
+              onclick: () => void submit(),
+            },
             dialog.isNew ? "Create" : "Rename",
           ),
         ],
       },
       [
         m("input", {
-          class: inputClass({ extra: "mb-2" }),
+          class: inputClass(),
           value: dialog.draft,
           "aria-label": dialog.isNew ? "Name" : "New name",
+          "aria-invalid": dialog.error === null ? "false" : "true",
           oncreate: ({ dom }: { dom: Element }) => {
             const input = dom as HTMLInputElement;
             input.focus();
@@ -204,10 +230,10 @@ export class Dialogs {
             dialog.error = null;
           },
           onkeydown: (event: KeyboardEvent) => {
-            if (event.key === "Enter") submit();
+            if (event.key === "Enter") void submit();
           },
         }),
-        m("p.type-helper.mb-2.min-h-4.text-danger", dialog.error ?? ""),
+        m("p", { class: `${FIELD_ERROR_CLASS} mb-2 min-h-4` }, dialog.error ?? ""),
       ],
     );
   }

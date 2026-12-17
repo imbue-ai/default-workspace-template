@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
+from imbue.mngr_latchkey.core import SignInMethod
 from pydantic import Field, JsonValue
 
 
@@ -30,6 +31,13 @@ class SignInLatchkeyInterface(MutableModel, ABC):
     def auth_browser(self, service_name: str, account: str | None) -> tuple[bool, str]:
         """Run the browser sign-in with the desktop's preparation sequence; ``(is_stored, detail)``."""
 
+    @abstractmethod
+    def auth_browser_by_method(
+        self, service_name: str, method: SignInMethod
+    ) -> tuple[bool, str]:
+        """Sign in to the service by a method it has beside its own sign-in, as the desktop does, in the sandbox's
+        browser; ``(is_stored, detail)``."""
+
 
 class FinishedCommand(FrozenModel):
     """What a finished ``latchkey`` invocation left behind."""
@@ -50,7 +58,8 @@ class LatchkeyRunnerInterface(MutableModel, ABC):
 
 
 class ClockInterface(MutableModel, ABC):
-    """The wall clock the claim watcher reads the claim's end against, and its pause between polls."""
+    """The wall clock and the pause between polls: the claim watcher reads the claim's end against it, and the
+    sign-in program waits on it for the browser's window (``page_focus``)."""
 
     @abstractmethod
     def now(self) -> float:
@@ -59,6 +68,26 @@ class ClockInterface(MutableModel, ABC):
     @abstractmethod
     def pause(self, seconds: float) -> None:
         """Wait about ``seconds``."""
+
+
+class BrowserWindowInterface(MutableModel, ABC):
+    """The sign-in browser's window on the Screen's display, reached with the display's own tools."""
+
+    @abstractmethod
+    def is_shown(self) -> bool:
+        """Whether a browser window is on the display.
+
+        Raises:
+            BrowserWindowError: when the display cannot be asked.
+        """
+
+    @abstractmethod
+    def move_keyboard_into_page(self) -> None:
+        """Move Chromium's keyboard focus from its omnibox into the page (``page_focus``).
+
+        Raises:
+            BrowserWindowError: when the key could not be sent.
+        """
 
 
 class ScreenProbeInterface(MutableModel, ABC):

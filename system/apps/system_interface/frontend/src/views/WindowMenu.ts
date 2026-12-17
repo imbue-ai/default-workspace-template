@@ -64,7 +64,7 @@ export function enableThemingPrompt(appName: string): string {
 
 function themeSubmenuRow(actions: WindowThemeActions): MenuRow {
   const check = (isChosen: boolean): m.Children =>
-    actions.isThemeable && isChosen ? m.trust(icon("check", { size: 13, strokeWidth: 2.5 })) : undefined;
+    actions.isThemeable && isChosen ? m.trust(icon("check", { size: 16, strokeWidth: 2.5 })) : undefined;
   const rows: SubmenuChildRow[] = [
     {
       kind: "action",
@@ -99,11 +99,13 @@ function themeSubmenuRow(actions: WindowThemeActions): MenuRow {
 }
 
 export interface WindowMenuActions {
-  /** The zone grid's actions, or null where there is nothing to place (a window since closed). */
+  /** The zone grid's actions, or null where there is nothing to place (a window since closed) or the window's app
+   *  declares it cannot maximize. */
   readonly size: WindowSizeActions | null;
   /** Run after a size is picked, to take the menu down. */
   readonly onSized: () => void;
-  /** The fullscreen and immersive rows, or null where there is no window to fill the viewport with. */
+  /** The fullscreen and immersive rows, or null where there is no window to fill the viewport with, or the window's
+   *  app declares it cannot maximize. */
   readonly fullscreen: WindowFullscreenActions | null;
   /** Null when there is no share surface for the app (an internal app). */
   readonly share: (() => void) | null;
@@ -152,7 +154,7 @@ function shareAndQuitRows(
       key: "share",
       label: `Share ${app.display_name}`,
       // The named icons a menu draws are 14 across.
-      icon: { markup: shareIcon(14) },
+      icon: { markup: shareIcon(16) },
       onSelect: share,
     });
   }
@@ -212,19 +214,21 @@ export function windowMenuRows(app: AppRecord | undefined, actions: WindowMenuAc
 /** What a phone's window menu offers (plan-phone-interface.md): no placement verbs, no pull-out, and no Close,
  *  since a window's row has its own X. */
 export interface PhoneWindowMenuActions {
-  readonly refresh: () => void;
+  /** Null when the window has no page to refresh: its app is not in the app list. */
+  readonly refresh: (() => void) | null;
   /** Null when there is no share surface: an internal app, or a page no chrome embeds. */
   readonly share: (() => void) | null;
   /** Null when the workspace cannot stop the app. */
   readonly quit: (() => void) | null;
 }
 
-/** The phone's window menu: Refresh, then Share and Quit where they apply. */
+/** The phone's window menu: Refresh, then Share and Quit, each where it applies. */
 export function phoneWindowMenuRows(app: AppRecord | undefined, actions: PhoneWindowMenuActions): MenuRow[] {
-  return [
-    { kind: "action", key: "refresh", label: "Refresh", icon: "refresh", onSelect: actions.refresh },
-    ...shareAndQuitRows(app, actions.share, actions.quit),
-  ];
+  const refresh: MenuRow[] =
+    actions.refresh === null
+      ? []
+      : [{ kind: "action", key: "refresh", label: "Refresh", icon: "refresh", onSelect: actions.refresh }];
+  return [...refresh, ...shareAndQuitRows(app, actions.share, actions.quit)];
 }
 
 /** The presentation verbs of a pinned entry's menu (pinned-taskbar-entries plan section 4.4). */
@@ -247,7 +251,9 @@ export interface TaskbarEntryMenuActions {
   readonly bringBack: () => void;
   readonly restore: () => void;
   readonly minimize: () => void;
-  readonly maximize: () => void;
+  /** Null for a window that is never maximized (its app declares it cannot be), which offers Restore size alone,
+   *  and only while it is maximized. */
+  readonly maximize: (() => void) | null;
   readonly unmaximize: () => void;
   /** Close the window for everyone; for a pinned window, minimize it and take this client's entry out of the bar. */
   readonly close: () => void;
@@ -257,10 +263,10 @@ export interface TaskbarEntryMenuActions {
   readonly desktopShortcut: MenuRow | null;
 }
 
-/** A taskbar entry's context menu: Restore or Minimize, Maximize or Restore size (for a pulled-out window, Show
- *  and Bring back to desktop instead of those), then for a pinned entry Float or Move to taskbar (where the
- *  avatar creature lives) and the avatar chooser when the pin declares one, then Add to desktop or Remove from
- *  desktop, then Close. */
+/** A taskbar entry's context menu: Restore or Minimize, Maximize (where the window can be) or Restore size (for a
+ *  pulled-out window, Show and Bring back to desktop instead of those), then for a pinned entry Float or Move to
+ *  taskbar (where the avatar creature lives) and the avatar chooser when the pin declares one, then Add to desktop
+ *  or Remove from desktop, then Close. */
 export function taskbarEntryMenuRows(actions: TaskbarEntryMenuActions): MenuRow[] {
   // A pulled-out window's arrangement is the chrome's: the entry shows its window or brings it back.
   const rows: MenuRow[] = actions.isDetached
@@ -274,11 +280,11 @@ export function taskbarEntryMenuRows(actions: TaskbarEntryMenuActions): MenuRow[
           : { kind: "action", key: "minimize", label: "Minimize", onSelect: actions.minimize },
       ];
   if (!actions.isDetached) {
-    rows.push(
-      actions.isMaximized
-        ? { kind: "action", key: "unmaximize", label: "Restore size", onSelect: actions.unmaximize }
-        : { kind: "action", key: "maximize", label: "Maximize", onSelect: actions.maximize },
-    );
+    if (actions.isMaximized) {
+      rows.push({ kind: "action", key: "unmaximize", label: "Restore size", onSelect: actions.unmaximize });
+    } else if (actions.maximize !== null) {
+      rows.push({ kind: "action", key: "maximize", label: "Maximize", onSelect: actions.maximize });
+    }
   }
   const presentation = actions.presentation;
   if (presentation !== null) {
