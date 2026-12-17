@@ -3702,10 +3702,12 @@ class AgentManager:
     def note_chat_seen(self, chat_id: ChatId, viewer: Viewer, is_read_told: bool) -> None:
         """``viewer`` has seen the chat as it stands (their input in it, their pick of it in the list, their opening of
         its notification): its finished turn is no longer one they have not seen, and every page reads its marks
-        again when that changed. With ``is_read_told``, the Imbue Studio app is told the owner read the chat."""
-        if self._seen.note_seen(viewer, chat_id, self._reply_stamps.read().get(chat_id)):
+        again when that changed. The Imbue Studio app is told the owner read the chat with ``is_read_told``, and
+        whenever their seeing took a finished turn off what they had not seen."""
+        is_turn_newly_seen = self._seen.note_seen(viewer, chat_id, self._reply_stamps.read().get(chat_id))
+        if is_turn_newly_seen:
             self._broadcaster.broadcast_unseen_updated()
-        if is_read_told and viewer.is_owner:
+        if (is_read_told or is_turn_newly_seen) and viewer.is_owner:
             self._imbue_studio_notifications.mark_chat_read(chat_id)
 
     def unseen_chat_ids(self, viewer: Viewer) -> tuple[ChatId, ...]:

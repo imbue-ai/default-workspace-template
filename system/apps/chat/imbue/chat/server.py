@@ -3737,7 +3737,8 @@ def _presence_endpoint(chat_id: str) -> Response:
     viewer = requester_viewer()
     transition = state.agent_manager.record_presence(ChatId(chat_id), report, viewer)
     # Their input in a page of theirs showing the chat is the person seeing it (``seen.py``); a page merely on screen
-    # may have nobody at it. The Imbue Studio app hears of it on their first input in a while.
+    # may have nobody at it. The Imbue Studio app hears of it on their first input in a while, or on one that shows
+    # them a turn or mention they had not seen.
     if report.state is PresenceState.VISIBLE and report.is_input:
         note_seen_by(viewer, ChatId(chat_id), is_read_told=transition.is_newly_attended)
     return model_response(OkResponse())

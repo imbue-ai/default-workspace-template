@@ -2475,8 +2475,9 @@ keys, as their mentions are. `GET /api/chats/unseen` answers the requester's cha
 whose latest finished turn they have not seen, which the chat list marks done (a
 green check, on a chat that is idle), and `unseen_updated` on `/api/ws` says a turn
 finished or someone saw a chat, so every page reads its own again. The owner seeing
-a chat, by their first input in it in a while (a press or a scroll), their pick of
-it, or their opening of its notification, also tells the Imbue Studio app the chat
+a chat, by their first input in it in a while (a press or a scroll), an input that
+shows them a turn or mention they had not seen, their pick of it, or their opening of
+its notification, also tells the Imbue Studio app the chat
 was read (`imbue_studio_notifications.py`, through the latchkey gateway as the chat's
 current agent, off the request thread); a visitor's seeing reads nothing there, since
 the app's notifications are the owner's.

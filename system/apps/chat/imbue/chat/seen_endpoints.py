@@ -45,12 +45,14 @@ def requester_viewer() -> Viewer:
 
 
 def note_seen_by(viewer: Viewer, chat_id: ChatId, is_read_told: bool) -> None:
-    """``viewer`` has seen the chat: its finished turn and what mentioned them in it are no longer unseen, and with
-    ``is_read_told`` the Imbue Studio app is told the owner read it."""
+    """``viewer`` has seen the chat: its finished turn and what mentioned them in it are no longer unseen, and the
+    Imbue Studio app is told the owner read it with ``is_read_told`` or when that took something off what they had
+    not seen."""
     state = get_state()
-    state.agent_manager.note_chat_seen(chat_id, viewer, is_read_told)
-    if state.mentions.clear_for(viewer.read_keys, chat_id):
+    is_mention_newly_seen = state.mentions.clear_for(viewer.read_keys, chat_id)
+    if is_mention_newly_seen:
         state.broadcaster.broadcast_mentions_updated()
+    state.agent_manager.note_chat_seen(chat_id, viewer, is_read_told or is_mention_newly_seen)
 
 
 def _unseen_chats() -> Response:

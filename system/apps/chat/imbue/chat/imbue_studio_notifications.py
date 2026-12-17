@@ -2,7 +2,8 @@
 they were mentioned in one, or that a chat could not reply because its AI account is signed out.
 
 When the owner sees a chat (``seen.py``: their first input in a visible page of it in a while,
-a press or a scroll, their pick of it in the chat list, or their opening of its notification), they are
+a press or a scroll, an input that shows them a finished turn or a mention they had not seen, their
+pick of it in the chat list, or their opening of its notification), they are
 reading it now, so the app's unread notifications from it are read too. The chat app posts
 ``POST /api/v1/agents/<agent id>/notifications/read`` with an empty body to the app through the
 latchkey gateway's ``minds-api-proxy``, the same route family ``notify_user.py`` posts a
