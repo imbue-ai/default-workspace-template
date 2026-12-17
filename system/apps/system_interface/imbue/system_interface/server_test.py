@@ -231,6 +231,16 @@ def test_the_shell_refuses_a_page_of_another_origin_and_a_header_less_request_of
     assert "X-Imbue-Identity" in unreadable.get_json()["detail"]
 
 
+def _shell_over_built_files(tmp_path: Path) -> tuple[FlaskClient, Path]:
+    """A test client over a shell whose static output is under ``tmp_path``, and the ``_static`` directory of it a test
+    writes the shell's built browser-side files into."""
+    static_dir = tmp_path / "static"
+    (static_dir / "_static").mkdir(parents=True)
+    state = build_test_state()
+    state.static_directory = static_dir
+    return create_application(state).test_client(), static_dir / "_static"
+
+
 @pytest.mark.parametrize(
     ("basename", "content_type"),
     [
@@ -243,13 +253,9 @@ def test_the_shell_refuses_a_page_of_another_origin_and_a_header_less_request_of
 def test_the_shell_serves_each_browser_side_file_an_app_fetches_from_it(
     tmp_path: Path, basename: str, content_type: str
 ) -> None:
-    static_dir = tmp_path / "static"
-    (static_dir / "_static").mkdir(parents=True)
-    state = build_test_state()
-    state.static_directory = static_dir
-    test_client = create_application(state).test_client()
+    test_client, built_files = _shell_over_built_files(tmp_path)
     assert test_client.get(f"/_static/{basename}").status_code == 404
-    (static_dir / "_static" / basename).write_text("/* built */\n")
+    (built_files / basename).write_text("/* built */\n")
     response = test_client.get(f"/_static/{basename}")
     assert response.status_code == 200
     assert response.mimetype == content_type
@@ -258,13 +264,10 @@ def test_the_shell_serves_each_browser_side_file_an_app_fetches_from_it(
 
 @pytest.mark.parametrize("basename", ["app_contract.js", "context_menu.js"])
 def test_a_stub_page_of_another_origin_imports_the_shells_modules(tmp_path: Path, basename: str) -> None:
-    static_dir = tmp_path / "static"
-    (static_dir / "_static").mkdir(parents=True)
-    (static_dir / "_static" / basename).write_text("export const built = true;\n")
-    state = build_test_state()
-    state.static_directory = static_dir
+    test_client, built_files = _shell_over_built_files(tmp_path)
+    (built_files / basename).write_text("export const built = true;\n")
 
-    imported = create_application(state).test_client().get(f"/_static/{basename}", headers=CROSS_SITE_FETCH_HEADERS)
+    imported = test_client.get(f"/_static/{basename}", headers=CROSS_SITE_FETCH_HEADERS)
 
     assert imported.status_code == 200
     assert imported.headers["Access-Control-Allow-Origin"] == "*"
@@ -274,12 +277,8 @@ def test_a_stub_page_of_another_origin_imports_the_shells_modules(tmp_path: Path
 def test_the_page_kit_is_served_to_the_shells_own_callers_and_not_to_pages_of_other_origins(
     tmp_path: Path, basename: str
 ) -> None:
-    static_dir = tmp_path / "static"
-    (static_dir / "_static").mkdir(parents=True)
-    (static_dir / "_static" / basename).write_text("/* built */\n")
-    state = build_test_state()
-    state.static_directory = static_dir
-    test_client = create_application(state).test_client()
+    test_client, built_files = _shell_over_built_files(tmp_path)
+    (built_files / basename).write_text("/* built */\n")
 
     fetched = test_client.get(f"/_static/{basename}")
     imported = test_client.get(f"/_static/{basename}", headers=CROSS_SITE_FETCH_HEADERS)
