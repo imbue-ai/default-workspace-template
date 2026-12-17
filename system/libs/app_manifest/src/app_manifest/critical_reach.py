@@ -106,7 +106,7 @@ def _check_unloaded_manifests(repo_root: Path, loaded: Sequence[LoadedManifest])
             continue
         try:
             raw = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, tomllib.TOMLDecodeError) as e:
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
             raise CriticalReachError(f"cannot tell whether {manifest_path} is critical: {e}") from e
         if raw.get("critical") is True:
             raise CriticalReachError(f"{manifest_path} says critical = true but does not load; fix it first")
