@@ -298,6 +298,9 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
       focus: () => {
         if (!focusComposerUnasked()) window.focus();
       },
+      noteInput: () => {
+        if (isPresenceReported) reportInput();
+      },
     };
     window.chatPageEmbed = embedApi;
   }
@@ -325,7 +328,8 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     });
     window.addEventListener("focus", reportFocusChange);
     window.addEventListener("blur", reportFocusChange);
-    for (const type of ["pointerdown", "keydown"]) {
+    // Scrolling the transcript to read it is a person at the page as much as a click is.
+    for (const type of ["pointerdown", "keydown", "wheel"]) {
       window.addEventListener(type, reportInput, { capture: true, passive: true });
     }
   }

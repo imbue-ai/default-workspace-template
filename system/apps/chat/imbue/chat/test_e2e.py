@@ -524,6 +524,36 @@ def test_a_turn_that_finishes_with_nobody_touching_the_chat_is_done_on_every_dev
     expect(row).to_have_attribute("data-status", "idle")
 
 
+@pytest.mark.timeout(120, func_only=False)
+@pytest.mark.parametrize("reached_by", ["scrolling_the_chat", "a_key_in_the_chat_window_around_it"])
+def test_someone_reading_the_chat_on_screen_without_clicking_in_it_sees_the_turn_that_ends(
+    e2e_server: RunningWorkspace, page: Page, reached_by: str
+) -> None:
+    """Scrolling the chat's transcript, or a key or pointer press in the chat window around it (its list, its
+    header), is a person at the chat as much as a click in it is: a turn that ends then is seen, with no done mark."""
+    _open_fixture_chat(page, e2e_server)
+    row = _chat_root(page).locator(f'.chat-rail-row[data-chat-id="{FIXTURE_AGENT_ID}"]')
+    expect(row).to_have_attribute("data-status", "idle", timeout=15000)
+    manager = e2e_server.chat_state.agent_manager
+
+    if reached_by == "scrolling_the_chat":
+        _chat(page).locator(".message-list").first.hover()
+        page.mouse.wheel(0, 200)
+    else:
+        root_frame = _chat_frame(page).parent_frame
+        assert root_frame is not None
+        root_frame.evaluate("() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }))")
+    wait_until_true(
+        lambda: manager._presence.attending_viewers(ChatId(FIXTURE_AGENT_ID)) != (),
+        15,
+        "the chat app hearing the person was at the chat",
+    )
+
+    _run_a_turn_of_the_fixture_chat(e2e_server, page)
+    assert manager.unseen_chat_ids(OWNER_VIEWER) == ()
+    expect(row).to_have_attribute("data-status", "idle")
+
+
 @pytest.mark.timeout(60, func_only=False)
 def test_conversation_and_composer_render(e2e_server: RunningWorkspace, page: Page) -> None:
     """The opened chat shows both sides of its conversation and a composer whose send button lights up with the text."""

@@ -791,6 +791,17 @@ function bootstrap(): void {
     openMicrophone: (constraints) => rootDictation.openMicrophone(constraints),
     createSpeechDetector: (options, page) => rootDictation.createSpeechDetector(options, page),
   };
+  // A press in the root's own chrome (the chat list beside the chat, its header) is a person at the window the shown
+  // chat is on; a press inside the chat's page is that page's own to report.
+  for (const type of ["pointerdown", "keydown", "wheel"]) {
+    window.addEventListener(
+      type,
+      () => {
+        if (isRootShown) pool?.noteInputInShown();
+      },
+      { capture: true, passive: true },
+    );
+  }
   selectedChatId = selectionFromSearch(window.location.search);
   isDrawerOpen = selectedChatId === null;
   pendingToken = intakeTokenFromSearch(window.location.search);
