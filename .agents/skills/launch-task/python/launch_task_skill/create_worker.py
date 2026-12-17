@@ -133,7 +133,9 @@ worker side:
     Stops the worker agent and, by default, its whole subtree (children first)
     with ``mngr stop --archive``: processes go, worktrees and branches stay,
     and the ``archived_at`` label marks each one as stopped on purpose rather
-    than crashed. This is what a lead does with a worker that failed.
+    than crashed. This is what a lead does with a worker that failed. Each
+    worker's ``run_in_background.py`` commands end first, their markers kept,
+    so no report starts the archived worker again.
     ``--no-recursive`` stops the one agent. ``reply`` brings a stopped worker
     back.
 
