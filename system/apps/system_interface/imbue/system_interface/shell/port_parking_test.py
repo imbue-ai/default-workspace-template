@@ -38,7 +38,7 @@ def _parked_port(port: int, on_first_connection: Callable[[], ParkedPageKind]) -
         app="docs",
         target=ParkingTarget(host="127.0.0.1", port=port),
         on_first_connection=on_first_connection,
-        page_for=lambda kind: parked_page_html(kind, "Docs", "docs"),
+        page_for=lambda kind: parked_page_html(kind, "Docs", "docs", is_stopped_for_no_windows=False),
     )
 
 
@@ -80,7 +80,7 @@ def test_a_wake_that_fails_is_told_so(closed_port: int) -> None:
 
     answer = send_raw_get_over_socket(parked_port.target.port)
 
-    assert b"Docs could not start" in answer and b"supervisorctl tail docs stderr" in answer
+    assert b"Docs couldn't start" in answer and b"supervisorctl tail docs stderr" in answer
     assert f'content="{FAILED_REFRESH_SECONDS}"'.encode() in answer
     # The header makes the page's slower retry the promise a fetch sees too.
     assert f"Retry-After: {FAILED_REFRESH_SECONDS}".encode() in answer
@@ -93,7 +93,7 @@ def test_a_wake_that_raises_still_answers_the_request(closed_port: int) -> None:
     parked_port = _parked_port(closed_port, explode)
     parked_port.start()
 
-    assert b"could not start" in send_raw_get_over_socket(parked_port.target.port)
+    assert b"couldn't start" in send_raw_get_over_socket(parked_port.target.port)
 
 
 class _UnexpectedWakeError(Exception):
@@ -134,8 +134,27 @@ def test_release_before_any_connection_frees_the_port(parked_port: ParkedPort) -
     assert parked_port.is_woken is False
 
 
+def test_the_starting_page_gives_the_reason_only_for_an_app_stopped_for_having_no_windows() -> None:
+    reason = "We stopped this app because you weren't using it."
+    promise = "This page will show the app when startup finishes."
+
+    stopped_for_no_windows = parked_page_html(ParkedPageKind.STARTING, "Docs", "docs", is_stopped_for_no_windows=True)
+    stopped_otherwise = parked_page_html(ParkedPageKind.STARTING, "Docs", "docs", is_stopped_for_no_windows=False)
+
+    assert f"<p>{reason} {promise}</p>" in stopped_for_no_windows
+    assert f"<p>{promise}</p>" in stopped_otherwise
+
+
+def test_the_failed_page_says_how_to_read_the_apps_error_log() -> None:
+    page = parked_page_html(ParkedPageKind.FAILED, "Docs", "docs", is_stopped_for_no_windows=True)
+
+    assert "<h1>Docs couldn't start</h1>" in page
+    assert "To read the app's error log, run:\nsupervisorctl tail docs stderr" in page
+    assert "We stopped this app" not in page
+
+
 def test_the_response_bytes_carry_the_page_length() -> None:
-    page = parked_page_html(ParkedPageKind.STARTING, "A <b>Name</b>", "prog")
+    page = parked_page_html(ParkedPageKind.STARTING, "A <b>Name</b>", "prog", is_stopped_for_no_windows=False)
     response = parked_response_bytes(ParkedPageKind.STARTING, page)
     head, _, body = response.partition(b"\r\n\r\n")
     assert f"Content-Length: {len(page.encode())}".encode() in head
@@ -144,7 +163,7 @@ def test_the_response_bytes_carry_the_page_length() -> None:
 
 
 def test_the_response_bytes_carry_a_policy_admitting_exactly_the_pages_stylesheet() -> None:
-    page = parked_page_html(ParkedPageKind.FAILED, "Docs", "docs")
+    page = parked_page_html(ParkedPageKind.FAILED, "Docs", "docs", is_stopped_for_no_windows=False)
     head, _, _ = parked_response_bytes(ParkedPageKind.FAILED, page).partition(b"\r\n\r\n")
     style = page.split("<style>", 1)[1].split("</style>", 1)[0]
     digest = base64.b64encode(hashlib.sha256(style.encode()).digest()).decode()
@@ -154,7 +173,7 @@ def test_the_response_bytes_carry_a_policy_admitting_exactly_the_pages_styleshee
 
 @pytest.mark.frontend
 def test_every_token_the_pages_stylesheet_names_is_one_the_workspace_defines() -> None:
-    page = parked_page_html(ParkedPageKind.STARTING, "Docs", "docs")
+    page = parked_page_html(ParkedPageKind.STARTING, "Docs", "docs", is_stopped_for_no_windows=False)
     style = page.split("<style>", 1)[1].split("</style>", 1)[0]
     tokens_css = (Path(__file__).resolve().parents[5] / "libs" / "workspace_ui" / "src" / "tokens.css").read_text()
 

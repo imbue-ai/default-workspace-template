@@ -408,12 +408,12 @@ def test_a_request_past_the_wake_budget_is_answered_the_failure_page_and_starts_
 
     refused = send_raw_get_over_socket(closed_port)
 
-    assert refused.startswith(b"HTTP/1.1 503") and b"Docs could not start" in refused
+    assert refused.startswith(b"HTTP/1.1 503") and b"Docs couldn't start" in refused
     assert len(supervisor.started) == WAKE_BUDGET_COUNT
     manager.sweep_once()
     assert manager.is_app_parked("docs")
     clock.now += WAKE_BUDGET_WINDOW_SECONDS + 1
-    assert b"Docs could not start" in send_raw_get_over_socket(closed_port)
+    assert b"Docs couldn't start" in send_raw_get_over_socket(closed_port)
     assert len(supervisor.started) == WAKE_BUDGET_COUNT + 1
 
 
@@ -482,7 +482,7 @@ def test_a_wake_supervisord_refuses_is_answered_as_failed_and_awaits_no_outcome(
         refusing.sweep_once()
 
         assert refusing.is_app_parked("docs")
-        assert b"Docs could not start" in send_raw_get_over_socket(closed_port)
+        assert b"Docs couldn't start" in send_raw_get_over_socket(closed_port)
     finally:
         refusing.stop()
 
@@ -499,7 +499,7 @@ def test_a_wake_that_ends_in_fatal_re_parks_with_the_failure_page(
     assert manager.is_app_parked("docs")
     # The next request wakes it again (within the budget) and is told where to look while it waits.
     answer = send_raw_get_over_socket(closed_port)
-    assert b"Docs could not start" in answer and b"supervisorctl tail docs stderr" in answer
+    assert b"Docs couldn't start" in answer and b"supervisorctl tail docs stderr" in answer
     assert supervisor.started == ["docs", "docs"]
     # Once the app has run again, a later stop is an ordinary one and its request is answered as starting.
     supervisor.statename_by_program["docs"] = "RUNNING"
@@ -622,6 +622,46 @@ def test_a_running_app_with_no_window_is_stopped_after_the_grace_period_once_vis
     _assert_docs_stops_only_once_the_grace_elapses(manager, supervisor)
     manager.sweep_once()
     assert manager.is_app_parked("docs")
+
+
+def _stop_docs_for_having_no_window(manager: AppLifecycleManager, supervisor: FakeSupervisor) -> None:
+    """Run ``docs`` with no window past the grace period of a visited workspace, and park the port it leaves."""
+    supervisor.statename_by_program["docs"] = "RUNNING"
+    manager.mark_visited()
+    manager.sweep_once()
+    _assert_docs_stops_only_once_the_grace_elapses(manager, supervisor)
+    manager.sweep_once()
+    assert manager.is_app_parked("docs")
+
+
+def test_an_app_stopped_for_having_no_window_says_so_as_it_starts_again(
+    manager: AppLifecycleManager, closed_port: int, supervisor: FakeSupervisor
+) -> None:
+    _stop_docs_for_having_no_window(manager, supervisor)
+
+    answer = send_raw_get_over_socket(closed_port)
+
+    assert b"Starting Docs" in answer
+    assert b"We stopped this app because you weren't using it." in answer
+
+
+def test_an_app_stopped_on_purpose_gives_no_reason_as_it_starts_again(
+    manager: AppLifecycleManager, closed_port: int, supervisor: FakeSupervisor
+) -> None:
+    """The reason is the no-window rule's alone, and lasts until the app has run again: an app that rule stopped,
+    opened again, and then quit by hand starts the next time without it."""
+    _stop_docs_for_having_no_window(manager, supervisor)
+    send_raw_get_over_socket(closed_port)
+    supervisor.statename_by_program["docs"] = "RUNNING"
+    manager.sweep_once()
+    manager.stop_app("docs")
+    manager.sweep_once()
+    assert manager.is_app_parked("docs")
+
+    answer = send_raw_get_over_socket(closed_port)
+
+    assert b"Starting Docs" in answer
+    assert b"We stopped this app" not in answer
 
 
 def test_a_window_opening_within_the_grace_period_keeps_the_app(

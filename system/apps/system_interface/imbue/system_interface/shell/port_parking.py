@@ -134,32 +134,41 @@ def parked_refresh_seconds(kind: ParkedPageKind) -> int:
             assert_never(unreachable)
 
 
+_NO_WINDOWS_REASON: Final[str] = "We stopped this app because you weren't using it."
+_STARTING_PROMISE: Final[str] = "This page will show the app when startup finishes."
+
+
 @pure
-def parked_page_html(kind: ParkedPageKind, display_name: str, program: str) -> str:
+def parked_page_html(
+    kind: ParkedPageKind,
+    display_name: str,
+    program: str,
+    # Whether the workspace stopped the app for having no windows: the one stop the starting page gives a reason for.
+    is_stopped_for_no_windows: bool,
+) -> str:
     """The page the parker answers with: starting (reloading every few seconds) or could not start."""
     name = html.escape(display_name)
     match kind:
         case ParkedPageKind.STARTING:
+            detail = f"{_NO_WINDOWS_REASON} {_STARTING_PROMISE}" if is_stopped_for_no_windows else _STARTING_PROMISE
             return _PAGE_TEMPLATE.format(
                 style=_PAGE_STYLE,
                 refresh=parked_refresh_seconds(kind),
                 title=f"Starting {name}",
                 content=(
-                    '<span class="spinner" aria-hidden="true"></span>'
-                    f"<h1>Starting {name}&hellip;</h1>"
-                    "<p>The app was stopped while nothing showed it. This page opens it once it answers.</p>"
+                    f'<span class="spinner" aria-hidden="true"></span><h1>Starting {name}&hellip;</h1><p>{detail}</p>'
                 ),
             )
         case ParkedPageKind.FAILED:
             return _PAGE_TEMPLATE.format(
                 style=_PAGE_STYLE,
                 refresh=parked_refresh_seconds(kind),
-                title=f"{name} could not start",
+                title=f"{name} couldn't start",
                 # An empty href is this page's own address: following it is a new request, and so the next wake.
                 content=(
-                    f"<h1>{name} could not start</h1>"
+                    f"<h1>{name} couldn't start</h1>"
                     f"<details><summary>{_DISCLOSURE_CHEVRON}See details</summary>"
-                    "<pre>The app's program did not stay up. Its log says why:\n"
+                    "<pre>The app did not stay running after starting. To read the app's error log, run:\n"
                     f"supervisorctl tail {html.escape(program)} stderr</pre></details>"
                     '<a href="">Try again</a>'
                 ),

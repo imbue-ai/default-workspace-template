@@ -108,7 +108,9 @@ _TOKEN_MISMATCHES_SCRIPT = """
 @pytest.mark.parametrize("kind", list(ParkedPageKind))
 def test_the_parked_page_shows_whole_in_a_small_window_without_scrolling(page: Page, kind: ParkedPageKind) -> None:
     page.set_viewport_size({"width": _SMALL_WINDOW_PAGE_WIDTH, "height": _SMALL_WINDOW_PAGE_HEIGHT})
-    page.set_content(parked_page_html(kind, "Weekly sales report", "weekly-sales-report"))
+    page.set_content(
+        parked_page_html(kind, "Weekly sales report", "weekly-sales-report", is_stopped_for_no_windows=True)
+    )
     assert page.evaluate(_OVERFLOW_SCRIPT) == [0, 0]
 
 
@@ -120,7 +122,9 @@ def test_the_parked_page_shows_whole_in_a_small_window_without_scrolling(page: P
 def test_the_parked_page_wears_the_default_of_each_design_token(
     page: Page, kind: ParkedPageKind, tokens: tuple[tuple[str, str, str], ...]
 ) -> None:
-    page.set_content(parked_page_html(kind, "Weekly sales report", "weekly-sales-report"))
+    page.set_content(
+        parked_page_html(kind, "Weekly sales report", "weekly-sales-report", is_stopped_for_no_windows=True)
+    )
 
     mismatches = page.evaluate(_TOKEN_MISMATCHES_SCRIPT, [[list(row) for row in tokens], _TOKENS_CSS_PATH.read_text()])
 
@@ -128,17 +132,29 @@ def test_the_parked_page_wears_the_default_of_each_design_token(
 
 
 def test_the_starting_page_turns_a_spinner_and_the_failed_page_shows_none(page: Page) -> None:
-    page.set_content(parked_page_html(ParkedPageKind.STARTING, "Weekly sales report", "weekly-sales-report"))
+    page.set_content(
+        parked_page_html(
+            ParkedPageKind.STARTING, "Weekly sales report", "weekly-sales-report", is_stopped_for_no_windows=True
+        )
+    )
     spinner = page.locator(".spinner")
     assert spinner.is_visible()
     assert spinner.evaluate("element => getComputedStyle(element).animationName") == "spin"
 
-    page.set_content(parked_page_html(ParkedPageKind.FAILED, "Weekly sales report", "weekly-sales-report"))
+    page.set_content(
+        parked_page_html(
+            ParkedPageKind.FAILED, "Weekly sales report", "weekly-sales-report", is_stopped_for_no_windows=True
+        )
+    )
     assert page.locator(".spinner").count() == 0
 
 
 def test_the_failed_page_keeps_the_log_command_under_see_details_until_asked(page: Page) -> None:
-    page.set_content(parked_page_html(ParkedPageKind.FAILED, "Weekly sales report", "weekly-sales-report"))
+    page.set_content(
+        parked_page_html(
+            ParkedPageKind.FAILED, "Weekly sales report", "weekly-sales-report", is_stopped_for_no_windows=True
+        )
+    )
     command = page.get_by_text("supervisorctl tail weekly-sales-report stderr")
     assert not command.is_visible()
 
@@ -148,7 +164,9 @@ def test_the_failed_page_keeps_the_log_command_under_see_details_until_asked(pag
 
 
 def test_try_again_on_the_failed_page_asks_for_the_app_again(page: Page) -> None:
-    failed_page = parked_page_html(ParkedPageKind.FAILED, "Weekly sales report", "weekly-sales-report")
+    failed_page = parked_page_html(
+        ParkedPageKind.FAILED, "Weekly sales report", "weekly-sales-report", is_stopped_for_no_windows=True
+    )
     page.route(
         "http://parked.test/**",
         lambda route: route.fulfill(status=503, content_type="text/html; charset=utf-8", body=failed_page),
