@@ -24,8 +24,8 @@ from typing import Any
 from typing import Final
 
 import httpx
-from ai_integration.agy_exec import read_agy_gemini_api_key
-from ai_integration.agy_exec import read_agy_gemini_base_url
+from ai_integration.harnesses.antigravity.runner import read_agy_gemini_api_key
+from ai_integration.harnesses.antigravity.runner import read_agy_gemini_base_url
 from loguru import logger as _loguru_logger
 
 from imbue.chat.harnesses.claude.auth import MANAGED_AUTH_ENV_KEYS

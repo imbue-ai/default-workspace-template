@@ -7,13 +7,20 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final
 
+from imbue.imbue_common.frozen_model import FrozenModel
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
-from ai_integration.claude_p import run_in_own_process_group
 from ai_integration.data_types import AIEffort, AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 from ai_integration.failures import provider_call_error
 from ai_integration.harnesses.antigravity.failures import classify_agy_failure
+from ai_integration.harnesses.process import run_in_own_process_group
+from ai_integration.harnesses.runner import (
+    HarnessAnswer,
+    HarnessCompletion,
+    HarnessRunner,
+    HarnessTask,
+)
 
 _HOME_ENV_VAR: Final = "HOME"
 _PWD_ENV_VAR: Final = "PWD"
@@ -427,3 +434,60 @@ def agy_run_task(
             run_dir=agy_run_dir(working_dir, Path(scratch)),
             timeout_seconds=timeout_seconds,
         )
+
+
+def _answer(outcome: AgyRunOutcome, effort: AIEffort | None) -> HarnessAnswer:
+    return HarnessAnswer(
+        text=outcome.text,
+        usage=outcome.usage,
+        cost_usd=None,
+        model=None,
+        effort=effort,
+        raw=outcome.envelope,
+    )
+
+
+class AgyRunner(FrozenModel, HarnessRunner):
+    """agy on an account folder: a completion on its Google sign-in, a task on that or on a Gemini API key.
+
+    A completion on a Gemini API key goes through the Gemini API instead (``litellm_call``), so a runner holding
+    one runs no completion.
+    """
+
+    gemini_api_key: SecretStr | None = Field(
+        default=None,
+        description="The Gemini API key a task runs on; None for the sign-in",
+    )
+    gemini_base_url: str | None = Field(
+        default=None,
+        description="Where the key's calls go in place of Google's API; None for Google's",
+    )
+
+    def complete(self, completion: HarnessCompletion) -> HarnessAnswer:
+        if self.gemini_api_key is not None:
+            raise ProviderCallError(
+                "agy completes only on a Google sign-in; a completion on a Gemini API key goes through the Gemini API"
+            )
+        outcome = agy_complete(
+            completion.prompt,
+            system=completion.system,
+            model=completion.model,
+            account_dir=completion.account_dir,
+            timeout_seconds=completion.timeout_seconds,
+            effort=completion.effort,
+        )
+        return _answer(outcome, completion.effort)
+
+    def run_task(self, task: HarnessTask) -> HarnessAnswer:
+        outcome = agy_run_task(
+            task.prompt,
+            instructions=task.instructions,
+            model=task.model,
+            account_dir=task.account_dir,
+            gemini_api_key=self.gemini_api_key,
+            gemini_base_url=self.gemini_base_url,
+            working_dir=task.working_dir,
+            timeout_seconds=task.timeout_seconds,
+            effort=task.effort,
+        )
+        return _answer(outcome, task.effort)

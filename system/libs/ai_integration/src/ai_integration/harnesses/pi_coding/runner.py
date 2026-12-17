@@ -6,13 +6,24 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final
 
+from imbue.imbue_common.frozen_model import FrozenModel
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ai_integration.claude_p import run_in_own_process_group
 from ai_integration.data_types import AIEffort, AIUsage
-from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.errors import (
+    ModelRequiredError,
+    ProviderCallError,
+    ProviderTimeoutError,
+)
 from ai_integration.failures import provider_call_error
 from ai_integration.harnesses.pi_coding.failures import classify_pi_failure
+from ai_integration.harnesses.process import run_in_own_process_group
+from ai_integration.harnesses.runner import (
+    HarnessAnswer,
+    HarnessCompletion,
+    HarnessRunner,
+    HarnessTask,
+)
 
 PI_AGENT_DIR_ENV_VAR: Final = "PI_CODING_AGENT_DIR"
 
@@ -401,3 +412,60 @@ def pi_run_task(
             working_dir=working_dir,
             timeout_seconds=timeout_seconds,
         )
+
+
+# The effort a completion naming none runs at: pi's own default thinks
+_COMPLETION_EFFORT: Final = AIEffort.OFF
+
+
+def _answer(outcome: PiRunOutcome, effort: AIEffort | None) -> HarnessAnswer:
+    return HarnessAnswer(
+        text=outcome.text,
+        usage=outcome.usage,
+        cost_usd=outcome.cost_usd,
+        model=None,
+        effort=effort,
+        raw={"events": outcome.events},
+    )
+
+
+class PiRunner(FrozenModel, HarnessRunner):
+    """pi on an account folder's key for one provider; pi has no default model, so every run names one.
+
+    A completion naming no effort runs with thinking off, since pi's own default thinks.
+    """
+
+    provider_id: str = Field(
+        description="pi's id of the provider the key is for, e.g. groq"
+    )
+
+    def _model(self, model: str | None) -> str:
+        if model is None:
+            raise ModelRequiredError(f"a pi run on {self.provider_id} needs a model")
+        return model
+
+    def complete(self, completion: HarnessCompletion) -> HarnessAnswer:
+        effort = _COMPLETION_EFFORT if completion.effort is None else completion.effort
+        outcome = pi_complete(
+            completion.prompt,
+            system=completion.system,
+            provider_id=self.provider_id,
+            model=self._model(completion.model),
+            account_dir=completion.account_dir,
+            timeout_seconds=completion.timeout_seconds,
+            effort=effort,
+        )
+        return _answer(outcome, effort)
+
+    def run_task(self, task: HarnessTask) -> HarnessAnswer:
+        outcome = pi_run_task(
+            task.prompt,
+            instructions=task.instructions,
+            provider_id=self.provider_id,
+            model=self._model(task.model),
+            account_dir=task.account_dir,
+            working_dir=task.working_dir,
+            timeout_seconds=task.timeout_seconds,
+            effort=task.effort,
+        )
+        return _answer(outcome, task.effort)

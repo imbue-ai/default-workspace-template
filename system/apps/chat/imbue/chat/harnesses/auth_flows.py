@@ -44,8 +44,8 @@ from typing import assert_never
 
 import httpx
 import pexpect
-from ai_integration.agy_exec import GEMINI_API_KEY_ENV_VAR
-from ai_integration.agy_exec import GEMINI_BASE_URL_ENV_VAR
+from ai_integration.harnesses.antigravity.runner import GEMINI_API_KEY_ENV_VAR
+from ai_integration.harnesses.antigravity.runner import GEMINI_BASE_URL_ENV_VAR
 from loguru import logger as _loguru_logger
 from pydantic import Field
 from workspace_layout.primitives import ProviderCredentialKind

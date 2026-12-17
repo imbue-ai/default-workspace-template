@@ -2,7 +2,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from ai_integration.grok_exec import grok_environment
+from ai_integration.harnesses.grok.runner import grok_environment
 
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.grok.account_binding import GrokAccountBinding

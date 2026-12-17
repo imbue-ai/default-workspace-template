@@ -2,7 +2,7 @@ from ai_integration.account_calls import DEFAULT_PI_MODELS
 from ai_integration.account_types import ACCOUNT_TYPES, HARNESS_LABELS
 from ai_integration.ai_accounts import SUPPORTED_PROVIDER_BY_LANE
 from ai_integration.data_types import AIProvider
-from ai_integration.pi_exec import _CREDENTIAL_ENVIRONMENT_VARIABLES
+from ai_integration.harnesses.pi_coding.runner import _CREDENTIAL_ENVIRONMENT_VARIABLES
 
 _KEY_PROVIDERS = [
     key_provider

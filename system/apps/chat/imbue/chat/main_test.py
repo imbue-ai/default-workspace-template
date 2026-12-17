@@ -208,7 +208,7 @@ def test_the_ai_library_brings_no_third_party_package_into_the_chats_start_beyon
     distributions_by_module = importlib.metadata.packages_distributions()
     allowed = _distribution_closure("pydantic") | _distribution_closure("imbue-common")
 
-    assert {"ai_integration.claude_p", "ai_integration.codex_exec"} <= set(library_modules)
+    assert {"ai_integration.harnesses.claude.runner", "ai_integration.harnesses.codex.runner"} <= set(library_modules)
     assert "pydantic" in at_start
     assert {"litellm", "openai"} & _third_party_top_levels(at_start) == set()
     # imbue is a namespace several distributions share, so its modules are checked one level down.
