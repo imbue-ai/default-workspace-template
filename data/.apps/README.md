@@ -10,8 +10,8 @@ not to the user.
 
 One folder belongs to a library rather than to one app: `memory/` holds the
 `agent_memory` library's record of every change the agents made to their
-memories (`data/memories/`), which the chat app and the Memory app both read
-and write, only through that library (`system/libs/agent_memory/README.md`).
+memories (`data/memories/`), which every app that shows memories reads and
+writes, only through that library (`system/libs/agent_memory/README.md`).
 
 Everything here is in the hourly backup except two things. The backup's
 exclude patterns match at any depth, so a directory here named like a build
