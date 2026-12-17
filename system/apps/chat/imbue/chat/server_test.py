@@ -91,6 +91,8 @@ from imbue.chat.authors import AuthorStore
 from imbue.chat.authors import author_prefix
 from imbue.chat.authors import text_sha256
 from imbue.chat.background_tasks import BackgroundTaskReader
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_BLOCK
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_TEXT
 from imbue.chat.chat_fast_mode import ChatFastModeState
 from imbue.chat.chat_naming import ChatNamer
 from imbue.chat.chat_naming import chat_naming_prompt
@@ -109,10 +111,12 @@ from imbue.chat.config import Config
 from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.first_run_tree import FirstRunTreeStep
-from imbue.chat.first_run_tree import START_FEATURES_LABEL
+from imbue.chat.first_run_tree import START_LEARN_LABEL
+from imbue.chat.first_run_tree import START_SHOWCASE_LABEL
 from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.claude.activity import CLAUDE_STARTUP_READY_MARKER
 from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
+from imbue.chat.harnesses.claude.tap import PERMISSIONS_WAITING_MARKER_FILENAME
 from imbue.chat.harnesses.codex.ledger import CodexMessageLedger
 from imbue.chat.harnesses.codex.ledger import ShoulderTapResult
 from imbue.chat.harnesses.codex.live_connection import CodexConnectTimings
@@ -146,6 +150,7 @@ from imbue.chat.mock_recurring_chats_store_test import WriteLimitedRecurringChat
 from imbue.chat.models import AgentFilesInterruptResponse
 from imbue.chat.models import AgentFilesUpgrade
 from imbue.chat.models import AgentStateItem
+from imbue.chat.models import ChatPartlyDestroyedError
 from imbue.chat.models import CreateChatRequest
 from imbue.chat.models import CreatedChat
 from imbue.chat.models import HandoffPhase
@@ -172,6 +177,8 @@ from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import RecurringChatsFile
 from imbue.chat.recurring_chats import RecurringChatsStore
 from imbue.chat.request_helpers import require_program_in_the_workspace
+from imbue.chat.send_ledger import SendLedger
+from imbue.chat.send_ledger import SendStillUnderWayError
 from imbue.chat.server import COMPACT_WHILE_STOPPED_DETAIL
 from imbue.chat.server import NAME_TAKEN_RENAME_REFUSAL_KIND
 from imbue.chat.server import _DEFAULT_TAIL_COUNT
@@ -535,6 +542,7 @@ def test_subagent_route_refuses_an_agent_that_is_not_the_chats(
     matched = client.get("/api/chats/agent-123/agents/agent-123/subagents/s1/events")
     assert mismatched.status_code == 404
     assert mismatched.get_json()["detail"] == "Chat 'agent-123' has no agent 'agent-456'"
+    assert mismatched.get_json()["kind"] == "side_conversation_gone"
     assert matched.status_code == 200
     assert matched.get_json() == {"events": [], "metadata": None}
 
@@ -2313,11 +2321,10 @@ def test_send_message_codex_routes_through_the_ledger(tmp_path: Path) -> None:
     assert ledger.sent == [("hi", "m1")]
 
 
-def test_send_message_codex_returns_503_when_the_daemon_is_not_ready(tmp_path: Path) -> None:
-    """No live ledger and a failed revive surface an explicit, retryable not-ready error.
-
-    A NOT_READY send first tries to revive the agent the way ``mngr message`` does; when
-    even that fails (here: mngr cannot start it), the honest 503 stands."""
+def test_a_send_whose_agent_cannot_be_started_is_not_called_not_ready(tmp_path: Path) -> None:
+    """A NOT_READY send first tries to revive the agent the way ``mngr message`` does; when that
+    start fails (here: mngr cannot start it), nothing is starting, so the answer is an agent that
+    could not be started rather than a wait."""
     agent_id = "codex-agent-2"
     agent_info = _model_agent_info(agent_id, tmp_path, harness=HarnessType.CODEX)
     client = _codex_client(agent_info)
@@ -2333,8 +2340,30 @@ def test_send_message_codex_returns_503_when_the_daemon_is_not_ready(tmp_path: P
         patch.object(AgentManager, "get_or_create_session", return_value=_codex_session_over(None)),
     ):
         response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hi"})
-    assert response.status_code == 503
+    assert response.status_code == 500
+    body = response.get_json()
+    # Its own kind, apart from mngr's agent_unreachable (a pane that is gone), so the page offers Try again for it.
+    assert body["kind"] == "agent_start_failed"
+    assert body["user_facing_message"] == "This chat's agent couldn't be started."
+    # A start that failed is no ordinary refusal: the page offers help for it.
+    assert "routine" not in body
+    assert "no such agent" in body["detail"]
     assert started == [agent_info.name]
+
+
+def test_a_send_whose_daemon_never_comes_up_after_a_start_is_still_waking_up(tmp_path: Path) -> None:
+    agent_id = "codex-agent-21"
+    agent_info = _model_agent_info(agent_id, tmp_path, harness=HarnessType.CODEX)
+    client = _codex_client(agent_info)
+    with (
+        patch("imbue.chat.server._find_active_agent", return_value=agent_info),
+        patch("imbue.chat.server._revive_and_retry_send", lambda *args: SendOutcome.NOT_READY),
+        patch.object(AgentManager, "get_or_create_session", return_value=_codex_session_over(None)),
+    ):
+        response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hi"})
+    assert response.status_code == 503
+    assert response.get_json()["kind"] == "not_ready"
+    assert response.get_json()["user_facing_message"] == "This chat is still waking up."
 
 
 def test_send_message_codex_revives_a_stopped_agent_then_sends(tmp_path: Path) -> None:
@@ -5127,7 +5156,7 @@ def test_a_settings_change_through_either_route_is_pushed_to_every_page(app: Fla
 
 
 _ALL_NEW_CHAT_SUGGESTIONS = [
-    {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_coach", "is_recommended": False},
+    {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_request", "is_recommended": False},
     {
         "suggestion_id": "connect_data",
         "label": "Connect your data",
@@ -5351,7 +5380,7 @@ def test_launching_the_first_run_chat_by_its_first_message_is_no_second_chat(
     seeded = _first_run_chat_id(state_of(app).agent_manager)
 
     launched = client.post(
-        "/api/chats/create", json={"chat_id": seeded, "message": "See what Studio can do", "client_id": "client-1"}
+        "/api/chats/create", json={"chat_id": seeded, "message": START_LEARN_LABEL, "client_id": "client-1"}
     )
     _wait_for_creates_to_finish(state_of(app).agent_manager)
 
@@ -5511,17 +5540,17 @@ def test_a_first_run_chat_awaiting_its_first_agent_answers_its_start_suggestions
                 "suggestion_id": "start-describe",
                 "label": "Describe what you want to make",
                 "action": None,
-                "is_recommended": False,
+                "is_recommended": True,
             },
             {
-                "suggestion_id": "start-ideas",
-                "label": "Get ideas for what to make",
+                "suggestion_id": "start-showcase",
+                "label": "See what others have made",
                 "action": None,
                 "is_recommended": False,
             },
             {
-                "suggestion_id": "start-features",
-                "label": "See what Studio can do",
+                "suggestion_id": "start-learn",
+                "label": "Learn about Studio",
                 "action": None,
                 "is_recommended": False,
             },
@@ -5550,11 +5579,11 @@ def test_a_first_message_that_launches_the_first_run_chat_moves_its_tree(
     chat_id = _first_run_chat_id(manager)
     assert manager.get_first_run_tree_step(ChatId(chat_id)) is FirstRunTreeStep.START
 
-    response = client.post("/api/chats/create", json={"chat_id": chat_id, "message": "Get ideas for what to make"})
+    response = client.post("/api/chats/create", json={"chat_id": chat_id, "message": START_SHOWCASE_LABEL})
     wait_until_true(lambda: manager.get_provisional_chat(chat_id) is None, 10, "the provisional chat's completion")
 
     assert response.status_code == 201
-    assert manager.get_first_run_tree_step(ChatId(chat_id)) is FirstRunTreeStep.CATEGORIES
+    assert manager.get_first_run_tree_step(ChatId(chat_id)) is FirstRunTreeStep.DONE
 
 
 def test_a_send_held_for_the_first_run_chats_agent_moves_its_tree_and_a_refused_one_does_not(
@@ -5568,18 +5597,18 @@ def test_a_send_held_for_the_first_run_chats_agent_moves_its_tree_and_a_refused_
     chat_id = ChatId(_first_run_chat_id(manager))
 
     # Awaiting its first send, the chat has no agent to take a message through this route.
-    refused = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
+    refused = client.post(f"/api/chats/{chat_id}/message", json={"message": START_SHOWCASE_LABEL})
     step_after_the_refusal = manager.get_first_run_tree_step(chat_id)
     with manager._lock:
         manager._provisional_chats[chat_id] = manager._provisional_chats[chat_id].model_copy_update(
             to_update(manager._provisional_chats[chat_id].field_ref().phase, ProvisionalChatPhase.CREATING)
         )
-    held = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
+    held = client.post(f"/api/chats/{chat_id}/message", json={"message": START_SHOWCASE_LABEL})
 
     assert refused.status_code == 404
     assert step_after_the_refusal is FirstRunTreeStep.START
     assert held.status_code == 202
-    assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.CATEGORIES
+    assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
 
 
 def test_a_first_run_chats_tree_moves_with_a_delivered_send_and_with_an_intakes(
@@ -5594,15 +5623,16 @@ def test_a_first_run_chats_tree_moves_with_a_delivered_send_and_with_an_intakes(
     mark_first_run_seed(manager.chat_files_root / chat_id)
     write_first_run_tree(manager.chat_files_root / chat_id, FirstRunTreeStep.START, is_tour_asked=False)
 
-    sent = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
+    sent = client.post(f"/api/chats/{chat_id}/message", json={"message": START_SHOWCASE_LABEL})
     step_after_the_send = manager.get_first_run_tree_step(chat_id)
-    intake = _intake(client, message="Sales, Money, ", target="chat_selector", is_delivery_awaited=True)
+    write_first_run_tree(manager.chat_files_root / chat_id, FirstRunTreeStep.START, is_tour_asked=False)
+    intake = _intake(client, message=START_LEARN_LABEL, target="chat_selector", is_delivery_awaited=True)
 
     assert sent.status_code == 200
-    assert step_after_the_send is FirstRunTreeStep.CATEGORIES
+    assert step_after_the_send is FirstRunTreeStep.DONE
     assert intake.status_code == 200
-    assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.CONNECTORS
-    assert messenger.sent == [(chat_id, "Get ideas for what to make"), (chat_id, "Sales, Money, ")]
+    assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
+    assert messenger.sent == [(chat_id, START_SHOWCASE_LABEL), (chat_id, START_LEARN_LABEL)]
 
 
 _NO_SUGGESTIONS: Final[dict[str, Any]] = {
@@ -5980,6 +6010,8 @@ def test_create_chat_with_nothing_signed_in_is_refused_as_needing_a_provider(
     assert response.status_code == 400
     assert response.get_json() == {
         "detail": "Connect an AI provider to start chatting.",
+        "user_facing_message": "Connect an AI provider to start chatting.",
+        "routine": True,
         "kind": "no_provider_account",
     }
 
@@ -5999,8 +6031,11 @@ def test_create_chat_naming_a_signed_out_account_is_refused_in_words(
     response = client.post("/api/chats/create", json={"account_id": removed})
 
     assert response.status_code == 400
+    sentence = "The account this chat was going to start on was signed out. Choose a provider to start it on."
     assert response.get_json() == {
-        "detail": "The account this chat was going to start on was signed out. Choose a provider to start it on.",
+        "detail": sentence,
+        "user_facing_message": sentence,
+        "routine": True,
         "kind": "account_signed_out",
     }
 
@@ -6430,11 +6465,30 @@ def test_directory_with_image_extension_returns_404(client: FlaskClient, tmp_pat
 
 
 def test_nonexistent_path_is_not_a_chat_page(client: FlaskClient, tmp_path: Path) -> None:
-    """A path matching no file is not a chat page either: the chat app has no client-side routes to fall through to."""
+    """A path matching no file is not a chat page either: the chat app has no client-side routes to fall through to.
+    A browser at such an address gets a page with a way back rather than a data body."""
     response = client.get(str(tmp_path / "some" / "client" / "route"))
 
     assert response.status_code == 404
-    assert response.get_json()["detail"] == f"Nothing is served at '{tmp_path / 'some' / 'client' / 'route'}'"
+    assert response.mimetype == "text/html"
+    page = response.get_data(as_text=True)
+    assert "This page isn't part of chat." in page
+    assert 'location.assign("/")' in page
+
+
+def test_an_old_chat_address_gets_a_page_not_a_missing_chat(client: FlaskClient) -> None:
+    for old_address in ("/new", "/send"):
+        response = client.get(old_address)
+
+        assert response.status_code == 404
+        assert "This page isn't part of chat." in response.get_data(as_text=True)
+
+
+def test_an_unknown_api_path_still_answers_with_data(client: FlaskClient) -> None:
+    response = client.get("/api/not-a-route/at-all")
+
+    assert response.status_code == 404
+    assert response.get_json()["detail"] == "Nothing is served at '/api/not-a-route/at-all'"
 
 
 def test_serves_image_with_spaces_in_filename(client: FlaskClient, tmp_path: Path) -> None:
@@ -6591,11 +6645,89 @@ def test_websocket_replays_the_provisional_chats_before_the_agent_list(
 
 
 @pytest.mark.timeout(15)
+def test_a_page_that_connects_after_a_chat_was_discarded_hears_the_discard_with_the_messages_it_held(
+    app: Flask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page whose socket was down when a chat being created was deleted still learns which of its messages the chat
+    app dropped, so it can put them back in the box."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-123")
+    _register_agent(app, "agent-123", "primary", "RUNNING")
+    agent_manager = state_of(app).agent_manager
+    with agent_manager._lock:
+        agent_manager._provisional_chats[ChatId("proto-1")] = ProvisionalChat(
+            chat_id=ChatId("proto-1"), name="Chat 9", account_id="acct-1", phase=ProvisionalChatPhase.CREATING
+        )
+    agent_manager.hold_send_for_chat_being_created(ChatId("proto-1"), "m-1", "hello", HeldSendOrigin.CLIENT)
+    assert agent_manager.discard_provisional_chat("proto-1") is True
+
+    with serve_app(app) as served:
+        ws = open_ws(served, "/api/ws")
+        try:
+            first = json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT))
+            second = json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT))
+        finally:
+            close_ws(ws)
+
+    assert first["type"] == "provisional_chat_completed"
+    assert first["chat_id"] == "proto-1"
+    assert (first["success"], first["error"]) == (False, None)
+    assert [(held["message_id"], held["text"]) for held in first["held_sends"]] == [("m-1", "hello")]
+    assert second["type"] == "chats_updated"
+
+
+class _DiscardingAfterReplayReadAgentManager(AgentManager):
+    """Discards a chat once, right after a connect-time replay has read the provisional chats."""
+
+    discard_after_read: str | None = None
+
+    def get_provisional_chats(self) -> list[ProvisionalChat]:
+        provisional_chats = super().get_provisional_chats()
+        chat_id, self.discard_after_read = self.discard_after_read, None
+        if chat_id is not None:
+            self.discard_provisional_chat(chat_id)
+        return provisional_chats
+
+
+@pytest.mark.timeout(15)
+def test_a_chat_discarded_while_a_page_connects_is_replayed_as_its_record_then_its_discard(
+    config: Config, tmp_path: Path, messenger: RecordingMngrMessenger
+) -> None:
+    """A chat deleted between the replay's read of the provisional chats and its read of the discards is in both, and
+    its discard comes after its record, so the page drops the record again before the chat list ends the replay."""
+    manager = _DiscardingAfterReplayReadAgentManager.build(
+        WebSocketBroadcaster(), messenger=messenger, chat_files_root=tmp_path / "chats"
+    )
+    manager.note_agent_list_known()
+    app = create_application(build_test_state(config=config, agent_manager=manager))
+    with manager._lock:
+        manager._provisional_chats[ChatId("proto-1")] = ProvisionalChat(
+            chat_id=ChatId("proto-1"), name="Chat 9", account_id="acct-1", phase=ProvisionalChatPhase.CREATING
+        )
+    manager.hold_send_for_chat_being_created(ChatId("proto-1"), "m-1", "hello", HeldSendOrigin.CLIENT)
+    manager.discard_after_read = "proto-1"
+
+    with serve_app(app) as served:
+        ws = open_ws(served, "/api/ws")
+        try:
+            replayed = [json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT)) for _ in range(3)]
+        finally:
+            close_ws(ws)
+
+    assert [(message["type"], message.get("chat_id")) for message in replayed] == [
+        ("provisional_chat_created", "proto-1"),
+        ("provisional_chat_completed", "proto-1"),
+        ("chats_updated", None),
+    ]
+    assert [(held["message_id"], held["text"]) for held in replayed[1]["held_sends"]] == [("m-1", "hello")]
+
+
+@pytest.mark.timeout(15)
 def test_the_chat_list_a_page_connects_to_says_where_the_first_conversation_stands_and_whether_it_asked_for_the_tour(
     app: Flask, client: FlaskClient
 ) -> None:
-    """The chat root tells the shell from this, so a page that connects mid-tree, or after the tree ended asking
-    for the tour, learns it without a push."""
+    """The chat root tells the shell from this, so a page that connects mid-tree, or after an older build ended the
+    tree asking for the tour, learns it without a push."""
     chat_id = _first_run_chat_id(state_of(app).agent_manager)
 
     def replayed_chat_list() -> dict[str, Any]:
@@ -6613,7 +6745,9 @@ def test_the_chat_list_a_page_connects_to_says_where_the_first_conversation_stan
         return chat_list["is_first_conversation_pending"], chat_list["is_tour_asked_by_first_conversation"]
 
     replayed_at_the_start = replayed_chat_list()
-    state_of(app).agent_manager.advance_first_run_tree(ChatId(chat_id), START_FEATURES_LABEL)
+    write_first_run_tree(
+        state_of(app).agent_manager.chat_files_root / chat_id, FirstRunTreeStep.DONE, is_tour_asked=True
+    )
 
     assert pending_and_tour_asked(replayed_at_the_start) == (True, False)
     assert pending_and_tour_asked(replayed_chat_list()) == (False, True)
@@ -7054,8 +7188,11 @@ def test_a_converging_chat_holds_sends_answers_409_to_the_verbs_and_can_be_cance
     for suffix in ("stop", "start", "interrupt", "flush-queue", "drain-to-composer", "model"):
         refused = client.post(f"/api/chats/{first}/{suffix}", json={})
         assert refused.status_code == 409, suffix
+        sentence = "This chat is still moving to Codex. Wait for it to finish."
         assert refused.get_json() == {
-            "detail": "This chat is switching to Codex and is summarizing; wait for the switch to finish, then try again.",
+            "detail": sentence,
+            "user_facing_message": sentence,
+            "routine": True,
             "phase": "summarizing",
         }
     again = client.post(f"/api/chats/{first}/handoff", json={"account_id": "acct-openai", "message": "again"})
@@ -7163,6 +7300,11 @@ def test_the_handoff_route_refuses_the_wrong_targets_and_answers_404_for_no_chat
     own_account = client.post(f"/api/chats/{first}/handoff", json={"account_id": signed_in_account, "message": "x"})
     assert own_account.status_code == 400
     assert "already runs on account" in own_account.get_json()["detail"]
+    assert own_account.get_json()["user_facing_message"] == "This chat already runs on that account."
+    assert own_account.get_json()["routine"] is True
+    assert unknown_account.get_json()["user_facing_message"] == (
+        "That account is signed out. Sign in to it again, or pick another one."
+    )
     assert client.post(f"/api/chats/{first}/handoff/retry", json={"account_id": signed_in_account}).status_code == 400
 
 
@@ -7233,14 +7375,16 @@ def test_a_chat_restarting_on_another_account_holds_sends_refuses_the_verbs_and_
     for suffix in ("stop", "start", "interrupt", "drain-to-composer", "model"):
         refused = client.post(f"/api/chats/{first}/{suffix}", json={})
         assert refused.status_code == 409, suffix
+        sentence = "This chat is still moving to Anthropic 2 (Claude Code). Wait for it to finish."
         assert refused.get_json() == {
-            "detail": "This chat is switching to Anthropic 2 (Claude Code) and is restarting; "
-            "wait for the switch to finish, then try again.",
+            "detail": sentence,
+            "user_facing_message": sentence,
+            "routine": True,
             "phase": "restarting",
         }
     cancelled = client.post(f"/api/chats/{first}/handoff/cancel")
     assert cancelled.status_code == 409
-    assert "cannot be called off" in cancelled.get_json()["detail"]
+    assert "couldn't be called off" in cancelled.get_json()["user_facing_message"]
     listed = client.get("/api/chats").get_json()["chats"]
     assert [
         (chat["status"], chat["handoff"]["kind"], chat["handoff"]["phase"], chat["handoff"]["target_label"])
@@ -7299,10 +7443,11 @@ def test_the_switch_route_rebinds_a_chat_to_an_account_on_its_own_lane(tmp_path:
     messenger = manager._messenger
     assert isinstance(messenger, RecordingMngrMessenger)
     wait_for(lambda: (first, "Carry on here") in messenger.sent, timeout=5.0)
-    assert messenger.sent == [
+    assert [(agent, text.split("\n", 1)[0]) for agent, text in messenger.sent] == [
         (first, "/model sonnet[1m]"),
         (first, "/effort medium"),
         (first, "/fast off"),
+        (first, "<account-switch-note>"),
         (first, "Carry on here"),
     ]
     # The chat still reads its transcript, now from the new account's folder.
@@ -7790,6 +7935,319 @@ def test_intake_apply_for_a_chat_destroyed_meanwhile_is_not_found(
     assert client.get(f"/api/chats/intakes/{token}").status_code == 404
 
 
+def _client_with_a_tracked_chat(
+    messenger: RecordingMngrMessenger, agent_id: str, *, is_agent_list_known: bool = True
+) -> FlaskClient:
+    manager = AgentManager.build(WebSocketBroadcaster(), messenger=messenger)
+    if is_agent_list_known:
+        manager.note_agent_list_known()
+    with manager._lock:
+        manager._agents[agent_id] = AgentStateItem(
+            id=agent_id, name="Chat-9", state="RUNNING", labels={}, work_dir=None
+        )
+    return create_application(build_test_state(agent_manager=manager)).test_client()
+
+
+def test_a_refused_send_with_no_reason_keeps_mngrs_words_as_details_for_the_page_to_word(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    agent_id = "agent-00000000000000000000000000000741"
+    messenger = RecordingMngrMessenger(
+        succeeds=False, failure_reason="The send reached no agent, and mngr gave no reason.", failure_kind="unknown"
+    )
+    client = _client_with_a_tracked_chat(messenger, agent_id)
+
+    response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hello"})
+
+    assert response.status_code == 500
+    assert response.get_json() == {"detail": "The send reached no agent, and mngr gave no reason.", "kind": "unknown"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "sentence", "is_routine"),
+    [
+        ("input_blocked", "The agent is waiting on something in its terminal. Answer it there.", True),
+        ("agent_unreachable", "The agent isn't running and didn't start.", False),
+        ("not_ready", "The agent isn't ready for messages yet.", True),
+        ("state_unknown", "Couldn't reach the agent just now.", False),
+        ("agent_not_found", "Couldn't find the agent.", False),
+        ("not_submitted", "The agent didn't take your message.", False),
+    ],
+)
+def test_a_send_mngr_refused_says_what_its_kind_means_with_mngrs_words_as_details(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, sentence: str, is_routine: bool
+) -> None:
+    """An agent waiting on its terminal or still starting is the chat working as it should; any other refusal owes
+    the person help, so it carries no ``routine``."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    agent_id = "agent-00000000000000000000000000000742"
+    messenger = RecordingMngrMessenger(succeeds=False, failure_reason="mngr's own words", failure_kind=kind)
+    client = _client_with_a_tracked_chat(messenger, agent_id)
+
+    body = client.post(f"/api/chats/{agent_id}/message", json={"message": "hello"}).get_json()
+
+    routine_flag = {"routine": True} if is_routine else {}
+    assert body == {"detail": "mngr's own words", "user_facing_message": sentence, "kind": kind} | routine_flag
+
+
+def test_an_unconfirmed_send_leaves_the_wording_to_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The page words an unconfirmed send itself, with its own title and Send again; mngr's diagnostics are details."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    agent_id = "agent-00000000000000000000000000000747"
+    messenger = RecordingMngrMessenger(
+        succeeds=False, failure_reason="pane content: hello", failure_kind="submission_unconfirmed"
+    )
+    client = _client_with_a_tracked_chat(messenger, agent_id)
+
+    body = client.post(f"/api/chats/{agent_id}/message", json={"message": "hello"}).get_json()
+
+    assert body == {"detail": "pane content: hello", "kind": "submission_unconfirmed"}
+
+
+def test_a_send_repeated_while_the_first_is_still_on_its_way_is_unconfirmed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first send may still deliver the message, so the page must not offer a restart or a plain retry."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    agent_id = "agent-00000000000000000000000000000748"
+    client = _client_with_a_tracked_chat(RecordingMngrMessenger(), agent_id)
+
+    with patch.object(SendLedger, "send_once", side_effect=SendStillUnderWayError("still on its way")):
+        response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hello", "message_id": "m-1"})
+
+    assert response.status_code == 503
+    assert response.get_json() == {"detail": "The message is still on its way.", "kind": "submission_unconfirmed"}
+
+
+def test_a_send_to_a_chat_that_is_gone_says_so_and_names_the_case() -> None:
+    manager = AgentManager.build(WebSocketBroadcaster(), messenger=RecordingMngrMessenger())
+    manager.note_agent_list_known()
+    client = create_application(build_test_state(agent_manager=manager)).test_client()
+    chat_id = "agent-00000000000000000000000000000743"
+
+    response = client.post(f"/api/chats/{chat_id}/message", json={"message": "hello"})
+
+    assert response.status_code == 404
+    assert response.get_json() == {
+        "detail": f"Chat '{chat_id}' not found",
+        "user_facing_message": (
+            "This chat is no longer here. It was deleted. Your message is still in the box, so you can paste it into "
+            "a new chat."
+        ),
+        "routine": True,
+        "kind": "chat_gone",
+    }
+
+
+def test_before_the_agent_list_is_read_a_send_is_told_the_workspace_is_still_starting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    agent_id = "agent-00000000000000000000000000000744"
+    client = _client_with_a_tracked_chat(RecordingMngrMessenger(), agent_id, is_agent_list_known=False)
+
+    body = client.post(f"/api/chats/{agent_id}/message", json={"message": "hello"}).get_json()
+
+    assert body["kind"] == "chat_starting"
+    assert body["user_facing_message"] == "This workspace is still starting up."
+    assert body["routine"] is True
+
+
+def _failing_agent_listing() -> list[AgentInfo]:
+    """An agent listing that fails, as ``mngr list`` does when it cannot list."""
+    raise MngrError("mngr list failed")
+
+
+def test_a_failed_first_listing_with_no_observer_is_told_apart_from_the_start_up_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    manager = AgentManager.build(
+        WebSocketBroadcaster(), messenger=RecordingMngrMessenger(), agent_lister=_failing_agent_listing
+    )
+    manager.start_without_observe()
+    client = create_application(build_test_state(agent_manager=manager)).test_client()
+
+    response = client.post("/api/chats/agent-00000000000000000000000000000745/message", json={"message": "hello"})
+
+    assert response.status_code == 503
+    assert response.get_json()["kind"] == "agent_list_unreadable"
+    assert response.get_json()["user_facing_message"] == "Chat couldn't load this workspace's chats."
+    assert "routine" not in response.get_json()
+
+
+def test_an_intake_before_the_agent_list_is_read_says_chat_is_still_starting_and_to_send_it_again_soon() -> None:
+    """The sentence leaves when to send it again to ``retry_advice``, so a caller whose own Try again is beside it
+    does not say it twice."""
+    manager = AgentManager.build(WebSocketBroadcaster())
+    test_client = create_application(build_test_state(agent_manager=manager)).test_client()
+
+    response = test_client.post("/api/chats/intake", json={"message": "hi", "target": "new_chat"})
+
+    assert response.status_code == 503
+    assert response.get_json() == {
+        "detail": "The chat app has not read its agent list from mngr yet; try again shortly.",
+        "user_facing_message": "Chat is still starting in this workspace.",
+        "routine": True,
+        "kind": "chat_starting",
+        "retry_advice": "soon",
+    }
+
+
+def test_an_intake_whose_agent_list_cannot_be_read_advises_no_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    manager = AgentManager.build(
+        WebSocketBroadcaster(), messenger=RecordingMngrMessenger(), agent_lister=_failing_agent_listing
+    )
+    manager.start_without_observe()
+    test_client = create_application(build_test_state(agent_manager=manager)).test_client()
+
+    response = test_client.post("/api/chats/intake", json={"message": "hi", "target": "new_chat"})
+
+    assert response.status_code == 503
+    assert response.get_json()["kind"] == "agent_list_unreadable"
+    assert "retry_advice" not in response.get_json()
+
+
+def test_an_intake_its_chat_would_not_take_advises_sending_it_again_now(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    agent_id = "agent-00000000000000000000000000000750"
+    messenger = RecordingMngrMessenger(succeeds=False, failure_reason="mngr's own words", failure_kind="not_submitted")
+    client = _client_with_a_tracked_chat(messenger, agent_id)
+
+    response = _intake(client, message="hi", target="chat", chat_id=agent_id, is_delivery_awaited=True)
+
+    assert response.status_code == 500
+    assert response.get_json() == {
+        "detail": "mngr's own words",
+        "user_facing_message": "Chat couldn't take this.",
+        "kind": "not_submitted",
+        "retry_advice": "now",
+    }
+
+
+def test_an_intake_for_a_chat_that_is_gone_asks_for_another_chat(client: FlaskClient) -> None:
+    response = _intake(client, message="hi", target="chat", chat_id="agent-nobody")
+
+    assert response.status_code == 404
+    assert response.get_json()["user_facing_message"] == (
+        "That chat is no longer here. Pick another chat, or start a new one."
+    )
+
+
+def test_an_intake_sent_to_a_chat_whose_account_was_signed_out_says_so_rather_than_asking_for_a_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent_id = "agent-00000000000000000000000000000749"
+    client, messenger = _client_with_account_labeled_chat(tmp_path, monkeypatch, agent_id, "signed-out-account-8813")
+
+    response = _intake(client, message="hi", target="chat", chat_id=agent_id, is_delivery_awaited=True)
+
+    assert response.status_code == 409
+    body = response.get_json()
+    assert body["kind"] == "account_signed_out"
+    assert body["user_facing_message"] == (
+        "You signed out of the account this chat runs on. Choose a provider to continue it on."
+    )
+    assert body["routine"] is True
+    assert "retry_advice" not in body
+    assert messenger.sent == []
+
+
+def test_an_unexpected_exception_keeps_the_exception_as_detail_and_leaves_the_wording_to_the_page(
+    client: FlaskClient,
+) -> None:
+    with patch("imbue.chat.server._find_active_agent", side_effect=RuntimeError("boom in the route")):
+        response = client.post("/api/chats/agent-00000000000000000000000000000746/start", json={})
+
+    assert response.status_code == 500
+    # No sentence of its own: each page names what failed, and the reader says it owes help.
+    assert response.get_json() == {"detail": "Internal server error: boom in the route"}
+
+
+def test_a_refused_create_says_what_to_do_for_its_cause(
+    client: FlaskClient, app: Flask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-123")
+    _register_agent(app, "agent-123", "primary", "RUNNING")
+
+    unusable_name = client.post("/api/chats/create", json={"name": "!!!"})
+    gone_account = client.post("/api/chats/create", json={"account_id": "acct-removed-earlier"})
+    relaunch_renamed = client.post(
+        "/api/chats/create", json={"chat_id": "agent-00000000000000000000000000000747", "name": "Renamed"}
+    )
+
+    assert unusable_name.status_code == 400
+    assert unusable_name.get_json()["user_facing_message"] == "Pick a name with at least one letter or number."
+    assert unusable_name.get_json()["routine"] is True
+    assert "no usable characters" in unusable_name.get_json()["detail"]
+    assert gone_account.get_json()["user_facing_message"] == (
+        "The account this chat was going to start on was signed out. Choose a provider to start it on."
+    )
+    assert gone_account.get_json()["kind"] == "account_signed_out"
+    assert relaunch_renamed.status_code == 400
+    assert relaunch_renamed.get_json()["user_facing_message"] == "This chat couldn't be started."
+    assert "routine" not in relaunch_renamed.get_json()
+    assert "a launch cannot rename" in relaunch_renamed.get_json()["detail"]
+
+
+def test_a_delete_that_removed_the_agents_but_not_the_folder_says_the_chat_may_come_back(client: FlaskClient) -> None:
+    chat_id = "agent-00000000000000000000000000000748"
+    agent_info = _agent_info(agent_id=chat_id, name="half-gone")
+    with (
+        patch("imbue.chat.server._find_active_agent", return_value=agent_info),
+        patch.object(
+            AgentManager,
+            "destroy_chat",
+            side_effect=ChatPartlyDestroyedError("Destroyed the agents of chat, but its folder could not be removed"),
+        ),
+    ):
+        response = client.post(f"/api/chats/{chat_id}/destroy")
+
+    assert response.status_code == 500
+    assert response.get_json()["kind"] == "partly_deleted"
+    assert "If the chat comes back later, delete it again." in response.get_json()["user_facing_message"]
+    assert "routine" not in response.get_json()
+
+
+def test_a_tap_refused_while_a_permission_request_waits_says_to_answer_it(client: FlaskClient, tmp_path: Path) -> None:
+    state_dir, config_dir = _claude_tap_dirs(tmp_path)
+    (state_dir / PERMISSIONS_WAITING_MARKER_FILENAME).write_text("")
+    agent_info = _agent_info(agent_state_dir=state_dir, claude_config_dir=config_dir)
+    watcher = _FakeClaudeTapWatcher([[{"queued_id": "q1", "content": "hi"}]])
+    with (
+        patch("imbue.chat.server._find_active_agent", return_value=agent_info),
+        patch.object(ChatAppState, "get_or_create_watcher", return_value=watcher),
+    ):
+        response = client.post("/api/chats/agent-123/shoulder-tap-atomic")
+
+    assert response.status_code == 409
+    assert response.get_json()["kind"] == "permissions_waiting"
+    assert response.get_json()["user_facing_message"] == (
+        "This chat is waiting on a permission request. Answer it first."
+    )
+    assert response.get_json()["routine"] is True
+
+
+def test_deleting_a_chat_whose_create_failed_drops_it(app: Flask) -> None:
+    manager = state_of(app).agent_manager
+    manager.note_agent_list_known()
+    seed_failed_chat(manager, ChatId("failed-1"), "Chat 1")
+    client = app.test_client()
+
+    response = client.post("/api/chats/failed-1/destroy")
+
+    assert response.status_code == 200
+    assert manager.get_provisional_chat("failed-1") is None
+    assert client.post("/api/chats/failed-1/destroy").status_code == 404
+
+
 def _manager_with_known_agents() -> tuple[AgentManager, RecordingMngrMessenger]:
     messenger = RecordingMngrMessenger()
     manager = AgentManager.build(WebSocketBroadcaster(), messenger=messenger)
@@ -7857,6 +8315,7 @@ def test_a_compact_command_before_the_first_reply_is_declined_and_not_sent(
         assert response.get_json() == {
             "detail": "Nothing to compact yet.",
             "user_facing_message": "Nothing to compact yet.",
+            "routine": True,
             "kind": "nothing_to_compact",
         }
         assert messenger.sent == []
@@ -8027,6 +8486,7 @@ def test_a_compact_command_with_nothing_to_compact_is_declined_without_asking_mn
         assert response.get_json() == {
             "detail": "Nothing to compact yet.",
             "user_facing_message": "Nothing to compact yet.",
+            "routine": True,
             "kind": "nothing_to_compact",
         }
         assert messenger.compactions == []
@@ -8065,6 +8525,7 @@ def test_a_compact_command_while_the_agent_cannot_compact_is_declined_without_as
         assert response.get_json() == {
             "detail": detail,
             "user_facing_message": detail,
+            "routine": True,
             "kind": COMPACT_UNAVAILABLE_SEND_FAILURE_KIND,
         }
         assert messenger.compactions == []
@@ -8097,8 +8558,10 @@ def test_a_compaction_mngr_did_not_start_leaves_no_compaction_showing(
         agent_id,
     ):
         assert response.status_code == status_code
-        declined = {"user_facing_message": failure.reason} if status_code == 409 else {}
-        assert response.get_json() == {"detail": failure.reason, **declined, "kind": failure.kind}
+        body = response.get_json()
+        assert (body["detail"], body["kind"]) == (failure.reason, failure.kind)
+        if status_code == 409:
+            assert body["user_facing_message"] == failure.reason
         assert messenger.compactions == [(agent_id, None)]
         assert agent_id not in manager._compaction_pending_by_agent
 
@@ -8419,6 +8882,109 @@ def test_the_owners_messages_are_never_prefixed_and_only_a_pages_are_annotated(
         ("user:user-owner-9c21", text_sha256("two")),
         ("owner", text_sha256("three")),
     ]
+
+
+def test_the_build_app_request_reaches_the_agent_behind_the_block_that_asks_for_its_reply(
+    app: Flask, messenger: RecordingMngrMessenger
+) -> None:
+    """The checklist's request, typed or sent from outside a chat page, goes behind the block; any other words go as
+    they are. A page's send is annotated with the text as delivered, which is what the transcript records."""
+    agent_id = "agent-00000000000000000000000000000036"
+    seed_agent_state(state_of(app).agent_manager, agent_id, name="Chat-36")
+    client = app.test_client()
+
+    client.post(
+        f"/api/chats/{agent_id}/message",
+        json={"message": BUILD_APP_REQUEST_TEXT, "message_id": "m-1"},
+        headers=_identity_header(_OWNER_ACCOUNT),
+    )
+    client.post(f"/api/chats/{agent_id}/message", json={"message": "Can you help me build an app? A todo list."})
+    client.post(
+        "/api/chats/intake",
+        json={"message": BUILD_APP_REQUEST_TEXT, "target": "chat", "chat_id": agent_id, "is_delivery_awaited": True},
+    )
+
+    delivered = f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"
+    assert messenger.sent == [
+        (agent_id, delivered),
+        (agent_id, "Can you help me build an app? A todo list."),
+        (agent_id, delivered),
+    ]
+    (annotation,) = state_of(app).authors.annotations(ChatId(agent_id))
+    assert (annotation.message_id, annotation.text_sha256) == ("m-1", text_sha256(delivered))
+
+
+def test_a_visitors_build_app_request_reaches_the_agent_prefixed_ahead_of_the_block(
+    app: Flask, messenger: RecordingMngrMessenger
+) -> None:
+    """The page reads the words behind the prefix, so the block follows it, and the annotation that names the visitor
+    hashes the whole of what was delivered."""
+    agent_id = "agent-00000000000000000000000000000037"
+    seed_agent_state(state_of(app).agent_manager, agent_id, name="Chat-37")
+    client = app.test_client()
+
+    client.post(
+        f"/api/chats/{agent_id}/message",
+        json={"message": BUILD_APP_REQUEST_TEXT, "message_id": "m-1"},
+        headers=_identity_header(_VISITOR),
+    )
+
+    delivered = f"[from: bob] {BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"
+    assert messenger.sent == [(agent_id, delivered)]
+    (annotation,) = state_of(app).authors.annotations(ChatId(agent_id))
+    assert (str(annotation.author), annotation.text_sha256) == (_VISITOR_KEY, text_sha256(delivered))
+
+
+def test_a_build_app_request_held_for_a_chat_being_created_is_listed_as_its_words() -> None:
+    """The agent the chat gets is handed the block; every page is shown the request's words alone."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    manager, client = _creating_chat_and_client(chat_id)
+
+    client.post(f"/api/chats/{chat_id}/message", json={"message": BUILD_APP_REQUEST_TEXT, "message_id": "m-1"})
+
+    proto = manager.get_provisional_chat(chat_id)
+    assert proto is not None
+    assert [held.text for held in proto.held_sends] == [f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"]
+    (shown,) = manager.get_provisional_chats_as_shown()
+    replayed = provisional_chat_created_message(shown)
+    assert [{key: held[key] for key in ("text", "display", "display_body")} for held in replayed["held_sends"]] == [
+        {
+            "text": f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}",
+            "display": DisplayKind.PROMPT_WITH_CONTEXT.value,
+            "display_body": BUILD_APP_REQUEST_TEXT,
+        }
+    ]
+
+
+def test_stop_hands_a_held_build_app_request_back_to_the_composer_as_its_words() -> None:
+    """The agent would have been handed the block; the composer gets the words the user sent."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    _manager, client = _creating_chat_and_client(chat_id)
+    client.post(f"/api/chats/{chat_id}/message", json={"message": "first", "message_id": "m-1"})
+    client.post(f"/api/chats/{chat_id}/message", json={"message": BUILD_APP_REQUEST_TEXT, "message_id": "m-2"})
+
+    response = client.post(f"/api/chats/{chat_id}/drain-to-composer")
+
+    assert response.get_json() == {"block": f"first\n{BUILD_APP_REQUEST_TEXT}"}
+
+
+@pytest.mark.parametrize("route", ["drain-to-composer", "shoulder-tap-atomic"])
+def test_a_queued_build_app_request_handed_back_to_the_composer_comes_back_as_its_words(
+    tmp_path: Path, route: str
+) -> None:
+    """Stop's interrupt and a shoulder tap whose resend failed both hand the queue back for the composer."""
+    agent_id = "codex-agent-11"
+    agent_info = _model_agent_info(agent_id, tmp_path, harness=HarnessType.CODEX)
+    queue = f"fix the header\n{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"
+    ledger = _FakeCodexLedger(interrupt_block=queue, tap_returned_block=queue)
+    client = _codex_client(agent_info)
+    with (
+        patch("imbue.chat.server._find_active_agent", return_value=agent_info),
+        patch.object(AgentManager, "get_or_create_session", return_value=_codex_session_over(ledger)),
+    ):
+        response = client.post(f"/api/chats/{agent_id}/{route}")
+
+    assert response.get_json()["block"] == f"fix the header\n{BUILD_APP_REQUEST_TEXT}"
 
 
 def test_a_visitors_send_to_a_chat_the_app_does_not_know_is_refused_with_nothing_written(app: Flask) -> None:
@@ -9924,7 +10490,7 @@ def test_a_recurrence_call_before_mngrs_agents_are_read_is_answered_503_and_star
         manager.stop()
 
     assert response.status_code == 503
-    assert list(response.get_json()) == ["detail"]
+    assert response.get_json()["kind"] == "chat_starting"
     assert store.read().chats == {} and not argv_log.exists()
 
 
@@ -10803,7 +11369,7 @@ def test_reading_or_removing_a_key_before_mngrs_agents_are_read_is_answered_503_
         manager.stop()
 
     assert response.status_code == 503
-    assert list(response.get_json()) == ["detail"]
+    assert response.get_json()["kind"] == "chat_starting"
     assert RecurringChatKey(_RECURRING_KEY) in store.read().chats
 
 

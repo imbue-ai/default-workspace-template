@@ -3,7 +3,9 @@ import shlex
 import threading
 import time
 from collections.abc import Callable
+from collections.abc import Collection
 from collections.abc import Generator
+from collections.abc import Iterable
 from collections.abc import Mapping
 from collections.abc import Sequence
 from concurrent.futures import FIRST_COMPLETED
@@ -29,14 +31,15 @@ from oom_priority.bands import set_oom_score_adj
 from oom_priority.registry import live_pids_by_agent_id
 from pydantic import Field
 from workspace_layout.client import DisconnectedShell
+from workspace_layout.primitives import FirstChatSuggestionId
 from workspace_layout.primitives import ParticipantKey
 
 from imbue.chat.account_labels import ACCOUNT_LABEL_KEY
 from imbue.chat.account_labels import account_id_of
 from imbue.chat.accounts import Account
 from imbue.chat.accounts import AccountError
+from imbue.chat.accounts import AccountSignedOutError
 from imbue.chat.accounts import NoAccountsError
-from imbue.chat.accounts import UnknownAccountError
 from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import account_label_for
 from imbue.chat.accounts import choose_default_account
@@ -195,8 +198,10 @@ from imbue.chat.first_run_tree import FirstConversationState
 from imbue.chat.first_run_tree import FirstRunTree
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import next_first_run_tree
+from imbue.chat.first_run_tree import picked_first_run_suggestion
 from imbue.chat.first_run_tree import read_first_run_tree
 from imbue.chat.first_run_tree import write_first_run_tree
+from imbue.chat.harnesses.account_binding import AccountLaneUnavailableError
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.activity import HarnessActivityTracker
 from imbue.chat.harnesses.agent_file_poll import AgentFilePoller
@@ -262,10 +267,13 @@ from imbue.chat.models import BackgroundTaskSnapshot
 from imbue.chat.models import ChatAccountBinding
 from imbue.chat.models import ChatConvergingError
 from imbue.chat.models import ChatCreationOutcome
+from imbue.chat.models import ChatPartlyDestroyedError
 from imbue.chat.models import ChatSegmentInfo
 from imbue.chat.models import ChatSnapshot
+from imbue.chat.models import ConnectReplay
 from imbue.chat.models import CreatedChat
 from imbue.chat.models import CurrentRecurrence
+from imbue.chat.models import DiscardedChat
 from imbue.chat.models import DisplayDecisionFields
 from imbue.chat.models import HandoffError
 from imbue.chat.models import HandoffPhase
@@ -326,6 +334,10 @@ from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_TITLE
 from imbue.chat.sign_in_notices import SignInFailureNotices
 from imbue.chat.suggestion_store import ChatSuggestionStore
 from imbue.chat.suggestions import ChatSuggestions
+from imbue.chat.worker_labels import AGENT_CREATED_LABEL_KEY
+from imbue.chat.worker_labels import CHAT_ID_LABEL_KEY
+from imbue.chat.worker_labels import LEAD_AGENT_LABEL
+from imbue.chat.worker_labels import WORKER_LAUNCH_LABEL_KEYS
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.concurrency_group.concurrency_group import ConcurrencyGroup
 from imbue.concurrency_group.errors import ConcurrencyGroupError
@@ -375,7 +387,7 @@ APP_OWNED_LABEL_KEYS: Final[frozenset[str]] = frozenset(
         "display_name",
         ACCOUNT_LABEL_KEY,
         "project",
-        "chat_id",
+        CHAT_ID_LABEL_KEY,
         "chat_seq",
         "autocompact",
         RECURRENCE_ID_LABEL_KEY,
@@ -387,6 +399,16 @@ APP_OWNED_LABEL_KEYS: Final[frozenset[str]] = frozenset(
 # create that takes this long has hung past every readiness budget in the template.
 CHAT_CREATION_WAIT_TIMEOUT_SECONDS: Final[float] = 300.0
 
+NO_USABLE_NAME_CHARACTERS_SENTENCE: Final[str] = "Pick a name with at least one letter or number."
+# What a switch refused for a chat that cannot move to the picked account says; the dialog offers a new chat there.
+CANNOT_MOVE_TO_ACCOUNT_SENTENCE: Final[str] = (
+    "This chat can't be moved to that account. Start a new chat on it instead."
+)
+CANNOT_MOVE_TO_ACCOUNT_KIND: Final[str] = "cannot_move_to_account"
+# A cancel of a switch that already finished or was called off: nothing failed.
+NOTHING_TO_CANCEL_SENTENCE: Final[str] = "This chat has already finished moving. There's nothing to cancel."
+NOTHING_TO_CANCEL_KIND: Final[str] = "nothing_to_cancel"
+
 _DEFAULT_MNGR_BINARY = "mngr"
 # The production messenger: a stateless, frozen value whose discover/send are the
 # real mngr calls, so one shared instance is the default for every built manager.
@@ -397,6 +419,9 @@ _DEFAULT_MESSENGER: Final[MngrMessenger] = MngrMessenger()
 # have one yet (see ``_reconnect_pending_sessions``). Also bounds the service's idle wake-up
 # rate, which costs ~3x under gVisor.
 _SESSION_SWEEP_INTERVAL_SECONDS: Final[float] = 10.0
+# How long a page that connects is told of a chat deleted while it was created, with the messages dropped with it:
+# far longer than a page's socket stays down while the page is still open.
+_DISCARD_REPLAYED_SECONDS: Final[float] = 15 * 60.0
 
 # How long after starting the main chat's stopped agent another start is not tried, so one that fails (or that
 # the observe stream has not caught up with yet) is not retried on every chat-list push.
@@ -409,6 +434,10 @@ _MAIN_CHAT_WAKE_TIMEOUT_SECONDS: Final[float] = 60.0
 # host), so they are short local operations -- but they run inside a request the
 # user is waiting on, so they are bounded rather than left to hang.
 _RENAME_TIMEOUT_SECONDS: Final[float] = 30.0
+# What the note of a switch calls the account the chat moved off when the account store no longer lists it.
+_UNLISTED_ACCOUNT_LABEL: Final[str] = "an account no longer signed in"
+# What it calls the account of an agent that ran on none (a room).
+_NO_ACCOUNT_LABEL: Final[str] = "no account"
 
 # How far back a resend looks for the turn a failure refused: the user's message and the failure
 # answering it sit at the very end of the transcript, a few events at most.
@@ -524,7 +553,11 @@ def explicit_chat_name(requested_name: str) -> str:
     """
     explicit_name = requested_name.strip()
     if explicit_name and not canonical_agent_name(explicit_name):
-        raise AgentCreationError(f"Chat name '{explicit_name}' contains no usable characters")
+        raise AgentCreationError(
+            f"Chat name '{explicit_name}' contains no usable characters",
+            NO_USABLE_NAME_CHARACTERS_SENTENCE,
+            is_routine=True,
+        )
     return explicit_name
 
 
@@ -580,6 +613,7 @@ def _build_chat_create_command(
     extra_labels: Sequence[str] = (),
     create_template: CreateTemplate = CHAT_ROLE_TEMPLATE,
     recurrence: RecurrenceMembership | None = None,
+    work_dir: Path | None = None,
 ) -> list[str]:
     """Build the ``mngr create`` argv for a chat's agent on a given harness.
 
@@ -593,7 +627,8 @@ def _build_chat_create_command(
     ``MINDS_CHAT_ID`` names the chat the agent belongs to in its env file, so the agent and
     every skill it runs can address the chat rather than themselves. An agent of a recurrence carries
     ``recurrence_id`` beside it, as a label and a variable, and the recurrence's number as the label
-    ``recurrence_seq``.
+    ``recurrence_seq``. A worker's successor (``create_template`` ``worker``) runs in place in ``work_dir``, the
+    retiring worker's worktree, and is not ``user_created``.
 
     Pure: argv assembly only, so the repo<->mngr CLI contract is testable against the
     live CLI without constructing an ``AgentManager`` or running a subprocess (see
@@ -625,8 +660,8 @@ def _build_chat_create_command(
         ),
         # Tags this as a user-created agent so the OOM launch wrapper puts it in the
         # dynamic chat band (re-tagged from live UI engagement), not the worker band.
-        "--label",
-        "user_created=true",
+        *(() if create_template is CreateTemplate.WORKER else ("--label", "user_created=true")),
+        *(() if work_dir is None else ("--source", f":{work_dir}")),
         # The name the user sees. Its canonical form is the agent name above --
         # the pairing newer mngr enforces -- and it is what ``mngr list`` and
         # the workspace's own surfaces show.
@@ -793,6 +828,8 @@ def _with_display_decision(message: _DecidedT, decision: MessageDisplay | None) 
         to_update(message.field_ref().display, decision.display),
         to_update(message.field_ref().display_label, decision.display_label),
         to_update(message.field_ref().display_body, decision.display_body),
+        to_update(message.field_ref().resolution, decision.resolution),
+        to_update(message.field_ref().display_details, decision.display_details),
     )
 
 
@@ -1165,7 +1202,7 @@ def _filed_permission_request_id(event: Mapping[str, Any]) -> str | None:
 def _is_person_agent_chat(agent: AgentStateItem) -> bool:
     """Whether a listed chat on ``agent`` is one a person talks to an agent in: no agent started it, and it is
     not a room."""
-    return agent.labels.get("agent_created") != "true" and agent.harness is not HarnessType.ROOM
+    return agent.labels.get(AGENT_CREATED_LABEL_KEY) != "true" and agent.harness is not HarnessType.ROOM
 
 
 @pure
@@ -1294,15 +1331,19 @@ def _resolve_switch_target(account_id: str, kind: ChatKind) -> _SwitchTarget:
     try:
         account = resolve_account(account_id)
     except AccountError as e:
-        raise HandoffError(str(e)) from e
+        raise HandoffError(str(e), e.user_facing_message, is_routine=e.is_routine) from e
     harness = harness_for(account)
     if harness is None:
-        raise HandoffError(f"Account {account_id} is on a lane this build does not have")
+        raise HandoffError(
+            f"Account {account_id} is on a lane this build does not have",
+            AccountLaneUnavailableError.user_facing_message,
+            is_routine=AccountLaneUnavailableError.is_routine,
+        )
     # Numbered among the accounts on lanes this build has, so the lane check comes first.
     try:
         label = account_label_for(account_id)
     except AccountError as e:
-        raise HandoffError(str(e)) from e
+        raise HandoffError(str(e), e.user_facing_message, is_routine=e.is_routine) from e
     return _SwitchTarget(account=account, harness=harness, label=label)
 
 
@@ -1384,6 +1425,63 @@ def _target_label_of(transition: ChatHandoffRecord | ChatRebindRecord) -> str:
 def _converging_detail_of(transition: ChatHandoffRecord | ChatRebindRecord) -> str:
     """The 409's ``detail`` for a chat converging on ``transition``."""
     return converging_detail(transition.phase, _target_label_of(transition))
+
+
+@pure
+def workers_on_account(
+    agents: Iterable[AgentStateItem], lead_ids: Collection[str], account_id: str
+) -> tuple[str, ...]:
+    """The sorted names of the workers whose ``lead_agent`` is one of ``lead_ids`` and that run on ``account_id``.
+
+    A worker stopped on purpose, or an archived member of its own chat (each carries ``archived_at``), is left
+    out: neither is expected to run again.
+    """
+    if not account_id:
+        return ()
+    return tuple(
+        sorted(
+            agent.name
+            for agent in agents
+            if agent.labels.get(AGENT_CREATED_LABEL_KEY) == "true"
+            and agent.labels.get(LEAD_AGENT_LABEL) in lead_ids
+            and not agent.labels.get(ARCHIVED_AT_LABEL_KEY)
+            and account_id_of(agent.harness, agent.labels) == account_id
+        )
+    )
+
+
+def switch_account_label(account_id: str) -> str:
+    """The label the picker shows for the account a chat moved off, a plain stand-in for an account it no longer
+    lists (signed out since), or "no account" for an agent that ran on none (a room)."""
+    if not account_id:
+        return _NO_ACCOUNT_LABEL
+    try:
+        return account_label_for(account_id)
+    except AccountError:
+        return _UNLISTED_ACCOUNT_LABEL
+
+
+class _SuccessorShape(FrozenModel):
+    """What a handoff's successor takes from the agent it replaces beyond the chat itself."""
+
+    create_template: CreateTemplate = Field(description="The role template the successor is built from")
+    labels: tuple[str, ...] = Field(description="``KEY=VALUE`` labels of the retiring agent it carries over")
+    work_dir: str | None = Field(description="Where it runs in place; None for the shared work dir")
+
+
+@pure
+def _successor_shape_of(agent_state: AgentStateItem) -> _SuccessorShape:
+    """A chat's successor is a chat; a worker's is built from the worker template, with the worker's launch labels,
+    in the worker's own worktree, so it stays the same lead's worker on the same branch."""
+    if agent_state.labels.get(AGENT_CREATED_LABEL_KEY) != "true":
+        return _SuccessorShape(create_template=CreateTemplate.CHAT, labels=(), work_dir=None)
+    return _SuccessorShape(
+        create_template=CreateTemplate.WORKER,
+        labels=tuple(
+            f"{key}={agent_state.labels[key]}" for key in WORKER_LAUNCH_LABEL_KEYS if key in agent_state.labels
+        ),
+        work_dir=agent_state.work_dir,
+    )
 
 
 def is_rebind_target(agent_state: AgentStateItem, target: _SwitchTarget) -> bool:
@@ -1530,7 +1628,7 @@ def agent_kind(labels: Mapping[str, str], harness: HarnessType) -> AgentKind:
     """What an agent is, from its labels and harness: the services agent, a worker, a room's reader, or a chat's."""
     if labels.get("is_primary") == "true":
         return AgentKind.PRIMARY
-    if labels.get("agent_created") == "true":
+    if labels.get(AGENT_CREATED_LABEL_KEY) == "true":
         return AgentKind.WORKER
     if harness is HarnessType.ROOM:
         return AgentKind.ROOM
@@ -1930,6 +2028,9 @@ class AgentManager:
     # The chats deleted while their create ran. They are listed nowhere, and the agent the create
     # makes is destroyed as it lands.
     _abandoned_creates: set[ChatId]
+    # The provisional chats deleted lately, as they were when deleted, and when (monotonic seconds), for the
+    # connect-time replay (``get_connect_replay``).
+    _recent_discards: dict[ChatId, tuple[ProvisionalChat, float]]
     _mngr_binary: str
     _host_dir: Path
     _activity_tracked_agents: set[str]
@@ -2057,6 +2158,8 @@ class AgentManager:
     # nothing has been asked yet, not because there are no agents, and the routes answer
     # "not ready" rather than an empty list.
     _is_agent_list_known: bool
+    # Whether the initial discovery raised, leaving only the observer's first snapshot to read the list.
+    _has_initial_discovery_failed: bool
     # Per agent, the ids of the filed permission requests no verdict has landed for, folded
     # from the transcript events the watcher parses. A non-empty set is the chat's
     # ``attention`` status.
@@ -2324,12 +2427,14 @@ class AgentManager:
         for restored_chat_id in manager._provisional_chats:
             manager._auto_open.request_open(restored_chat_id)
         manager._is_agent_list_known = False
+        manager._has_initial_discovery_failed = False
         manager._pending_permission_ids_by_agent = {}
         manager._is_permission_request_marker_set = False
         manager._connecting_message_ids_by_agent = {}
         manager._waking_message_ids = set()
         manager._withdrawable_sends_by_agent = {}
         manager._abandoned_creates = set()
+        manager._recent_discards = {}
         manager._withdrawn_message_ids = set()
         manager._pending_resends_after_sign_in_by_agent = {}
         manager._resend_locks_by_agent = {}
@@ -2505,6 +2610,15 @@ class AgentManager:
         """Whether the agent list has been read from mngr at least once."""
         with self._lock:
             return self._is_agent_list_known
+
+    def is_agent_list_unreadable(self) -> bool:
+        """Whether the agent list is unread with nothing on its way to read it: the initial discovery failed and the
+        observer's stream is not being followed, so only the observer's return brings the list."""
+        with self._lock:
+            if self._is_agent_list_known or not self._has_initial_discovery_failed:
+                return False
+            follower = self._follower
+        return follower is None or follower.failure_detail() is not None
 
     def note_agent_list_known(self) -> None:
         """Mark the agent list as read; the discovery paths call this, and a test that seeds ``_agents`` directly."""
@@ -3130,7 +3244,7 @@ class AgentManager:
             return [
                 chat.chat_id
                 for agent, chat in self._listed_chats_locked()
-                if agent.labels.get("agent_created") != "true"
+                if agent.labels.get(AGENT_CREATED_LABEL_KEY) != "true"
             ]
 
     def restart_agents_on_account_in_background(self, account_id: str) -> None:
@@ -3665,7 +3779,7 @@ class AgentManager:
             chat_id_by_agent_name = {
                 agent.name: self._chat_id_of_agent_locked(agent.id)
                 for agent in self._agents.values()
-                if agent.labels.get("agent_created") != "true"
+                if agent.labels.get(AGENT_CREATED_LABEL_KEY) != "true"
                 and agent.labels.get("is_primary") != "true"
                 and not is_lifecycle_dead(agent.state)
                 and get_harness_spec(agent.harness).supports_compaction
@@ -3898,7 +4012,10 @@ class AgentManager:
             if not is_rebind_target(agent_state, target):
                 raise HandoffError(
                     f"Chat '{chat_id}' cannot change to account {target.account_id} in place; "
-                    "it is on another harness or lane"
+                    "it is on another harness or lane",
+                    CANNOT_MOVE_TO_ACCOUNT_SENTENCE,
+                    kind=CANNOT_MOVE_TO_ACCOUNT_KIND,
+                    is_routine=True,
                 )
             rebind = self._open_rebind_locked(
                 chat_id, agent_state, target, message, message_id, origin, now, model_pick
@@ -3939,17 +4056,31 @@ class AgentManager:
         chat = self._resolve_chat_locked(chat_id)
         agent_state = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
         if chat is None or agent_state is None:
-            raise HandoffError(f"Chat '{chat_id}' has no active agent to move")
+            raise HandoffError(
+                f"Chat '{chat_id}' has no active agent to move",
+                CANNOT_MOVE_TO_ACCOUNT_SENTENCE,
+                kind=CANNOT_MOVE_TO_ACCOUNT_KIND,
+                is_routine=True,
+            )
         if chat.transition is not None:
             raise ChatConvergingError(_converging_detail_of(chat.transition))
         if self._is_recurrence_call_in_flight_locked(chat_id):
             raise ChatConvergingError(_RECURRENCE_STARTING_DETAIL)
         if is_primary_agent(agent_state):
-            raise HandoffError("The workspace's services agent is not a chat")
+            raise HandoffError(
+                "The workspace's services agent is not a chat",
+                CANNOT_MOVE_TO_ACCOUNT_SENTENCE,
+                kind=CANNOT_MOVE_TO_ACCOUNT_KIND,
+                is_routine=True,
+            )
         if target.account is None and agent_state.harness is HarnessType.ROOM:
-            raise HandoffError(f"Chat '{chat_id}' is a room already")
+            raise HandoffError(f"Chat '{chat_id}' is a room already", "This chat is a room already.", is_routine=True)
         if target.account is not None and account_id_of(agent_state.harness, agent_state.labels) == target.account.id:
-            raise HandoffError(f"Chat '{chat_id}' already runs on account {target.account.id}")
+            raise HandoffError(
+                f"Chat '{chat_id}' already runs on account {target.account.id}",
+                "This chat already runs on that account.",
+                is_routine=True,
+            )
         return agent_state
 
     def _open_handoff_locked(
@@ -3969,6 +4100,7 @@ class AgentManager:
         existing = self._chat_record_by_id.get(chat_id)
         record = existing if existing is not None else self._first_record_locked(chat_id, agent_state, now)
         retiring = record.agents[-1]
+        successor_shape = _successor_shape_of(agent_state)
         held_sends = (
             (HeldSend(message_id=message_id, text=message, origin=origin, received_at=now),) if message else ()
         )
@@ -3990,6 +4122,9 @@ class AgentManager:
             held_sends=held_sends,
             model_pick=model_pick,
             is_fresh_start=is_fresh_start,
+            successor_create_template=successor_shape.create_template,
+            successor_labels=successor_shape.labels,
+            successor_work_dir=successor_shape.work_dir,
         )
         self._write_record_locked(record.with_converging(handoff))
         return handoff
@@ -4076,7 +4211,12 @@ class AgentManager:
             record = self._chat_record_by_id.get(chat_id)
             transition = record.converging if record is not None else None
             if record is None or transition is None:
-                raise HandoffError(f"Chat '{chat_id}' is not moving to another agent")
+                raise HandoffError(
+                    f"Chat '{chat_id}' is not moving to another agent",
+                    NOTHING_TO_CANCEL_SENTENCE,
+                    kind=NOTHING_TO_CANCEL_KIND,
+                    is_routine=True,
+                )
             if isinstance(transition, ChatRebindRecord):
                 raise ChatConvergingError(rebind_cancel_refused_detail(transition.target_label))
             if transition.phase in (HandoffPhase.SWITCHING, HandoffPhase.FAILED):
@@ -4129,14 +4269,25 @@ class AgentManager:
             record = self._chat_record_by_id.get(chat_id)
             transition = record.converging if record is not None else None
             if record is None or transition is None or transition.phase is not HandoffPhase.FAILED:
-                raise HandoffError(f"Chat '{chat_id}' has no failed switch to retry")
+                raise HandoffError(
+                    f"Chat '{chat_id}' has no failed switch to retry",
+                    "This chat has no failed move to try again.",
+                    is_routine=True,
+                )
             if isinstance(transition, ChatRebindRecord):
                 if transition.agent_id not in self._agents:
-                    raise HandoffError(f"Chat '{chat_id}' no longer has the agent its switch was restarting")
+                    raise HandoffError(
+                        f"Chat '{chat_id}' no longer has the agent its switch was restarting",
+                        "This chat's agent is gone, so its move can't be tried again. Start a new chat instead.",
+                        is_routine=True,
+                    )
                 if not _is_rebind_retry_target(transition, target):
                     raise HandoffError(
                         f"Chat '{chat_id}' can only retry its switch on an account of the same harness and lane; "
-                        "start a new chat to move it elsewhere"
+                        "start a new chat to move it elsewhere",
+                        "Pick an account from the same provider to try again, or start a new chat to move this one "
+                        "somewhere else.",
+                        is_routine=True,
                     )
                 # The pick survives: a rebind retry stays on the same harness and lane, whose models it named.
                 retried_rebind = transition.model_copy_update(
@@ -4162,7 +4313,9 @@ class AgentManager:
                 if is_successor_adopted and is_target_changed:
                     raise HandoffError(
                         f"Chat '{chat_id}' has already moved to its new agent; its switch can only be "
-                        "retried on the account it moved to"
+                        "retried on the account it moved to",
+                        "This chat has already moved. Try again on the account it moved to.",
+                        is_routine=True,
                     )
                 # A successor an earlier attempt created (a pick that failed leaves one running)
                 # is adopted by a retry on the same account, since the create step finds it
@@ -4359,6 +4512,8 @@ class AgentManager:
             get_agent_state=self.get_agent_by_id,
             get_agent_info=self.get_agent_info_by_id,
             resolve_account=resolve_account,
+            account_label=switch_account_label,
+            workers_left_behind=self.workers_left_behind,
             deliver=self._deliver_unless_late_answer,
             report_undelivered=self._report_undelivered_held_send,
             apply_model=self.apply_model_pick,
@@ -4391,6 +4546,8 @@ class AgentManager:
             get_agent_info=self.get_agent_info_by_id,
             resolve_account=resolve_account,
             account_dir=account_dir,
+            account_label=switch_account_label,
+            workers_left_behind=self.workers_left_behind,
             deliver=self._deliver_unless_late_answer,
             report_undelivered=self._report_undelivered_held_send,
             apply_model=self.apply_model_pick,
@@ -4404,16 +4561,34 @@ class AgentManager:
         )
         return RebindRunner.build(deps)
 
+    def workers_left_behind(self, chat_id: ChatId, account_id: str) -> tuple[str, ...]:
+        """The names of the workers the chat's agents launched that still run on ``account_id`` (``workers_on_account``)."""
+        with self._lock:
+            chat = self._resolve_chat_locked(chat_id)
+            # CLEANUP: the ids of the chat's agents match labels from before launches stamped the chat, which name
+            # the launching agent; drop them once no workspace keeps a worker from before those stamps.
+            lead_ids = {str(chat_id), *(chat.member_agent_ids if chat is not None else ())}
+            agents = tuple(self._agents.values())
+        return workers_on_account(agents, lead_ids, account_id)
+
     def _refuse_switch_in_secondary(self, chat_id: ChatId) -> None:
         """Refuse every switch verb in a secondary chat: a switch writes the chat's record, and a
         secondary's records are a scratch copy the live chat never reads."""
         if self._is_secondary:
-            raise HandoffError(f"Chat '{chat_id}' cannot change account from a preview; switch it from the live chat")
+            raise HandoffError(
+                f"Chat '{chat_id}' cannot change account from a preview; switch it from the live chat",
+                "This chat can't be switched from here. Open the chat itself and switch it there.",
+                is_routine=True,
+            )
 
     def _require_switch_capabilities(self) -> HandoffCapabilities:
         capabilities = self._handoff_capabilities
         if capabilities is None:
-            raise HandoffError("This chat app cannot move a chat between agents or accounts: switches are not wired")
+            raise HandoffError(
+                "This chat app cannot move a chat between agents or accounts: switches are not wired",
+                "This chat can't be switched from here. Open the chat itself and switch it there.",
+                is_routine=True,
+            )
         return capabilities
 
     def _held_send_delivery(self) -> HeldSendDelivery:
@@ -4512,7 +4687,7 @@ class AgentManager:
             close_replacement_started=self._close_replacement_started,
             leave_commit_unfinished=self._leave_recurrence_commit_unfinished,
             request_window=self._request_recurrence_window,
-            stop_workers=self._stop_workers_of_archived_agents,
+            stop_workers=self._stop_workers_of_ended_recurrences,
             prune=self._prune_recurrences,
             pending_permission_requests_before=self._pending_permission_requests_before,
             pending_secret_requests=self._pending_secret_request_ids,
@@ -4717,20 +4892,20 @@ class AgentManager:
             self._evict_watcher(agent_id)
         return pending
 
-    def _stop_workers_of_archived_agents(self, chat_id: ChatId) -> None:
-        """Stop every worker whose ``lead_agent`` chain reaches an agent of the chat's record other than its active
-        one, each after the workers it launched. Run after a commit, so that no worker of the chat's ended recurrences
-        runs on. A stop that fails is logged, a stop mngr could not even be started included, and the next is still
-        tried. Lock not held."""
+    def _stop_workers_of_ended_recurrences(self, chat_id: ChatId) -> None:
+        """Stop every worker an ended recurrence of the chat launched, each after the workers it launched: the workers
+        of every agent of the chat's record but its active one (``workers_to_stop``). Run after a commit, so that no
+        worker of the chat's ended recurrences runs on. A stop that fails is logged, a stop mngr could not even be
+        started included, and the next is still tried. Lock not held."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
             agents = list(self._agents.values())
         if record is None:
             return
         active_id = record.agents[-1].agent_id
-        lead_ids = tuple(agent_id for agent_id in record.mngr_agent_ids if agent_id != active_id)
+        ended_agent_ids = tuple(agent_id for agent_id in record.mngr_agent_ids if agent_id != active_id)
         names_by_id = {agent.id: agent.name for agent in agents}
-        for worker_id in workers_to_stop(agents, lead_ids):
+        for worker_id in workers_to_stop(agents, ended_agent_ids):
             try:
                 self._run_mngr_stop(names_by_id[worker_id])
             except (AgentStopError, ConcurrencyGroupError) as e:
@@ -6397,6 +6572,7 @@ class AgentManager:
             extra_labels=spec.extra_labels,
             create_template=spec.create_template,
             recurrence=spec.recurrence,
+            work_dir=spec.work_dir,
         )
 
     def _publish_switch(self, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:
@@ -6433,7 +6609,7 @@ class AgentManager:
         try:
             self._chat_record_store.delete(chat_id)
         except ChatRecordError as e:
-            raise AgentDestroyError(
+            raise ChatPartlyDestroyedError(
                 f"Destroyed the agents of chat '{chat_id}', but its folder could not be removed: {e}"
             ) from e
         with self._lock:
@@ -7485,32 +7661,35 @@ class AgentManager:
             tree = self._first_run_tree_locked(chat_id)
         return None if tree is None else tree.step
 
-    def advance_first_run_tree(self, chat_id: ChatId, message: str) -> None:
+    def advance_first_run_tree(self, chat_id: ChatId, message: str) -> FirstChatSuggestionId | None:
         """Move a first-run chat's tree on by a message the chat took from its user, given as the user's own
         words; any other chat has no tree to move. A slash command is a word to the harness rather than a turn of
         the conversation, and moves nothing. A message that ends the tree is pushed to every page at once, with
-        the chat list (``get_first_conversation_state``)."""
+        the chat list (``get_first_conversation_state``). Answers the suggestion of the first conversation the
+        message picked (``picked_first_run_suggestion``), or None."""
         if is_slash_command(message):
-            return
+            return None
         with self._lock:
             tree = self._first_run_tree_locked(chat_id)
             if tree is None:
-                return
+                return None
+            picked = picked_first_run_suggestion(tree, self._suggestions.read(chat_id), message)
             next_tree = next_first_run_tree(tree, message)
             if next_tree.step is tree.step:
-                return
+                return picked
             write_first_run_tree(
                 self._chat_files_root / chat_id, next_tree.step, is_tour_asked=next_tree.is_tour_asked
             )
         if next_tree.step is FirstRunTreeStep.DONE:
             self._broadcast_chats_updated()
+        return picked
 
     def get_first_conversation_state(self) -> FirstConversationState:
-        """Whether the workspace's first conversation is still following its tree, and whether it ended on the pick
-        that asks to see what Studio can do: what the trees of the first-run chats this app lists say
+        """Whether the workspace's first conversation is still following its tree, and whether an older build ended it
+        on the pick that asked to see what Studio can do: what the trees of the first-run chats this app lists say
         (``first_run_tree.py``). The shell shows nothing of its own while the conversation is pending, and runs its
-        show-around tour with the reply to that pick. A first-run chat that is gone says nothing, whatever its record
-        still says."""
+        show-around tour on the agent's work after that pick. A first-run chat that is gone says nothing, whatever its
+        record still says."""
         with self._lock:
             tree_by_chat_id: dict[ChatId, FirstRunTree] = {}
             for chat_id, record in self._chat_record_by_id.items():
@@ -7635,6 +7814,9 @@ class AgentManager:
             if provisional is None:
                 return False
             del self._provisional_chats[parsed]
+            # Under the same lock as the removal, so a page's connect-time replay finds the chat in one list or both.
+            self._prune_recent_discards_locked()
+            self._recent_discards[parsed] = (provisional, time.monotonic())
             if provisional.phase is ProvisionalChatPhase.CREATING:
                 self._abandoned_creates.add(parsed)
             else:
@@ -7644,10 +7826,35 @@ class AgentManager:
                 if record is None or record.is_seed_only:
                     self._delete_record_locked(parsed)
         self._auto_open.forget(parsed)
+        held_sends = self._provisional_as_shown(provisional).held_sends
         self._suggestions.forget(parsed)
-        self._broadcaster.broadcast_provisional_chat_completed(chat_id=parsed, success=False, error=None)
+        self._broadcaster.broadcast_provisional_chat_completed(
+            chat_id=parsed, success=False, error=None, held_sends=held_sends
+        )
         self._broadcast_chats_updated()
         return True
+
+    def _prune_recent_discards_locked(self) -> None:
+        cutoff = time.monotonic() - _DISCARD_REPLAYED_SECONDS
+        for chat_id in [key for key, (_, discarded_at) in self._recent_discards.items() if discarded_at < cutoff]:
+            del self._recent_discards[chat_id]
+
+    def get_connect_replay(self) -> ConnectReplay:
+        """What a page that connects is told before the chat list: the provisional chats, then the chats deleted
+        lately, each with the messages dropped with it (a page whose socket was down then puts its own back). The
+        discards are read second, so a chat deleted between the two reads is among them, and the page, told of it after
+        its record, drops the record again."""
+        provisional_chats = self.get_provisional_chats_as_shown()
+        with self._lock:
+            self._prune_recent_discards_locked()
+            discarded = [provisional for provisional, _ in self._recent_discards.values()]
+        return ConnectReplay(
+            provisional_chats=tuple(provisional_chats),
+            discarded_chats=tuple(
+                DiscardedChat(chat_id=chat.chat_id, held_sends=self._provisional_as_shown(chat).held_sends)
+                for chat in discarded
+            ),
+        )
 
     def create_chat(
         self,
@@ -7849,7 +8056,7 @@ class AgentManager:
             else RecurrenceMembership(recurrence_id=recurrence_id_of_first_agent(recurring_chat_id), recurrence_seq=1)
         )
         membership_labels = (
-            () if record_entry is None else (f"chat_id={launched_chat_id}", f"chat_seq={record_entry.seq}")
+            () if record_entry is None else (f"{CHAT_ID_LABEL_KEY}={launched_chat_id}", f"chat_seq={record_entry.seq}")
         )
 
         # Launching on an account makes it the most recently used one, which is what the
@@ -7981,12 +8188,12 @@ class AgentManager:
                     account = resolve_binding(account_id)
                 except NoAccountsError as e:
                     raise NoProviderAccountError("Connect an AI provider to start chatting.") from e
-                except UnknownAccountError as e:
+                except AccountSignedOutError as e:
                     raise SignedOutAccountError(
                         "The account this chat was going to start on was signed out. Choose a provider to start it on."
                     ) from e
                 except (AccountError, BindingError) as e:
-                    raise AgentCreationError(str(e)) from e
+                    raise AgentCreationError(str(e), e.user_facing_message, is_routine=e.is_routine) from e
                 harness = harness_for(account)
                 assert harness is not None, "resolve_binding rejects an account whose lane is unknown"
                 return account, harness
@@ -8489,6 +8696,8 @@ class AgentManager:
             self._adopt_initial_listing(self._agent_lister())
         except (OSError, ValueError, RuntimeError, MngrError) as e:
             _loguru_logger.opt(exception=e).error("Initial agent discovery failed")
+            with self._lock:
+                self._has_initial_discovery_failed = True
 
     def _adopt_initial_listing(self, agents: Sequence[AgentInfo]) -> None:
         """Install the agents initial discovery found as the known agent list, open the upgrade main chat it may
@@ -9470,7 +9679,7 @@ class AgentManager:
         with self._lock:
             agent = self._agents.get(agent_id)
             record = self._record_naming_locked(agent_id)
-            chat_id = record.chat_id if record is not None else ChatId(labels.get("chat_id") or agent_id)
+            chat_id = record.chat_id if record is not None else ChatId(labels.get(CHAT_ID_LABEL_KEY) or agent_id)
             active_chat_id = self._chat_id_of_agent_if_active_locked(agent_id)
             tasks = () if active_chat_id is None else self._background_tasks_by_chat.get(active_chat_id, ())
         is_turn_running = agent is not None and (is_turn_in_flight(agent.activity_state) or agent.is_turn_closing)

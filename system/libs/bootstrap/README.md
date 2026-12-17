@@ -23,7 +23,9 @@ service.
    onto a clean `main` branch. It creates no chat: the chat app creates chats on
    demand. The same first boot writes `data/.state/system_interface/offer_tour`,
    which tells the system interface the workspace is new, so its onboarding
-   checklist may come up by itself; a workspace that already existed never gets it. It also
+   checklist may come up by itself, and
+   `data/.state/system_interface/log_owner_arrival`, which tells it to log the
+   owner's first arrival; a workspace that already existed gets neither. It also
    writes `data/.state/chat/owes_welcome_chat`, which tells the chat app to open
    the workspace's welcome chat once it is running.
 3. **Initial data** - on every boot, once the workspace's Python packages are
@@ -41,7 +43,11 @@ service.
    is waiting on, so before it applies the document it marks a hold
    (`/run/first-page-hold`, `oom_priority.first_page_hold`): the programs
    the first page does not need then start once that page has been served (see
-   "Services" below). A boot that finds no document removes the mark.
+   "Services" below). A boot that finds no document removes the mark. The boot
+   that finds the document also runs `caretaker handed-over` before cron
+   starts: a pool host's routines ran while it was baked, and the Caretaker
+   starts its clock again so its introduction waits for a nightly check
+   (`system/services/caretaker/README.md`).
 4. **Retired registrations** - removes the app registry's `owner-exec` and
    `vm-exec` rows and `data/.state/owner_exec_inner.toml`. No program of this
    release registers them, so a workspace updated from a release that ran those

@@ -31,10 +31,11 @@ still there. `lead-proxy.md` below is
 
    Then label the worker as yours. The `lead_agent` label is how the
    single-flight check finds you once you are renamed, and how the user's chat
-   list files the worker under the chat leading it:
+   list files the worker under the chat leading it; `lead_agent_id` is how a
+   recurring chat knows the worker is this run's, not an ended one's:
 
    ```bash
-   mngr label <worker-name> -l lead_agent=$MNGR_AGENT_ID
+   mngr label <worker-name> -l lead_agent=${MINDS_CHAT_ID:-$MNGR_AGENT_ID} -l lead_agent_id=$MNGR_AGENT_ID
    ```
 
    From here you follow the dispatching skill's steps with the pass's names

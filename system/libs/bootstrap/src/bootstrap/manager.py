@@ -138,6 +138,10 @@ _LEGACY_MAIN_BRANCH_SIGNAL = STATE_DIR / "initial_chat_created"
 # ``DEFAULT_STATE_DIRECTORY``, spelled out rather than imported to keep this first-boot program's
 # dependencies minimal.
 OFFER_TOUR_SIGNAL = STATE_DIR / "system_interface" / "offer_tour"
+# Tells the system interface this workspace began on a build that logs its owner's first arrival, so it may write
+# ``owner_arrived``. ``offer_tour`` cannot say that: builds from before that event wrote it too. A workspace that
+# already existed never gets it. The name is system_interface's ``LOG_OWNER_ARRIVAL_FILENAME``.
+LOG_OWNER_ARRIVAL_SIGNAL = STATE_DIR / "system_interface" / "log_owner_arrival"
 # Tells the chat app that this workspace owes its owner a welcome chat (its
 # ``first_boot_welcome.OWES_WELCOME_CHAT_RELATIVE_PATH``), which that app opens and then removes this.
 OWE_WELCOME_CHAT_SIGNAL = STATE_DIR / "chat" / "owes_welcome_chat"
@@ -259,6 +263,16 @@ def _offer_tour_on_first_boot() -> None:
     if _is_main_branch_initialized():
         return
     _touch(OFFER_TOUR_SIGNAL)
+
+
+def _log_owner_arrival_on_first_boot() -> None:
+    """Mark a workspace booting for the first time as one whose owner's first arrival the system interface logs.
+
+    Must run before ``_initialize_workspace_main_branch``, as the tour's signal must.
+    """
+    if _is_main_branch_initialized():
+        return
+    _touch(LOG_OWNER_ARRIVAL_SIGNAL)
 
 
 def _owe_welcome_chat_on_first_boot() -> None:
@@ -568,6 +582,14 @@ def _reset_old_caretaker_switch() -> None:
     _run_workspace_migration(command, "CARETAKER_LOG_LEVEL", "Caretaker switch reset")
 
 
+def _restart_caretaker_clock_at_handover() -> None:
+    """Start the Caretaker's clock again on the boot that hands the workspace to whoever created it, since a
+    pool host's routines ran while it was baked; a no-op after the first time."""
+    # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
+    command = ["uv", "run", "--no-sync", "caretaker", "handed-over"]
+    _run_workspace_migration(command, "CARETAKER_LOG_LEVEL", "Caretaker clock restart")
+
+
 def _run_workspace_migration(
     command: list[str], log_level_variable: str, description: str
 ) -> None:
@@ -813,19 +835,24 @@ _INITIAL_DATA_TIMEOUT_SECONDS = 120.0
 INITIAL_DATA_FILE_NAME = "initial_data.json"
 
 
-def _hold_other_programs_on_a_creations_boot(hold_path: Path) -> None:
+def _is_creation_boot() -> bool:
+    """Whether this boot finds the initial data whoever created the workspace left, which makes it the boot
+    they are waiting on. ``_apply_initial_data`` deletes the document, so this is read before it runs. A
+    document that could not be applied is still there at the next boot, which is then one too.
+    """
+    host_dir = os.environ.get(_HOST_DIR_ENV_VAR, "")
+    return bool(host_dir) and (Path(host_dir) / INITIAL_DATA_FILE_NAME).is_file()
+
+
+def _hold_other_programs_on_a_creations_boot(
+    hold_path: Path, is_creation_boot: bool
+) -> None:
     """Mark the boot that finds the creator's initial data as one a first page is waited on, and any other as not.
 
     Whoever created the workspace is waiting for its first page, so on that boot the programs the page does not
-    need start after it (``oom_priority.first_page_hold``). The document is the sign of that boot, as it is for
-    ``_apply_initial_data``, which deletes it: so this runs first. A document that could not be applied is still
-    there at the next boot, which then holds the same programs back again. Best-effort: a mark that cannot be
-    written or removed must not stop the boot.
+    need start after it (``oom_priority.first_page_hold``). Best-effort: a mark that cannot be written or removed
+    must not stop the boot.
     """
-    host_dir = os.environ.get(_HOST_DIR_ENV_VAR, "")
-    is_creation_boot = (
-        bool(host_dir) and (Path(host_dir) / INITIAL_DATA_FILE_NAME).is_file()
-    )
     try:
         if is_creation_boot:
             first_page_hold.begin_hold(hold_path)
@@ -1210,8 +1237,8 @@ def main() -> None:
 
     # Every boot, not once: `pool_bake` unsets the repo identity on finalize and expects the
     # adopted workspace to supply it again. Only-if-unset, so it never overwrites the user's.
-    # Then, on a first boot only, mark the workspace new so the shell offers its tour and the
-    # chat app opens its welcome chat.
+    # Then, on a first boot only, mark the workspace new so the shell offers its tour and logs
+    # its owner's first arrival, and the chat app opens its welcome chat.
     # Then commit the rsynced template and put the work_dir on `main`. Its OWN one-shot
     # signal: "does this workspace have a main branch" and "does it have a chat" are
     # different questions with different answers, so they cannot share one.
@@ -1220,6 +1247,7 @@ def main() -> None:
     ):
         _ensure_git_identity()
         _offer_tour_on_first_boot()
+        _log_owner_arrival_on_first_boot()
         _owe_welcome_chat_on_first_boot()
         _initialize_workspace_main_branch()
 
@@ -1233,7 +1261,10 @@ def main() -> None:
     # finds it. After the venv converge, which the entry needs, and before the
     # clock is set, so the timezone it carries is the one this boot applies.
     with _bootstrap_step("apply_initial_data", "Applying the workspace's settings"):
-        _hold_other_programs_on_a_creations_boot(first_page_hold.HOLD_PATH)
+        is_creation_boot = _is_creation_boot()
+        _hold_other_programs_on_a_creations_boot(
+            first_page_hold.HOLD_PATH, is_creation_boot
+        )
         _apply_initial_data()
 
     # Set the container clock to the user's timezone so cron schedules run in
@@ -1254,15 +1285,18 @@ def main() -> None:
 
     # Lay down the update-recovery guard, convert any cron entries left from
     # before routines existed, put back the Caretaker's switch from its weekly
-    # days, lay down the routines tick, then reinstall what the migration left
+    # days, start its clock again on the boot that hands the workspace over,
+    # lay down the routines tick, then reinstall what the migration left
     # under data/.state/cron.d so it survives container recreation. All must
     # precede _exec_supervisord so the entries exist before cron starts, and the
-    # switch is settled before the tick can run the routine; the guard goes
-    # first so a deliberate same-named runtime entry still overrides it.
+    # switch and the clock are settled before the tick can run the routine; the
+    # guard goes first so a deliberate same-named runtime entry still overrides it.
     with _bootstrap_step("install_cron", "Installing scheduled jobs"):
         _write_update_recovery_cron_entry()
         _migrate_cron_entries_to_routines()
         _reset_old_caretaker_switch()
+        if is_creation_boot:
+            _restart_caretaker_clock_at_handover()
         _write_routines_tick_cron_entry()
         _write_update_dispatcher_cron_entry()
         _install_runtime_cron_entries()

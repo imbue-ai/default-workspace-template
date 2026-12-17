@@ -19,6 +19,7 @@ export const OPEN_PROVIDERS = "providers";
 export const OPEN_NEW_CHAT_POINTER = "new-chat-pointer";
 const VIEW_QUERY_KEY = "view";
 const VIEW_FIRST_RUN = "first-run";
+const FIRST_RUN_CLIENT_QUERY_KEY = "client_id";
 
 /** The chat the URL selects, or null for none (or an id that cannot be a chat's). */
 export function selectionFromSearch(search: string): string | null {
@@ -46,6 +47,12 @@ export function isNewChatPointerRequested(search: string): boolean {
 /** Whether the URL asks for the first run's provider page in place of the chats (the shell's cover frames it). */
 export function isFirstRunProvidersViewRequested(search: string): boolean {
   return new URLSearchParams(search).get(VIEW_QUERY_KEY) === VIEW_FIRST_RUN;
+}
+
+/** The client the shell framed the first run's provider page for (the ``client_id`` its cover's URL carries), or
+ *  "" when the URL names none. The cover gets no handshake, so this is the page's only word on its client. */
+export function firstRunClientIdFromSearch(search: string): string {
+  return new URLSearchParams(search).get(FIRST_RUN_CLIENT_QUERY_KEY) ?? "";
 }
 
 /** The root's path for a selection: what it reports to the shell and writes into its own URL. */

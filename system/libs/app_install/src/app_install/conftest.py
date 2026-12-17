@@ -1,4 +1,5 @@
 import json
+import os
 from collections.abc import Generator
 from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
@@ -78,6 +79,20 @@ def no_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
     """No test reads a repository through the gateway of the workspace it happens to run in."""
     for name in ("LATCHKEY_GATEWAY", "LATCHKEY_GATEWAY_PASSWORD", "LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE"):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_global_git_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every git command a test runs, the installer's included, reads only the configuration of its repository.
+
+    A workspace with GitHub sync on carries a global ``core.hooksPath``, which makes git skip the hooks a test
+    installs in a repository of its own (a published repository's ``update`` hook, say), and a global rewrite of
+    every github.com URL to the latchkey gateway. A push to a local repository hands the receiving git the
+    environment but not ``-c`` or ``GIT_CONFIG_COUNT`` entries, so only an environment that names the global file
+    keeps it out of both ends. A test about the global configuration points ``GIT_CONFIG_GLOBAL`` at a file of
+    its own."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
 
 
 @pytest.fixture(autouse=True)

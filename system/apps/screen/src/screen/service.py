@@ -34,6 +34,7 @@ from screen.cli_sessions import CliSessionReaper
 from screen.connect_info import ConnectInfoAggregator
 from screen.control import ScreenControl
 from screen.data_types import AcquireStatus
+from screen.data_types import ActiveWindow
 from screen.data_types import AddedMode
 from screen.data_types import BrowserWindowFit
 from screen.data_types import ChromiumView
@@ -45,6 +46,7 @@ from screen.data_types import NekoSecrets
 from screen.data_types import NekoSession
 from screen.data_types import ScreenSize
 from screen.data_types import ScreenState
+from screen.data_types import StopCause
 from screen.data_types import XWindow
 from screen.desktop_files import save_dropped_file
 from screen.errors import DisplayModeError
@@ -59,6 +61,7 @@ from screen.interfaces import DisplayModesInterface
 from screen.interfaces import NekoInterface
 from screen.interfaces import ProcessLauncherInterface
 from screen.interfaces import WindowToolsInterface
+from screen.memory_shed import was_shed_recently
 from screen.neko_client import NekoEventSubscriber
 from screen.primitives import AgentId
 from screen.primitives import BROWSER_TITLE
@@ -94,6 +97,11 @@ _POLL_SECONDS: Final[float] = 0.2
 # How long a human verb waits for the lease to reach neko before answering, so that "controller: nobody" in its
 # answer means the next session's first input is a request neko grants, not a non-host's input it drops.
 _PROJECTION_WAIT_SECONDS: Final[float] = 5.0
+# How long a member that left waits for the memory guard's shed record before it is called a crash: the record
+# comes from a hook earlyoom spawns after polling (every 100 ms) for the process to be gone, and the watcher's notice
+# arrives under the watcher's own 5-second timeout.
+_SHED_RECORD_GRACE_SECONDS: Final[float] = 3.0
+_SHED_RECORD_POLL_SECONDS: Final[float] = 0.1
 # How long a launch waits for the browser's main window to appear and to fill the Screen (spec section 7.2): Chromium
 # answers its debug port before it has mapped a window, and a cold start under load maps it seconds later.
 BROWSER_FIT_WAIT_SECONDS: Final[float] = 20.0
@@ -128,7 +136,9 @@ def state_document(state: ScreenState) -> dict[str, Any]:
     return {
         "lifecycle": state.lifecycle.value.lower(),
         "install_reason": state.install_reason,
+        "install_failure": state.install_failure,
         "stop_reason": state.stop_reason,
+        "stop_cause": state.stop_cause.value.lower() if state.stop_cause is not None else None,
         "title": state.title,
         "video_id": state.video_id,
         "control": control_document(state.control),
@@ -156,7 +166,7 @@ def is_chromium_window_class(window_class: str) -> bool:
 
 
 @pure
-def title_for_active_window(window: XWindow | None) -> str:
+def title_for_active_window(window: ActiveWindow | None) -> str:
     """What the Screen's window is titled (spec section 4.1): "Browser" for a Chromium window, the window's title
     otherwise, the app's name for an empty desktop."""
     if window is None:
@@ -183,7 +193,7 @@ class ScreenService(MutableModel):
     state_dir: Path = Field(frozen=True, description="data/.state/screen")
     neko: NekoInterface = Field(frozen=True, description="neko's REST client")
     window_tools: WindowToolsInterface = Field(
-        frozen=True, description="wmctrl, xdotool and the window hints on the display"
+        frozen=True, description="wmctrl, and the active window and the window hints read from the display"
     )
     display_modes: DisplayModesInterface = Field(frozen=True, description="xrandr on the display")
     clipboard: XClipboard = Field(default_factory=XClipboard, frozen=True, description="xclip on the display")
@@ -216,6 +226,14 @@ class ScreenService(MutableModel):
         description="How long a launch waits for the browser's main window to appear and to fill the Screen",
     )
     clock: Callable[[], float] = Field(default=time.monotonic, frozen=True, description="The monotonic clock")
+    was_shed: Callable[[int], bool] = Field(
+        default=was_shed_recently,
+        frozen=True,
+        description="Whether the workspace's memory guard just shed a pid, for a member that left on its own",
+    )
+    sleep: Callable[[float], None] = Field(
+        default=time.sleep, frozen=True, description="Waits between reads of the memory guard's ledger"
+    )
 
     title: str = Field(default=DEFAULT_TITLE, description="The frontmost window's title")
     video_id: str = Field(default=VIDEO_ID_WATCH, description="The profile every viewer selects")
@@ -327,7 +345,9 @@ class ScreenService(MutableModel):
         return ScreenState(
             lifecycle=stack.lifecycle,
             install_reason=stack.install_reason,
+            install_failure=stack.install_failure,
             stop_reason=stack.stop_reason,
+            stop_cause=stack.stop_cause,
             title=self.title,
             video_id=self.video_id,
             control=self.control.view(),
@@ -367,7 +387,9 @@ class ScreenService(MutableModel):
             self._last_input_at = None
             self.screen_size = None
             self.title = DEFAULT_TITLE
-        # The X server is gone, and with it every mode added to it and every program that ran on it.
+        # The X server is gone, and with it the connection the title was read on, every mode added to it and every
+        # program that ran on it.
+        self.window_tools.drop_connection()
         self.modes_ledger.clear()
         if self._fleet is not None:
             self._fleet.on_stack_stopped()
@@ -403,18 +425,43 @@ class ScreenService(MutableModel):
     def ensure_started(self) -> Lifecycle:
         return self.stack.ensure_started()
 
-    def notify_stopped(self, member: str, reason: str) -> bool:
+    def notify_stopped(self, member: str, reason: str, pid: int | None) -> bool:
         """The watcher says a member left and the rest of the group was stopped; believed only when supervisord
-        agrees that the group is down, so a stray notification cannot declare a running stack stopped."""
+        agrees that the group is down, so a stray notification cannot declare a running stack stopped. A member whose
+        ``pid`` the memory guard just shed ended for lack of memory rather than of its own accord."""
         if self.stack.is_any_member_running():
             logger.warning("Ignored a stop notification for {} while the group still runs", member)
             return False
         if self.stack.lifecycle == Lifecycle.STOPPED:
             # The first member to go names the reason; the others leaving afterwards is the group ending as designed.
             return True
-        logger.warning("The Screen stopped: {} ({})", reason, member)
-        self.stack.mark_stopped(reason)
+        generation = self.stack.start_generation()
+        # A member that leaves before the stack reached RUNNING ended the start, not a running Screen.
+        is_running = self.stack.lifecycle == Lifecycle.RUNNING
+        if pid is not None and self._was_shed_by_now(pid):
+            cause = StopCause.OUT_OF_MEMORY
+        elif is_running:
+            cause = StopCause.CRASHED
+        else:
+            cause = StopCause.START_FAILED
+        # A Quit or a failed start recorded during the wait says how the group ended, and a start begun since is not
+        # this notice's to abort.
+        if self.stack.lifecycle == Lifecycle.STOPPED or self.stack.start_generation() != generation:
+            logger.info("Dropped the stop notification for {}: the stack moved on while it waited", member)
+            return True
+        logger.warning("The Screen stopped: {} ({}, {})", reason, member, cause.value.lower())
+        self.stack.mark_stopped(reason, cause)
         self.broadcaster.broadcast({"type": "stopped", "reason": reason, "member": member})
+        return True
+
+    def _was_shed_by_now(self, pid: int) -> bool:
+        """Whether the memory guard shed ``pid``, waiting a moment for its record: earlyoom writes it from a hook it
+        runs only once it has seen the process gone, which can be after supervisord's exit event reached us."""
+        deadline = self.clock() + _SHED_RECORD_GRACE_SECONDS
+        while not self.was_shed(pid):
+            if self.clock() >= deadline:
+                return False
+            self.sleep(_SHED_RECORD_POLL_SECONDS)
         return True
 
     # sessions (spec section 6.3)

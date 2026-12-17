@@ -8,13 +8,15 @@ import { fetchOrNotAnswered, readResponseFailure, requestJson } from "@imbue/wor
 export type Health = "BROKEN" | "OFF" | "DONE" | "NEEDS_USER" | "FAILING" | "OVERDUE" | "NOT_RUN_YET" | "WORKING";
 export type Trigger = "SCHEDULED" | "MANUAL";
 export type Kind = "COMMAND" | "SKILL";
-export type Outcome = "SUCCEEDED" | "FAILED" | "TIMED_OUT" | "INTERRUPTED";
+export type Outcome = "SUCCEEDED" | "FAILED" | "TIMED_OUT" | "INTERRUPTED" | "PAUSED";
 export type RunWarning = "RESTARTED_PREVIOUS_RUN";
 
 export interface RunRecord {
   run_id: string;
   routine_id: string;
   trigger: Trigger;
+  /** The chat whose agent started this manual run; null for a run the user or the schedule started. */
+  requesting_chat_id: string | null;
   kind: Kind;
   outcome: Outcome | null;
   started_at: string;

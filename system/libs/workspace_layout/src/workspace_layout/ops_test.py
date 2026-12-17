@@ -2,6 +2,7 @@ from typing import Any
 
 import pytest
 from app_manifest.primitives import AppName
+from pydantic import ValidationError
 
 from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.ops import ContextBody
@@ -13,6 +14,7 @@ from workspace_layout.ops import OpenBody
 from workspace_layout.ops import OpRequester
 from workspace_layout.ops import PlaceArgs
 from workspace_layout.ops import PlaceBody
+from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.ops import RefreshAppArgs
 from workspace_layout.ops import RefreshAppBody
 from workspace_layout.ops import ShowArgs
@@ -26,6 +28,8 @@ from workspace_layout.ops import parse_op_requester
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import IfPresent
 from workspace_layout.primitives import LayoutOp
+from workspace_layout.primitives import ProviderActivityKind
+from workspace_layout.primitives import ProviderLane
 from workspace_layout.primitives import WindowPage
 from workspace_layout.primitives import WindowPath
 from workspace_layout.records import Frame
@@ -168,3 +172,20 @@ def test_an_op_that_reads_no_arguments_ignores_whatever_it_is_sent() -> None:
 def test_a_body_the_shell_would_refuse_is_named_with_the_reason(body: dict[str, Any], fragment: str) -> None:
     problem = describe_op_body_problem(body)
     assert problem is not None and fragment in problem
+
+
+@pytest.mark.parametrize(
+    "kind", [ProviderActivityKind.PROVIDER_CONNECTED, ProviderActivityKind.PROVIDER_DISCONNECTED], ids=str
+)
+def test_a_provider_report_about_an_account_names_its_lane(kind: ProviderActivityKind) -> None:
+    with pytest.raises(ValidationError, match="names the provider lane"):
+        ProviderActivityReport(kind=kind, account_count=1)
+
+    assert ProviderActivityReport(kind=kind, lane=ProviderLane.API_KEY, account_count=1).lane == "api-key"
+
+
+def test_a_provider_report_takes_no_lane_this_build_does_not_know_and_no_free_text() -> None:
+    with pytest.raises(ValidationError):
+        ProviderActivityReport.model_validate({"kind": "provider_connected", "lane": "somebody", "account_count": 1})
+    with pytest.raises(ValidationError):
+        ProviderActivityReport.model_validate({"kind": "provider_step_done", "account_count": 0, "display": "x"})

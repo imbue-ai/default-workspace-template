@@ -506,7 +506,7 @@ export function App(): m.Component<AppAttrs> {
       startTour: () => {
         // As for a coach card: only the desktop layout draws the tour.
         if (current.isPhoneLayout() || current.getSoloWindowId() !== null) return;
-        attrs.tour.start();
+        attrs.tour.start("checklist");
       },
       noteTourTarget: (windowId, target, box) => {
         const known = pageTourTarget;
@@ -1410,8 +1410,8 @@ export function App(): m.Component<AppAttrs> {
 
   /** Whether the viewer is the workspace's owner, whose alone the gauge's settings are (the warnings notify them). */
   /** The cover over a first-run workspace's desktop, for its owner, while the chat app says the page is owed. */
-  function firstRunCover(): m.Children {
-    const url = firstRunProvidersUrl();
+  function firstRunCover(current: DesktopStore): m.Children {
+    const url = firstRunProvidersUrl(current.getState().clientId);
     return url === null || !isViewerOwner() || isPreviewShell() ? null : firstRunCoverView(url);
   }
 
@@ -1569,7 +1569,7 @@ export function App(): m.Component<AppAttrs> {
     }
   }
 
-  /** The tour's card, its exit badge or pause notice, or a page's coach card over the desktop, while one is shown,
+  /** The tour's card, or a page's coach card, over the desktop, while one is shown,
    *  and the ring around the control of the agent's chat a card points at. */
   function tourCardView(current: DesktopStore, shownTour: TourController): m.Children {
     if (shownTour.getState().phase === "idle") return null;
@@ -1598,6 +1598,8 @@ export function App(): m.Component<AppAttrs> {
         pageTargets,
         chrome,
         openLink: (url) => void current.openLink(url, window.location.host, SHELL_APP_NAME),
+        // The desktop's own address on the domain the workspace is shared under, which a phone opens.
+        phoneLink: appByName(current.getState(), SHELL_APP_NAME)?.share_url ?? null,
       }),
     ];
   }
@@ -2010,7 +2012,7 @@ export function App(): m.Component<AppAttrs> {
           replacedDesktopNotice(current),
           avatarChooser === null ? null : avatarChooserView(current, avatarChooser),
           tourCardView(current, vnode.attrs.tour),
-          firstRunCover(),
+          firstRunCover(current),
           // Viewing somebody else's desktop: their colour all the way round, the taskbar included (the
           // multiplayer spec, section 8.3); it runs into the chip at the bar's corner.
           viewing === null || viewed === null

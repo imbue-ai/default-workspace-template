@@ -23,6 +23,7 @@ from app_install.mock_runtime_test import RecordingRuntime
 from app_install.operations import add_app
 from app_install.testing import commit_all
 from app_install.testing import commit_all_dated
+from app_install.testing import leave_new_checkouts_stale
 from app_install.testing import make_published_app_repository
 from app_install.testing import make_workspace_repository
 from app_install.testing import never_bound
@@ -34,6 +35,9 @@ from app_manifest.records import load_record
 from github_sync.app_history import open_app_split
 from github_sync.testing import split_commit
 from github_sync.testing import split_output
+
+# Most tests here run git clones and subtree splits, which take several times longer in a workspace than on a laptop.
+pytestmark = pytest.mark.timeout(60)
 
 _PREFIX = "system/apps/notes"
 
@@ -109,6 +113,21 @@ def test_a_link_through_a_clone_bounded_by_the_apps_age_makes_the_split_of_the_w
     # Sync is not enabled, so no repository was asked for, and the result says what that leaves.
     assert (outcome.is_dev_repository_created, outcome.record.dev_repo_url, runtime.calls) == (False, "", [])
     assert outcome.remaining[0].startswith("GitHub sync is not enabled, so no dev repository was created")
+
+
+def test_a_link_is_made_in_a_clone_whose_index_holds_stale_stat_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = _workspace_with_notes(tmp_path)
+    head_before = _head(workspace)
+    leave_new_checkouts_stale(tmp_path / "stale-checkout-git", monkeypatch)
+
+    outcome = link_app(workspace, "notes", False, False, RecordingRuntime(repo_root=workspace))
+
+    assert outcome.result is LinkResult.LINKED
+    assert run_git(workspace, ["rev-parse", "HEAD^1"]) == head_before
+    assert _head(workspace) == outcome.marker_commit
+    assert is_app_linked(workspace, outcome.record)
 
 
 def test_the_clone_a_link_works_in_is_cut_at_the_apps_first_commit(tmp_path: Path) -> None:

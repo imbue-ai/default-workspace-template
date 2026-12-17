@@ -218,7 +218,7 @@ describe("stopping something", () => {
     await settle();
 
     expect(requests).toEqual(["GET /api/stats", "POST /api/stop", "GET /api/stats"]);
-    expect(bodies[1]).toEqual({ kind: "chat", id: "chat-2" });
+    expect(bodies[1]).toEqual({ kind: "chat", id: "chat-2", force: false });
     expect(root.querySelector(".modal-card")).toBeNull();
   });
 
@@ -231,6 +231,33 @@ describe("stopping something", () => {
 
     expect(root.querySelector(".modal-card")).toBeNull();
     expect(requests).toEqual(["GET /api/stats"]);
+  });
+
+  it("asks again, saying what it would interrupt, before stopping something in use", async () => {
+    scripted = {
+      "POST /api/stop": {
+        status: 409,
+        body: { detail: "In use: mid-turn or waiting on a background task", needs_force: true },
+      },
+    };
+    const { root } = await openPage("/");
+    (root.querySelector('button[aria-label="Stop Report"]') as HTMLButtonElement).click();
+    m.redraw.sync();
+    (root.querySelector(".modal-actions .btn--ghost-destructive") as HTMLButtonElement).click();
+    await settle();
+
+    expect(bodies[1]).toEqual({ kind: "chat", id: "chat-2", force: false });
+    expect(text(root, ".modal-title")).toBe("Stop Report anyway?");
+    expect(text(root, ".modal-message")).toBe("In use: mid-turn or waiting on a background task");
+    expect(text(root, ".modal-actions .btn--ghost-destructive")).toBe("Stop anyway");
+
+    scripted = {};
+    (root.querySelector(".modal-actions .btn--ghost-destructive") as HTMLButtonElement).click();
+    await settle();
+
+    expect(requests).toEqual(["GET /api/stats", "POST /api/stop", "POST /api/stop", "GET /api/stats"]);
+    expect(bodies[2]).toEqual({ kind: "chat", id: "chat-2", force: true });
+    expect(root.querySelector(".modal-card")).toBeNull();
   });
 
   it("shows the refusal's reason until it is dismissed", async () => {
@@ -258,7 +285,7 @@ describe("stopping something", () => {
     (root.querySelector(".modal-actions .btn--ghost-destructive") as HTMLButtonElement).click();
     await settle();
 
-    expect(bodies[1]).toEqual({ kind: "app", id: "news" });
+    expect(bodies[1]).toEqual({ kind: "app", id: "news", force: false });
     expect(text(root, ".modal-title")).toBe("Couldn't quit News");
     expect(text(root, ".modal-message")).toBe("Only the apps you built can be quit from here");
     (root.querySelector(".notice-dismiss") as HTMLButtonElement).click();
