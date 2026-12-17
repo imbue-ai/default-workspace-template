@@ -39,6 +39,7 @@ from workspace_layout.shell_url import POPPED_OUT_REFUSAL_STATUS
 from workspace_layout.shell_url import PROVIDER_ACTIVITY_ROUTE
 
 from imbue.app_sdk.errors import InvalidIdentityValueError
+from imbue.app_sdk.identity import IDENTITY_HEADER
 from imbue.app_sdk.identity import is_owner_participant
 from imbue.app_sdk.routes import model_response
 from imbue.app_sdk.routes import parse_request_body
@@ -430,8 +431,10 @@ def relay_embedder_message() -> ResponseReturnValue:
     if refusal is not None:
         return refusal
     relayed = parse_request_body(EmbedderMessageRelayRequest)
+    # Read first, so a header that does not parse refuses the relay rather than reaching an app.
+    request_identity()
     rows = [entry.row for entry in _shell().inventory.entries()]
-    forwarded = forwarded_messages(rows, relayed)
+    forwarded = forwarded_messages(rows, relayed, request.headers.get(IDENTITY_HEADER))
     pages = shown_pages(rows, relayed)
     if not forwarded and not pages:
         raise NoMessageHandlerError(f"Nothing in this workspace handles {str(relayed.type)!r}")

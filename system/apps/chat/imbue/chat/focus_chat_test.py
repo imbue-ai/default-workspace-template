@@ -15,11 +15,13 @@ from workspace_layout.primitives import WindowPage
 from workspace_layout.primitives import WindowPath
 from workspace_layout.testing import FakeShell
 
+from imbue.app_sdk.identity import IDENTITY_HEADER
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.primitives import ChatId
 from imbue.chat.server import create_application
 from imbue.chat.shell_client import chat_show_args
 from imbue.chat.testing import OWNER_VIEWER
+from imbue.chat.testing import VISITOR_VIEWER
 from imbue.chat.testing import build_test_state
 from imbue.chat.testing import seed_agent_state
 from imbue.chat.testing import seed_failed_chat
@@ -29,10 +31,14 @@ _CHAT_ID = "agent-5f0c2e"
 
 
 def _focus_chat(
-    shell: FakeShell, body: dict[str, Any], is_secondary: bool = False, agent_manager: AgentManager | None = None
+    shell: FakeShell,
+    body: dict[str, Any],
+    is_secondary: bool = False,
+    agent_manager: AgentManager | None = None,
+    headers: dict[str, str] | None = None,
 ) -> Any:
     state = build_test_state(is_secondary=is_secondary, shell=shell, agent_manager=agent_manager)
-    return create_application(state).test_client().post("/api/focus-chat", json=body)
+    return create_application(state).test_client().post("/api/focus-chat", json=body, headers=headers or {})
 
 
 def _forwarded(chat_id: str = _CHAT_ID) -> dict[str, str]:
@@ -76,6 +82,24 @@ def test_opening_a_chats_notification_is_the_owner_seeing_it_once_the_chat_is_on
     _focus_chat(shell, _forwarded(), agent_manager=manager)
 
     assert manager.unseen_chat_ids(OWNER_VIEWER) == (() if shown is not None else (ChatId(_CHAT_ID),))
+
+
+def test_a_visitors_click_that_shows_a_chat_is_their_seeing_it_never_the_owners() -> None:
+    """The shell passes on who clicked (a tray bubble, the agent card): a visitor's click shows them the chat and is
+    their seeing it, while the owner's turn stays unseen."""
+    manager = AgentManager.build(WebSocketBroadcaster())
+    assert manager.unseen_chat_ids(VISITOR_VIEWER) == ()
+    manager._reply_stamps.record(ChatId(_CHAT_ID), time.time() + 60.0)
+
+    _focus_chat(
+        FakeShell(shown=ShowOutcome.RAISED),
+        _forwarded(),
+        agent_manager=manager,
+        headers={IDENTITY_HEADER: '{"owner": false, "user_id": "user-bob-4471", "email": "bob@example.com"}'},
+    )
+
+    assert manager.unseen_chat_ids(VISITOR_VIEWER) == ()
+    assert manager.unseen_chat_ids(OWNER_VIEWER) == (ChatId(_CHAT_ID),)
 
 
 @pytest.mark.parametrize("body_chat_id", [{}, {"chatId": None}], ids=["absent", "null"])

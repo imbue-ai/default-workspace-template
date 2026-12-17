@@ -12,6 +12,7 @@ from flask import Flask
 from flask import jsonify
 from flask.testing import FlaskClient
 
+from imbue.app_sdk.identity import IDENTITY_HEADER
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.server import create_application
 from imbue.system_interface.shell.app_lifecycle import WAKE_BUDGET_COUNT
@@ -82,6 +83,54 @@ def test_a_message_is_posted_to_every_app_that_registered_its_type_with_the_clie
     }
     assert focus_received == [{"type": _FOCUS_CHAT, "client_id": "c1", "chatId": "agent-1"}]
     assert other_received == []
+
+
+@pytest.mark.parametrize(
+    "identity_header", [None, '{"owner": false, "user_id": "user-bob-4471", "email": "bob@example.com"}']
+)
+def test_a_relayed_message_carries_the_relaying_pages_identity_to_the_app(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, identity_header: str | None
+) -> None:
+    """The app hears who sent the message, as the page's own request said: a visitor's click is a visitor's, and a
+    request that carried no identity (the owner, from inside the workspace) reaches the app with none."""
+    received: list[dict[str, Any]] = []
+    identities: list[str | None] = []
+    with serve_app(message_handling_app(received, _HANDLER_PATH, 200, identities)) as focus_app:
+        client = _relay_client(
+            tmp_path,
+            broadcaster,
+            registry_row_toml("buddy", focus_app.http_url, message_handlers=[(_FOCUS_CHAT, _HANDLER_PATH)]),
+        )
+
+        relayed = client.post(
+            "/api/embedder-messages",
+            json={"type": _FOCUS_CHAT, "client_id": "c1", "payload": {"chatId": "agent-1"}},
+            headers={} if identity_header is None else {IDENTITY_HEADER: identity_header},
+        )
+
+    assert relayed.status_code == 200
+    assert identities == [identity_header]
+
+
+def test_a_relay_whose_identity_header_does_not_parse_is_a_400_and_posted_nowhere(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    received: list[dict[str, Any]] = []
+    with serve_app(message_handling_app(received, _HANDLER_PATH, 200)) as focus_app:
+        client = _relay_client(
+            tmp_path,
+            broadcaster,
+            registry_row_toml("buddy", focus_app.http_url, message_handlers=[(_FOCUS_CHAT, _HANDLER_PATH)]),
+        )
+
+        relayed = client.post(
+            "/api/embedder-messages",
+            json={"type": _FOCUS_CHAT, "client_id": "c1", "payload": {"chatId": "agent-1"}},
+            headers={IDENTITY_HEADER: "not json"},
+        )
+
+    assert relayed.status_code == 400
+    assert received == []
 
 
 def test_a_message_no_app_registered_is_refused_and_posted_nowhere(
