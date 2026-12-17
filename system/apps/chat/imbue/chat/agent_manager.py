@@ -98,6 +98,7 @@ from imbue.chat.chat_handoffs import archival_name_of
 from imbue.chat.chat_handoffs import cancel_refused_detail
 from imbue.chat.chat_handoffs import converging_detail
 from imbue.chat.chat_handoffs import create_command_env
+from imbue.chat.chat_handoffs import create_failure_kind
 from imbue.chat.chat_handoffs import created_chat_agent_labels
 from imbue.chat.chat_handoffs import deliver_held_send
 from imbue.chat.chat_handoffs import failure_notice
@@ -271,6 +272,7 @@ from imbue.chat.models import ChatPartlyDestroyedError
 from imbue.chat.models import ChatSegmentInfo
 from imbue.chat.models import ChatSnapshot
 from imbue.chat.models import ConnectReplay
+from imbue.chat.models import CreateFailureKind
 from imbue.chat.models import CreatedChat
 from imbue.chat.models import CurrentRecurrence
 from imbue.chat.models import DiscardedChat
@@ -8313,6 +8315,7 @@ class AgentManager:
         """
         success = False
         error: str | None = None
+        failure_kind: CreateFailureKind | None = None
         held_sends: tuple[HeldSend, ...] = ()
         output_tail = CreationOutputTail()
         # A seeded chat's agent that mngr provisioned before its create failed: destroyed below,
@@ -8365,7 +8368,11 @@ class AgentManager:
                         )
                 else:
                     self._settle_failed_creation_locked(
-                        chat_id, failure_notice(error, output_tail.text()), is_recurring, settlement
+                        chat_id,
+                        failure_notice(error, output_tail.text()),
+                        create_failure_kind(harness, output_tail.text()),
+                        is_recurring,
+                        settlement,
                     )
                     if record_entry is not None:
                         half_made_agent_id = self._withdraw_seeded_member_locked(chat_id, record_entry)
@@ -8384,7 +8391,7 @@ class AgentManager:
             try:
                 with self._lock:
                     is_abandoned = chat_id in self._abandoned_creates
-                    self._settle_failed_creation_locked(chat_id, error, is_recurring, settlement)
+                    self._settle_failed_creation_locked(chat_id, error, None, is_recurring, settlement)
                     if record_entry is not None:
                         half_made_agent_id = self._withdraw_seeded_member_locked(chat_id, record_entry)
             except (OSError, RuntimeError) as cleanup_exc:
@@ -8422,11 +8429,14 @@ class AgentManager:
                 failed = self.get_provisional_chat(chat_id)
                 if failed is not None and failed.error is not None:
                     error = failed.error
+                    failure_kind = failed.failure_kind
         finally:
             if settlement is not None:
                 settlement.is_first_message_delivered = is_first_message_delivered
                 settlement.settled.set()
-            self._broadcaster.broadcast_provisional_chat_completed(chat_id=chat_id, success=success, error=error)
+            self._broadcaster.broadcast_provisional_chat_completed(
+                chat_id=chat_id, success=success, error=error, failure_kind=failure_kind
+            )
 
     def _move_created_chat(
         self,
@@ -8647,27 +8657,35 @@ class AgentManager:
         return is_first_message_delivered
 
     def _settle_failed_creation_locked(
-        self, chat_id: ChatId, error: str, is_recurring: bool, settlement: _CreationSettlement | None
+        self,
+        chat_id: ChatId,
+        error: str,
+        failure_kind: CreateFailureKind | None,
+        is_recurring: bool,
+        settlement: _CreationSettlement | None,
     ) -> None:
         """Settle a chat whose create failed: the reason is left on the creation thread's ``settlement`` for whoever
-        waits on the create, and the chat is kept as a failed provisional chat for its page, or, for a recurring
-        chat's first create, dropped. Lock held."""
+        waits on the create, and the chat is kept as a failed provisional chat for its page, its sentence worded by
+        ``failure_kind``, or, for a recurring chat's first create, dropped. Lock held."""
         if settlement is not None:
             settlement.error = error
         if is_recurring:
             self._provisional_chats.pop(chat_id, None)
         else:
-            self._mark_creation_failed_locked(chat_id, error)
+            self._mark_creation_failed_locked(chat_id, error, failure_kind)
 
-    def _mark_creation_failed_locked(self, chat_id: ChatId, error: str) -> None:
-        """Keep the provisional chat, in the failed phase: its page shows the reason and can
-        try again on the same account. Must be called with the lock held."""
+    def _mark_creation_failed_locked(
+        self, chat_id: ChatId, error: str, failure_kind: CreateFailureKind | None
+    ) -> None:
+        """Keep the provisional chat, in the failed phase: its page shows the reason, worded by
+        ``failure_kind``, and can try again on the same account. Must be called with the lock held."""
         provisional = self._provisional_chats.get(chat_id)
         if provisional is None:
             return
         self._provisional_chats[chat_id] = provisional.model_copy_update(
             to_update(provisional.field_ref().phase, ProvisionalChatPhase.FAILED),
             to_update(provisional.field_ref().error, error),
+            to_update(provisional.field_ref().failure_kind, failure_kind),
         )
 
     def _forget_chat(self, chat_id: ChatId) -> None:
