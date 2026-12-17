@@ -5,11 +5,14 @@
  * the count of other open windows, opens the windows sheet on a tap and the shown window's menu on a long press;
  * the chat control, the workspace's avatar, puts the chat on screen and, pressed again, goes back to what was there
  * before it. It is drawn the same whatever the workspace holds: what a press does where no chat window is there is
- * the layout's to say.
+ * the layout's to say. A dot on the avatar marks a chat waiting on the user (amber) or one that stopped on an error
+ * (red), in the chat list's colours for those states.
  */
 
 import m from "mithril";
+import { statusDotClass } from "@imbue/workspace-ui/src/components/activityDot";
 import { countPillClass } from "@imbue/workspace-ui/src/components/Badge";
+import type { ChatAlert } from "../../model/ChatsActivity";
 import type { AvatarState } from "../../reducers/desktopState";
 import type { PhonePill } from "../../reducers/phone";
 import { glyph } from "../glyphs";
@@ -29,6 +32,8 @@ export interface PhoneBarAttrs {
   readonly chatName: string | null;
   /** Whether the chat is the page on screen, so that a press leaves it. */
   readonly isChatShown: boolean;
+  /** What the chats ask of the user, marked on the chat control; null for nothing. */
+  readonly chatAlert: ChatAlert | null;
   /** Open windows other than the pinned one; the pill shows no count at zero. */
   readonly count: number;
   readonly avatar: AvatarState;
@@ -51,14 +56,35 @@ function pillIcon(pill: PhonePill, avatar: AvatarState): m.Children {
   return windowIcon(pill.window, pill.app, avatar, "phone-pill-icon size-(--desk-phone-pill-icon)", PILL_GLYPH_SIZE);
 }
 
-/** The chat control: the workspace's avatar, ringed while the chat is the page on screen. */
+/** What the chat control's label adds for each alert. */
+const ALERT_LABEL: Record<ChatAlert, string> = {
+  "needs-you": "the agent needs you",
+  error: "a chat hit an error",
+};
+
+/** The dot on the avatar: 8px of the alert's colour in a 2px ring of the bar's, centred on the avatar's rim. */
+function alertDot(alert: ChatAlert): m.Children {
+  return m("span", {
+    "data-phone-chat-alert": alert,
+    "aria-hidden": "true",
+    class: statusDotClass(alert === "needs-you" ? "warning" : "danger", {
+      extra: "phone-chat-alert pointer-events-none absolute top-0 right-0 ring-2 ring-surface",
+    }),
+  });
+}
+
+/** The chat control: the workspace's avatar, ringed while the chat is the page on screen, with the dot of a chat
+ *  that needs the user. A workspace with no chat app has no chat to point at, so it draws no dot. */
 function chatControl(
   chatName: string | null,
   isChatShown: boolean,
+  chatAlert: ChatAlert | null,
   avatar: AvatarState,
   onChat: () => void,
 ): m.Children {
-  const label = chatName === null ? NO_CHAT_APP_LABEL : isChatShown ? `Leave ${chatName}` : `Show ${chatName}`;
+  const alert = chatName === null ? null : chatAlert;
+  const action = chatName === null ? NO_CHAT_APP_LABEL : isChatShown ? `Leave ${chatName}` : `Show ${chatName}`;
+  const label = alert === null ? action : `${action}: ${ALERT_LABEL[alert]}`;
   return m(
     "button",
     {
@@ -69,14 +95,28 @@ function chatControl(
       class: CONTROL_CLASS + (isChatShown ? " before:bg-neutral-hover" : ""),
       onclick: onChat,
     },
-    avatarIcon(avatar, "phone-chat-icon relative size-(--desk-phone-pill-icon)"),
+    m("span", { class: "relative flex" }, [
+      avatarIcon(avatar, "phone-chat-icon size-(--desk-phone-pill-icon)"),
+      alert === null ? null : alertDot(alert),
+    ]),
   );
 }
 
 export const PhoneBar: m.Component<PhoneBarAttrs> = {
   view(vnode) {
-    const { pill, chatName, isChatShown, count, avatar, onHome, onPill, onPillLongPress, onChat, thresholdPx } =
-      vnode.attrs;
+    const {
+      pill,
+      chatName,
+      isChatShown,
+      chatAlert,
+      count,
+      avatar,
+      onHome,
+      onPill,
+      onPillLongPress,
+      onChat,
+      thresholdPx,
+    } = vnode.attrs;
     const isHome = pill.kind === "home";
     const isWindow = pill.kind === "window";
     return m(
@@ -136,7 +176,7 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
                 ),
           ],
         ),
-        chatControl(chatName, isChatShown, avatar, onChat),
+        chatControl(chatName, isChatShown, chatAlert, avatar, onChat),
       ],
     );
   },

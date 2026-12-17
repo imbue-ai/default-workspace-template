@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The phone's bar: its last control is the workspace's avatar whatever the workspace holds, pressed while the chat
- * is the page on screen, and says what a press does.
+ * is the page on screen, and says what a press does; a dot on the avatar marks a chat that needs the user.
  */
 import "../../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
@@ -22,6 +22,7 @@ function mountBar(attrs: Partial<PhoneBarAttrs> = {}): Element {
       pill: { kind: "home", title: "Workspace" },
       chatName: "Chat",
       isChatShown: false,
+      chatAlert: null,
       count: 0,
       avatar: AVATAR,
       onHome: () => undefined,
@@ -75,5 +76,51 @@ describe("the bar's last control", () => {
     expect(control.querySelector(".phone-chat-icon [data-avatar-image]")).not.toBeNull();
     expect(control.getAttribute("aria-label")).toBe(NO_CHAT_APP_LABEL);
     expect(control.getAttribute("data-phone-chat")).toBe("hidden");
+  });
+});
+
+describe("the chat control's dot", () => {
+  function alertDot(root: Element): HTMLElement | null {
+    return chatControl(root).querySelector<HTMLElement>("[data-phone-chat-alert]");
+  }
+
+  it("is absent when no chat needs the user", () => {
+    const root = mountBar();
+
+    expect(alertDot(root)).toBeNull();
+    expect(chatControl(root).getAttribute("aria-label")).toBe("Show Chat");
+  });
+
+  it("is amber on the avatar for a chat waiting on the user, and the label says so", () => {
+    const root = mountBar({ chatAlert: "needs-you" });
+
+    const dot = alertDot(root);
+    expect(dot?.getAttribute("data-phone-chat-alert")).toBe("needs-you");
+    expect(dot?.classList.contains("bg-surface-warning-bold")).toBe(true);
+    expect(dot?.getAttribute("aria-hidden")).toBe("true");
+    // Beside the avatar in one box, so it stays on the avatar wherever the control puts it.
+    expect(dot?.parentElement?.querySelector(":scope > .phone-chat-icon")).not.toBeNull();
+    expect(chatControl(root).getAttribute("aria-label")).toBe("Show Chat: the agent needs you");
+  });
+
+  it("is red for a chat that stopped on an error, and the label says so", () => {
+    const root = mountBar({ chatAlert: "error" });
+
+    expect(alertDot(root)?.classList.contains("bg-surface-danger-bold")).toBe(true);
+    expect(chatControl(root).getAttribute("aria-label")).toBe("Show Chat: a chat hit an error");
+  });
+
+  it("stays while the chat is the page on screen, after the label's own words", () => {
+    const control = chatControl(mountBar({ chatAlert: "needs-you", isChatShown: true }));
+
+    expect(control.querySelector("[data-phone-chat-alert]")).not.toBeNull();
+    expect(control.getAttribute("aria-label")).toBe("Leave Chat: the agent needs you");
+  });
+
+  it("is not drawn in a workspace with no chat app, which has no chat to show", () => {
+    const control = chatControl(mountBar({ chatName: null, chatAlert: "needs-you" }));
+
+    expect(control.querySelector("[data-phone-chat-alert]")).toBeNull();
+    expect(control.getAttribute("aria-label")).toBe(NO_CHAT_APP_LABEL);
   });
 });
