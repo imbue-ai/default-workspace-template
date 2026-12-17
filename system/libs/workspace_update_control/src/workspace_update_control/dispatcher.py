@@ -185,7 +185,7 @@ _RECURRENCE_CALL_TIMEOUT_SECONDS: Final[float] = (
     # system/scripts/workspace_bare_scripts/message_chat.py
     30
     # The previous agent's stop: DESTROY_TIMEOUT_SECONDS in system/apps/chat/imbue/chat/agent_manager.py
-    + 120
+    + 180
     # The next agent's create: _CREATE_TIMEOUT_SECONDS in system/apps/chat/imbue/chat/chat_handoffs.py
     + 300
     # The next agent taking the opening message: OPENING_ACCEPTANCE_SECONDS in
