@@ -135,7 +135,7 @@ def test_a_resumed_session_with_the_shell_in_a_subfolder_reads_the_project_ledge
     assert not pending_shed_timestamps(read_records(), _AGENT)
 
 
-def test_a_stop_the_user_made_to_free_memory_is_told_once(
+def test_a_stop_to_free_memory_is_told_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime_dir = tmp_path / "runtime"
