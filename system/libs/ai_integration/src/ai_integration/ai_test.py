@@ -132,14 +132,6 @@ for event in (
 """
 )
 
-_FAILING_STUB_CODEX = """
-import sys
-print('{"type":"thread.started","thread_id":"t1"}')
-print('{"type":"turn.started"}')
-print('{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized"}}')
-sys.exit(1)
-"""
-
 # Stands in for pi --mode json: reports what it was run with as its answer.
 _STUB_PI = """
 import json, os, sys
@@ -942,19 +934,6 @@ def test_run_task_on_an_openai_sign_in_names_no_endpoint_to_codex(
 
     argv = json.loads(result.text)["argv"]
     assert not any(arg.startswith("openai_base_url=") for arg in argv)
-
-
-def test_codex_that_fails_raises_provider_call_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
-) -> None:
-    write_stub_executable(stub_bin_dir, "codex", _FAILING_STUB_CODEX)
-    _openai_sign_in_root(tmp_path, monkeypatch)
-
-    with pytest.raises(
-        ProviderCallError,
-        match="exited 1: codex exec turn failed: unexpected status 401 Unauthorized",
-    ):
-        complete("hello", system="Answer briefly.", timeout_seconds=8.0)
 
 
 def test_codex_that_outlives_its_timeout_raises_provider_timeout(
@@ -2131,7 +2110,7 @@ _PI_REJECTED_KEY = _pi_failed_call(
             1,
             ProviderAuthError,
             AIFailureKind.AUTH,
-            "401 Unauthorized",
+            "exited 1: codex exec turn failed: unexpected status 401 Unauthorized",
             id="codex-rejected-sign-in",
         ),
         pytest.param(
