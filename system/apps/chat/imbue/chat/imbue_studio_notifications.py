@@ -74,7 +74,8 @@ class ImbueStudioNotificationsClient(MutableModel):
     ) -> Future[None]:
         """Queue a notification that ``chat_id`` could not reply for want of a signed-in AI account, posted as
         that chat's own agent so a click opens the chat, where the reply offers the sign-in. ``watched_by`` names
-        the pages showing the chat to the user, for whom the app records it already read."""
+        the pages someone is in the chat through (shown, focused, with their input lately), for whom the app
+        records it already read."""
         return self._executor.submit(
             self._post_notification, chat_id, title, message, watched_by, f"notifying a sign-in failure in {chat_id}"
         )
