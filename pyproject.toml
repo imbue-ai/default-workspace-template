@@ -28,6 +28,9 @@ dependencies = [
     # The scripts that read the chat's background task markers reach this library through
     # sys.path; the tests of those scripts, run from the root venv, import it directly.
     "chat-background-tasks",
+    # The agent's memory notes and their change history, which the chat app and the Memory app
+    # share; its tests run from the root venv.
+    "agent-memory",
     # The build-app skill's scaffolder, run from the root venv, sets a marker through this library.
     "onboarding-activity",
     # Agents run `uv run --no-sync workspace-layout` from the repo root, so its console script
@@ -142,6 +145,7 @@ override-dependencies = ["paramiko==5.0.1"]
 # scripts/ is the standard Agent Skills dir name, so the glob names a dir only this
 # layout uses. The shared skill scripts and system/scripts are a project each too.
 members = [
+    "system/libs/agent_memory",
     "system/libs/ai_integration",
     "system/libs/app_error_scan",
     "system/libs/app_install",
@@ -205,6 +209,7 @@ pytest-executable-tmp = { workspace = true }
 pytest-workspace-env = { workspace = true }
 tk-command-parsing = { workspace = true }
 chat-background-tasks = { workspace = true }
+agent-memory = { workspace = true }
 onboarding-activity = { workspace = true }
 share-grants = { workspace = true }
 event-streams = { workspace = true }
