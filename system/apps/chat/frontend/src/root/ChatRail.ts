@@ -607,10 +607,8 @@ function railRow(attrs: ChatRailAttrs, row: ChatRow): m.Vnode {
       ...LIST_ROW_PART,
       // In the drawer the chat on screen is picked again to close it. The person's pick is their seeing the chat.
       onclick: () => {
-        if (!isSelected || attrs.isInDrawer) {
-          attrs.onPick(row.chatId);
-          noteChatPicked(row.chatId);
-        }
+        if (!isSelected || attrs.isInDrawer) attrs.onPick(row.chatId);
+        noteChatPicked(row.chatId);
       },
       ondblclick: () => beginRename(row),
       oncontextmenu: (event: MouseEvent) => {

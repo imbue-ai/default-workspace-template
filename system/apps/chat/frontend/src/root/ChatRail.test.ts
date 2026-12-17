@@ -196,6 +196,20 @@ describe("ChatRail status marks", () => {
     expect(unseen.noteChatPicked).toHaveBeenCalledWith("agent-done");
   });
 
+  it("takes the chat on screen as seen when its own row is clicked, leaving it on screen", () => {
+    unseen.noteChatPicked.mockClear();
+    const onPick = vi.fn<(chatId: string | null) => void>();
+    const rail = mount([chatRowFixture("agent-shown", { hasUnseenTurn: true })], {
+      selectedChatId: "agent-shown",
+      onPick,
+    });
+
+    rail.querySelector<HTMLElement>('[data-chat-id="agent-shown"]')!.click();
+
+    expect(onPick).not.toHaveBeenCalled();
+    expect(unseen.noteChatPicked).toHaveBeenCalledWith("agent-shown");
+  });
+
   it("leaves idle and stopped chats an empty slot, and dims only the stopped row", () => {
     const rail = mount([chatRowFixture("agent-idle"), chatRowFixture("agent-stopped", { status: "stopped" })]);
 
