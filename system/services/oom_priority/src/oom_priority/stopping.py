@@ -90,8 +90,8 @@ WORKER_STOP_ARGV: Final[tuple[str, ...]] = (
 )
 # Archiving a worker runs mngr, which can take a while; the shell and the Screen answer at once.
 _AGENT_STOP_TIMEOUT_SECONDS: Final[float] = 120.0
-# The chat app runs its mngr stop under a 120 s bound of its own; waiting past it relays the chat app's answer.
-_CHAT_STOP_TIMEOUT_SECONDS: Final[float] = 150.0
+# The chat app runs its mngr stop under a 180 s bound of its own; waiting past it relays the chat app's answer.
+_CHAT_STOP_TIMEOUT_SECONDS: Final[float] = 210.0
 _HTTP_TIMEOUT_SECONDS: Final[float] = 30.0
 _FORBIDDEN: Final[int] = 403
 _NOT_FOUND: Final[int] = 404
