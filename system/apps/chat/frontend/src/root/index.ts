@@ -465,11 +465,16 @@ const firstSendChooser = makeRootFirstSendChooser({
   makeRoom: (chatId) => void makeRoom(chatId),
 });
 
+/** Whether the root is on screen with none of its dialogs up. */
+function isRootInView(): boolean {
+  return isRootShown && pendingPick === null && !isRootConfirmUp() && !isProviderChooserOpen();
+}
+
 // The one-time hint at the Lounge's row, held back while the root is hidden or one of its dialogs is up.
 const loungeRowHint = makeLoungeRowHint({
   loungeChatId: () => withoutPendingDeletes(allRows()).find(isLounge)?.chatId ?? null,
   shownChatId: () => selectedChatId,
-  isRootInView: () => isRootShown && pendingPick === null && !isRootConfirmUp() && !isProviderChooserOpen(),
+  isRootInView,
 });
 
 /** After every draw of the root: the chooser it owes, the chrome's report once one of its choosers is drawn with
@@ -792,12 +797,13 @@ function bootstrap(): void {
     createSpeechDetector: (options, page) => rootDictation.createSpeechDetector(options, page),
   };
   // A press in the root's own chrome (the chat list beside the chat, its header) is a person at the window the shown
-  // chat is on; a press inside the chat's page is that page's own to report.
+  // chat is on; a press inside the chat's page is that page's own to report. A press in what covers the chat (the phone
+  // layout's open drawer, a dialog) is not one at the chat.
   for (const type of ["pointerdown", "keydown"]) {
     window.addEventListener(
       type,
       () => {
-        if (isRootShown) pool?.noteInputInShown();
+        if (isRootInView() && !(compactQuery.matches && isDrawerOpen)) pool?.noteInputInShown();
       },
       { capture: true, passive: true },
     );
