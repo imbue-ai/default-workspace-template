@@ -28,10 +28,10 @@ Five record types share the file:
   says it was already stopped.
 
 "Pending" for an agent means: a ``process_shed`` (or, for the notice, a
-``memory_stop`` with ``notice_owed``) for that agent newer than the latest ``notice_delivered`` for
-it. The revival hook uses this to decide whether to inject a notice; the
-launch-task report poll uses it to detect that a worker was paused and will not
-report until revived.
+``memory_stop`` with ``notice_owed``) for that agent newer than the latest
+``notice_delivered`` for it. The revival hook uses this to decide whether to
+inject a notice; the launch-task report poll uses it to detect that a worker was
+paused and will not report until revived.
 
 Stdlib-only (see ``paths``): imported by Claude hooks under a plain ``python3``, and by the
 launch-task script from the root venv.

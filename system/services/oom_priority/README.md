@@ -436,9 +436,9 @@ again in a real workspace before a release reaches production
   `ended_agent_stopped` line a chat or worker whose process ended by itself that
   `cleanup` stopped. The revival-notice hook tells an agent of a `memory_stop`
   that carries `notice_owed` on its next start: it was stopped on purpose, it
-  did not crash. A line from before the hook told of memory stops has none. The chat
-  app can keep listing a stopped agent `DONE` for minutes, so these lines, not
-  the listing, say that `cleanup` already stopped it.
+  did not crash. A line from before the hook told of memory stops has none. The
+  chat app can keep listing a stopped agent `DONE` for minutes, so these lines,
+  not the listing, say that `cleanup` already stopped it.
 - **Processes left behind** (`oom_priority.leftovers`, read by the Caretaker's
   nightly check): a process whose parent is pid 1 that is neither one of the
   container's own nor a running agent's, and a zombie its parent never
