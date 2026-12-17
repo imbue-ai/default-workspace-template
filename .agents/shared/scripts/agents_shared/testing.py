@@ -12,7 +12,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import pytest
+from app_manifest.testing import serving_built_shell_modules
 from app_registration import forward_port
+from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 from playwright.sync_api import BrowserContext, FloatRect, Locator, Page, Route
 from werkzeug.serving import make_server
 
@@ -138,7 +141,8 @@ def opened_frame_page(
     """The real frame page, opened in ``context``, framing a service whose requests ``serve_framed_page`` answers.
 
     The wrapper is opened at ``sketch.localhost``, which Chromium resolves to loopback and treats as a secure context,
-    and the framed service is routed at its sibling origin there, as the page derives it.
+    and the framed service is routed at its sibling origin there, as the page derives it. It gets the page kit from a
+    stand-in for the shell serving this checkout's build of it.
     """
     apps_file = tmp_path / "apps.toml"
     forward_port.register(
@@ -146,15 +150,20 @@ def opened_frame_page(
     )
     label = registered_origin_label(apps_file, "inbox")
     assert label is not None
-    with running_wrapper(
-        apps_file,
-        "inbox",
-        kind=kind,
-        chat_id=chat_id,
-        send_to_chat=send_to_chat,
-        phase_record=phase_record,
-        is_chat_busy=is_chat_busy,
-    ) as url:
+    with (
+        serving_built_shell_modules() as shell_url,
+        pytest.MonkeyPatch.context() as environment,
+        running_wrapper(
+            apps_file,
+            "inbox",
+            kind=kind,
+            chat_id=chat_id,
+            send_to_chat=send_to_chat,
+            phase_record=phase_record,
+            is_chat_busy=is_chat_busy,
+        ) as url,
+    ):
+        environment.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, shell_url)
         port = urlsplit(url).port
         inner_origin = f"http://{label}.localhost:{port}"
         page = context.new_page()
