@@ -35,10 +35,12 @@ _SHELL_MODULE_BUILD_PATH = re.compile(
 # names it. A page's import of ``"/_static/context_menu.js"`` is no bare name.
 _SHELL_MODULE_FILE_NAME = re.compile(r"""["'](app_contract|context_menu)\.js["']""")
 # A test standing in for the shell (replacing the SDK's fetch, or pointing the SDK at a server of
-# its own), which reads the build directory only to answer for a module.
+# its own), which reads the build directory only to answer for a module. An app's own code names
+# the shell's URL setting to reach the shell, so only test code counts as a stand-in.
 _SHELL_STAND_IN = re.compile(
     r"\b(fetch_from_shell|SHELL_URL_ENVIRONMENT_VARIABLE|MINDS_WORKSPACE_SERVER_URL)\b"
 )
+_TEST_HELPER_FILE_NAMES = frozenset({"conftest.py", "testing.py"})
 _CODE_REFERENCE = ".agents/shared/references/apps/code.md"
 
 
@@ -63,13 +65,20 @@ def _python_files(directory: Path) -> list[Path]:
     return sorted(paths)
 
 
-def _shell_module_read_lines(source: str) -> list[tuple[int, str]]:
+def _is_test_code(path: Path) -> bool:
+    return (
+        path.name.startswith("test_")
+        or path.name.endswith("_test.py")
+        or path.name in _TEST_HELPER_FILE_NAMES
+    )
+
+
+def _shell_module_read_lines(source: str, is_test_code: bool) -> list[tuple[int, str]]:
     """The numbered lines of ``source`` that read a shell module from the shell's build: a
-    registry constant naming one, or the build directory in a file that names a module there or
-    stands in for the shell."""
-    names_a_module = (
-        _SHELL_MODULE_FILE_NAME.search(source) is not None
-        or _SHELL_STAND_IN.search(source) is not None
+    registry constant naming one, or the build directory in a file that names a module there or,
+    in test code, stands in for the shell."""
+    names_a_module = _SHELL_MODULE_FILE_NAME.search(source) is not None or (
+        is_test_code and _SHELL_STAND_IN.search(source) is not None
     )
     return [
         (number, line)
@@ -107,20 +116,42 @@ def test_the_scan_catches_each_read_of_a_module_and_skips_the_page_kit() -> None
             'monkeypatch.setattr(shell_modules, "fetch_from_shell", lambda path: (SHELL_STATIC / path).read_bytes())',
         ]
     )
+    # A themeable app's server, which reaches the shell by its URL setting and serves the page kit.
+    reaches_the_shell_and_serves_the_page_kit = "\n".join(
+        [
+            f'SHELL_STATIC = REPO_ROOT / {build}"',
+            'SHELL_URL = os.environ.get("MINDS_WORKSPACE_SERVER_URL", "http://127.0.0.1:8000")',
+            'SERVED_NAMES = {"workspace_theme.js"}',
+        ]
+    )
 
-    flagged = [number for number, _ in _shell_module_read_lines(reads_a_module)]
+    flagged = [
+        number
+        for number, _ in _shell_module_read_lines(reads_a_module, is_test_code=False)
+    ]
     assert flagged == [1, 2, 3, 4]
     assert [
-        number for number, _ in _shell_module_read_lines(stands_in_for_the_shell)
+        number
+        for number, _ in _shell_module_read_lines(
+            stands_in_for_the_shell, is_test_code=True
+        )
     ] == [1]
-    assert _shell_module_read_lines(serves_the_page_kit) == []
+    assert _shell_module_read_lines(serves_the_page_kit, is_test_code=True) == []
+    assert (
+        _shell_module_read_lines(
+            reaches_the_shell_and_serves_the_page_kit, is_test_code=False
+        )
+        == []
+    )
 
 
 def test_no_user_app_reads_the_shells_build() -> None:
     reads: list[str] = []
     for directory in _user_app_directories():
         for path in _python_files(directory):
-            for number, line in _shell_module_read_lines(path.read_text()):
+            for number, line in _shell_module_read_lines(
+                path.read_text(), is_test_code=_is_test_code(path)
+            ):
                 reads.append(f"{path.relative_to(_REPO_ROOT)}:{number}: {line.strip()}")
 
     assert not reads, (
