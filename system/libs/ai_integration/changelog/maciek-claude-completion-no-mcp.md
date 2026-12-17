@@ -1,1 +1,0 @@
-`complete()` on a Claude sign-in loads no MCP server: `--tools ""` removes only claude's built-in tools, and a claude.ai sign-in also brings the account's connectors (mail, drive, calendar) as tools a headless run could call.
