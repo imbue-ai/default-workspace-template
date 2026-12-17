@@ -179,7 +179,8 @@ def show_on_desktop(
 
 
 def watchers_of_chat(http: HttpClient, environ: dict[str, str]) -> list[str]:
-    """The instance ids of the pages watching this chat; raises WatchersUnknownError naming why they are unknown."""
+    """The instance ids of the pages someone is in this chat through; raises WatchersUnknownError naming why they
+    are unknown."""
     chat_id = _chat_id(environ)
     if not chat_id:
         raise WatchersUnknownError(f"{ENV_CHAT_ID} is not set")

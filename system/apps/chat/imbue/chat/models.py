@@ -419,7 +419,10 @@ class ScreenCaptureResponse(FrozenModel):
 class ChatWatchersResponse(FrozenModel):
     """Response from GET /api/chats/{id}/watchers."""
 
-    watched_by: tuple[str, ...] = Field(description="The page instances shown and focused on the chat now")
+    watched_by: tuple[str, ...] = Field(
+        description="The page instances shown and focused on the chat now whose person pressed a key or the pointer "
+        "in them lately"
+    )
 
 
 class ChatNotificationRequest(FrozenModel):

@@ -52,7 +52,8 @@ PRESENCE_EXPIRY_SECONDS: Final[float] = 600.0
 # How often the page re-reports its current state.
 WATCH_HEARTBEAT_SECONDS: Final[float] = 30.0
 
-# A report older than this no longer makes its page a watcher.
+# A report older than this no longer makes its page a watcher, and a person's input older than this no longer has
+# them attend the chat.
 WATCHING_STALE_SECONDS: Final[float] = 90.0
 
 
@@ -120,7 +121,9 @@ class PresenceTracker(MutableModel):
         default=PRESENCE_EXPIRY_SECONDS, frozen=True, description="How long an unrefreshed report counts"
     )
     watching_stale_seconds: float = Field(
-        default=WATCHING_STALE_SECONDS, frozen=True, description="How long a report can make its page a watcher"
+        default=WATCHING_STALE_SECONDS,
+        frozen=True,
+        description="How long a report can make its page a watcher, and its person's input have them attend",
     )
 
     _presence_by_instance_by_chat: dict[ChatId, dict[str, _InstancePresence]] = PrivateAttr(default_factory=dict)
