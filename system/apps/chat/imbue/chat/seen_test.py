@@ -6,6 +6,7 @@ from workspace_layout.primitives import ParticipantKey
 from imbue.chat.primitives import ChatId
 from imbue.chat.seen import SeenStore
 from imbue.chat.seen import Viewer
+from imbue.chat.testing import VISITOR_VIEWER
 
 _CHAT = ChatId("agent-1")
 _OWNER_ACCOUNT = ParticipantKey("user:user-josh-0001")
@@ -38,9 +39,7 @@ def test_an_unreadable_record_is_ignored_and_the_person_starts_again(tmp_path: P
     (tmp_path / "owner.json").write_text("not json", encoding="utf-8")
     (tmp_path / "user:user-bob-4471.json").write_text('{"version": 9, "since": 0, "seen_at_by_chat_id": {}}')
     store = SeenStore(root=tmp_path, clock=lambda: 100.0)
-    visitor = Viewer(
-        key=ParticipantKey("user:user-bob-4471"), read_keys=(ParticipantKey("user:user-bob-4471"),), is_owner=False
-    )
+    visitor = VISITOR_VIEWER
 
     assert store.unseen_chat_ids(visitor, {_CHAT: 50.0}) == ()
     store.know(visitor.key)

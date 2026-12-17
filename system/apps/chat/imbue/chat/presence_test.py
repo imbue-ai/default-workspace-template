@@ -1,7 +1,5 @@
 import itertools
 
-from workspace_layout.primitives import ParticipantKey
-
 from imbue.chat.presence import PRESENCE_EXPIRY_SECONDS
 from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceState
@@ -9,8 +7,8 @@ from imbue.chat.presence import PresenceTracker
 from imbue.chat.presence import PresenceTransition
 from imbue.chat.presence import WATCHING_STALE_SECONDS
 from imbue.chat.primitives import ChatId
-from imbue.chat.seen import Viewer
 from imbue.chat.testing import OWNER_VIEWER
+from imbue.chat.testing import VISITOR_VIEWER
 
 _CHAT = ChatId("agent-1")
 
@@ -172,9 +170,7 @@ def test_each_person_attends_through_their_own_pages() -> None:
     """Whose page a report comes from is kept with it: another person's input neither makes the owner newly attend
     nor counts them among those attending, and each person is listed once however many of their pages attend."""
     tracker, _ = _tracker()
-    visitor = Viewer(
-        key=ParticipantKey("user:user-bob-4471"), read_keys=(ParticipantKey("user:user-bob-4471"),), is_owner=False
-    )
+    visitor = VISITOR_VIEWER
     assert tracker.record(_CHAT, _report("bob-1", PresenceState.VISIBLE, is_input=True), visitor).is_newly_attended
     assert not tracker.record(_CHAT, _report("bob-2", PresenceState.VISIBLE, is_input=True), visitor).is_newly_attended
     assert tracker.attending_viewers(_CHAT) == (visitor,)

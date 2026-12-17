@@ -242,7 +242,6 @@ from imbue.chat.recurring_chats import RecurringChatsStore
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.chat.secret_requests import SecretRequestStore
 from imbue.chat.seen import SeenStore
-from imbue.chat.seen import Viewer
 from imbue.chat.server import create_application
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.state import ChatAppState
@@ -255,6 +254,7 @@ from imbue.chat.testing import OWNER_VIEWER
 from imbue.chat.testing import RecordingGateway
 from imbue.chat.testing import RecordingMngrMessenger
 from imbue.chat.testing import ScriptedMngr
+from imbue.chat.testing import VISITOR_VIEWER
 from imbue.chat.testing import block_onboarding_markers
 from imbue.chat.testing import build_temporary_secret_request_store
 from imbue.chat.testing import build_test_state
@@ -7110,9 +7110,7 @@ def test_a_turn_ending_while_its_person_is_in_the_chat_is_seen_and_one_ending_wi
     seen_root = tmp_path / "seen"
     manager = AgentManager.build(broadcaster, seen=SeenStore(root=seen_root, clock=lambda: 0.0))
     chat_id = ChatId("agent-1")
-    visitor = Viewer(
-        key=ParticipantKey("user:user-bob-4471"), read_keys=(ParticipantKey("user:user-bob-4471"),), is_owner=False
-    )
+    visitor = VISITOR_VIEWER
     state_dir = tmp_path / "agents" / "agent-1"
     state_dir.mkdir(parents=True)
     try:
