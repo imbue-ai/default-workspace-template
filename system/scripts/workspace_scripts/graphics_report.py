@@ -28,6 +28,7 @@ from typing import Any, Final, NamedTuple, assert_never
 
 from oom_priority.meminfo import read_meminfo
 from playwright.sync_api import CDPSession, Page, sync_playwright
+from playwright.sync_api import Error as PlaywrightError
 
 from workspace_scripts.headless_fortress import (
     HEADLESS_LAUNCH_ARGS,
@@ -488,7 +489,12 @@ def measuring_graphics(
                     viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT},
                     device_scale_factor=1,
                 )
-                page.goto(url, wait_until="load", timeout=timeout_seconds * 1000)
+                try:
+                    page.goto(url, wait_until="load", timeout=timeout_seconds * 1000)
+                except PlaywrightError as error:
+                    raise GraphicsMeasurementError(
+                        f"the page did not load: {error.message}"
+                    ) from error
                 yield GraphicsMeasurement(
                     page, browser.new_browser_cdp_session(), browser_log
                 )

@@ -426,6 +426,21 @@ def test_a_plain_page_fits_and_its_document_is_the_layer_holding_the_memory() ->
     assert "LayoutView #document" in report.layers[0].element
 
 
+@pytest.mark.browser
+@pytest.mark.timeout(120, func_only=False)
+def test_a_page_that_does_not_load_cannot_be_measured() -> None:
+    with _serving(_PLAIN_PAGE) as url:
+        pass
+
+    with pytest.raises(
+        graphics_report.GraphicsMeasurementError, match="the page did not load"
+    ):
+        with graphics_report.measuring_graphics(
+            url, read_available_memory=_plenty_of_memory
+        ):
+            pass
+
+
 # This is also what holds the report to the browser's internals: the out-of-memory line it counts in
 # the browser's log, and the shape of the frame snapshots it reads the layers from.
 @pytest.mark.browser
