@@ -23,6 +23,11 @@ changed either answer, so the prioritizer can leave a heartbeat that changed not
 The notify path reads the *watchers*: the instances whose last report is visible and focused
 and younger than ninety seconds, three heartbeats, so a watcher that went away unannounced
 stops suppressing notifications quickly.
+
+A chat is *attended* while a visible page of it reported a person's key or pointer press within
+those same ninety seconds. Being visible and focused is not enough to say someone saw the chat: a
+sleeping laptop's brief wakes put a page on screen, focused, with nobody at it. So what the Imbue
+Studio app is told is read is the chat that has become attended, not the one that has become watched.
 """
 
 import threading
@@ -78,7 +83,9 @@ class PresenceReport(FrozenModel):
 class PresenceTransition(FrozenModel):
     """What one report changed about its chat, judged under the tracker's lock."""
 
-    is_newly_watched: bool = Field(description="The chat had no watcher before the report and has one now")
+    is_newly_attended: bool = Field(
+        description="The report is a person's input in a visible page of a chat nobody had touched within the window"
+    )
     is_open_changed: bool = Field(description="The report changed whether any instance has the chat open")
     is_visible_changed: bool = Field(description="The report changed whether any instance shows the chat")
 
@@ -90,6 +97,9 @@ class _InstancePresence(FrozenModel):
     is_focused: bool = Field(description="Whether the page's document had focus")
     reported_at: float = Field(description="Wall-clock epoch seconds of the report, for expiry and staleness")
     sequence: int = Field(description="The report's sequence number, which a later report must exceed")
+    input_at: float | None = Field(
+        description="Wall-clock epoch seconds of the page's latest input report; None before its first"
+    )
 
 
 class PresenceTracker(MutableModel):
@@ -119,17 +129,21 @@ class PresenceTracker(MutableModel):
             by_instance = self._live_reports_locked(chat_id, now)
             standing = by_instance.get(report.instance_id)
             if standing is not None and report.sequence <= standing.sequence:
-                return PresenceTransition(is_newly_watched=False, is_open_changed=False, is_visible_changed=False)
+                return PresenceTransition(is_newly_attended=False, is_open_changed=False, is_visible_changed=False)
             was_open = _is_any_open(by_instance)
             was_visible = _is_any_visible(by_instance)
-            was_watched = len(self._watchers_among(by_instance, now)) > 0
+            was_attended = self._is_attended_among(by_instance, now)
             by_instance[report.instance_id] = _InstancePresence(
-                state=report.state, is_focused=report.is_focused, reported_at=now, sequence=report.sequence
+                state=report.state,
+                is_focused=report.is_focused,
+                reported_at=now,
+                sequence=report.sequence,
+                input_at=now if report.is_input else (None if standing is None else standing.input_at),
             )
             self._presence_by_instance_by_chat[chat_id] = by_instance
             is_visible = _is_any_visible(by_instance)
             return PresenceTransition(
-                is_newly_watched=not was_watched and len(self._watchers_among(by_instance, now)) > 0,
+                is_newly_attended=not was_attended and self._is_attended_among(by_instance, now),
                 is_open_changed=was_open != _is_any_open(by_instance),
                 is_visible_changed=was_visible != is_visible,
             )
@@ -178,6 +192,14 @@ class PresenceTracker(MutableModel):
         if not by_instance:
             del self._presence_by_instance_by_chat[chat_id]
         return by_instance
+
+    def _is_attended_among(self, by_instance: dict[str, _InstancePresence], now: float) -> bool:
+        return any(
+            report.state is PresenceState.VISIBLE
+            and report.input_at is not None
+            and now - report.input_at < self.watching_stale_seconds
+            for report in by_instance.values()
+        )
 
     def _watchers_among(self, by_instance: dict[str, _InstancePresence], now: float) -> list[str]:
         return sorted(

@@ -81,7 +81,7 @@ import { ChatHeader } from "./ChatHeader";
 import { ChatRail, endRenameOfUnlisted } from "./ChatRail";
 import type { ChatRailAttrs } from "./ChatRail";
 import { SendPicker } from "./SendPicker";
-import { initChatUnread, markRead, noteStatuses } from "./chatUnread";
+import { initChatUnread, noteStatuses, noteTouched } from "./chatUnread";
 import { initRailWidth } from "./railWidth";
 import { startNewChat } from "./newChat";
 import { requestTailEvents } from "../models/Response";
@@ -210,9 +210,9 @@ function slotFillFor(chatId: string | null): SlotFill {
   });
 }
 
-/** Show ``chatId``: the URL, the frame, the shell's location, and the unread mark follow. Asked to show nothing, the
- *  root shows the main chat instead (else the most recent), or with no chats and an account signed in one awaiting
- *  its first send (``slotFill``). */
+/** Show ``chatId``: the URL, the frame, and the shell's location follow. Asked to show nothing, the root shows the
+ *  main chat instead (else the most recent), or with no chats and an account signed in one awaiting its first send
+ *  (``slotFill``). Showing a chat leaves its unread mark: a person's touch takes it off (``chatUnread.ts``). */
 function select(chatId: string | null): void {
   const fill = slotFillFor(chatId);
   const shown = fill.kind === "select" ? fill.chatId : chatId;
@@ -220,7 +220,6 @@ function select(chatId: string | null): void {
   isDrawerOpen = shown === null;
   history.replaceState(null, "", `${getBasePath()}${rootPathFor(shown)}`);
   pool?.show(shown);
-  if (shown !== null && isRootShown) markRead(shown);
   reportLocation();
   m.redraw();
   if (fill.kind === "open_new") openChatForEmptyList();
@@ -639,13 +638,25 @@ const ChatRoot: m.Component = {
   },
 };
 
+/** The person picked a chat in the list: it is on screen because they asked for it. */
+function pickByPerson(chatId: string | null): void {
+  select(chatId);
+  if (chatId !== null) noteTouched(chatId);
+}
+
+/** A click or key press while the root shows a chat, in the root's own chrome or in the chat's page. */
+function noteTouchOf(chatId: string | null): void {
+  if (chatId === null || !isRootShown || chatId !== selectedChatId) return;
+  if (noteTouched(chatId)) m.redraw();
+}
+
 function railAttrs(rows: readonly ChatRow[], isCompact: boolean): ChatRailAttrs {
   return {
     rows,
     selectedChatId,
     isInDrawer: isCompact,
     isTouch: isCompact && touchQuery.matches,
-    onPick: select,
+    onPick: pickByPerson,
     onDeleteRefused: fillSlot,
     onNew: () => void openNewChat(),
     referenceScope: scopeOfHandshake(handshake),
@@ -685,7 +696,6 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
     onShown: () => {
       isRootShown = true;
       pool?.setRootShown(true);
-      if (selectedChatId !== null) markRead(selectedChatId);
       fillSlot();
       m.redraw();
       newChatPointerAsk.noteShown();
@@ -792,7 +802,11 @@ function bootstrap(): void {
     showNewChatCoachMark: () => void showNewChatCoachMark(revealChatList),
     openMicrophone: (constraints) => rootDictation.openMicrophone(constraints),
     createSpeechDetector: (options, page) => rootDictation.createSpeechDetector(options, page),
+    noteTouched: noteTouchOf,
   };
+  for (const type of ["pointerdown", "keydown"]) {
+    window.addEventListener(type, () => noteTouchOf(selectedChatId), { capture: true, passive: true });
+  }
   selectedChatId = selectionFromSearch(window.location.search);
   isDrawerOpen = selectedChatId === null;
   pendingToken = intakeTokenFromSearch(window.location.search);

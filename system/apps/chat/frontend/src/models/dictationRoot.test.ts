@@ -19,6 +19,7 @@ function rootWith(
     showNewChatCoachMark: () => undefined,
     openMicrophone,
     createSpeechDetector,
+    noteTouched: () => undefined,
   };
 }
 

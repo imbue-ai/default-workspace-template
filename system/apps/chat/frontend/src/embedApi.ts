@@ -55,6 +55,9 @@ export interface ChatRootEmbedApi {
   /** Create the voice detector a page's dictation listens through, in the root's frame, on the microphone the root
    *  opened; the root releases a page's detectors when that page's frame goes (``root/rootDictation.ts``). */
   createSpeechDetector(options: SpeechDetectorOptions, page: Window): Promise<SpeechDetector>;
+  /** A person pressed a key or the pointer in the page of ``chatId``: what the chat finished has been seen, when the
+   *  root shows it (``root/chatUnread.ts``). */
+  noteTouched(chatId: string): void;
 }
 
 declare global {
