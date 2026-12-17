@@ -99,7 +99,7 @@ print(json.dumps({
 
 # Stands in for codex exec --json: reports what it was run with as its agent message, failing for a model
 # STUB_REFUSED_MODEL names (after STUB_REFUSAL_SECONDS) and hanging for one STUB_HANGING_MODEL names, or for the
-# default when STUB_HANGING_DEFAULT is set.
+# default when STUB_HANGING_DEFAULT is set; the default fails with the message STUB_DEFAULT_FAILURE names, when set.
 _STUB_CODEX = (
     STUB_CODEX_APP_SERVER
     + """
@@ -110,6 +110,9 @@ if model is not None and model == os.environ.get("STUB_HANGING_MODEL"):
     signal.pause()
 if model is None and os.environ.get("STUB_HANGING_DEFAULT"):
     signal.pause()
+if model is None and os.environ.get("STUB_DEFAULT_FAILURE"):
+    print(json.dumps({"type": "turn.failed", "error": {"message": os.environ["STUB_DEFAULT_FAILURE"]}}))
+    sys.exit(1)
 if model is not None and model == os.environ.get("STUB_REFUSED_MODEL"):
     threading.Event().wait(float(os.environ.get("STUB_REFUSAL_SECONDS", "0")))
     print(json.dumps({"type": "turn.failed", "error": {"message": f"model {model} is not supported"}}))
@@ -131,14 +134,6 @@ for event in (
     print(json.dumps(event))
 """
 )
-
-_FAILING_STUB_CODEX = """
-import sys
-print('{"type":"thread.started","thread_id":"t1"}')
-print('{"type":"turn.started"}')
-print('{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized"}}')
-sys.exit(1)
-"""
 
 # Stands in for pi --mode json: reports what it was run with as its answer.
 _STUB_PI = """
@@ -223,7 +218,6 @@ print(json.dumps({
 }))
 """
 
-# Stands in for a CLI failing: writes STUB_STDOUT and STUB_STDERR, then exits STUB_EXIT.
 # Stands in for a CLI that fails, printing STUB_STDOUT and STUB_STDERR and exiting STUB_EXIT; each run adds a line to
 # the file STUB_RUNS names, when set.
 _FAILING_STUB = """
@@ -943,19 +937,6 @@ def test_run_task_on_an_openai_sign_in_names_no_endpoint_to_codex(
 
     argv = json.loads(result.text)["argv"]
     assert not any(arg.startswith("openai_base_url=") for arg in argv)
-
-
-def test_codex_that_fails_raises_provider_call_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
-) -> None:
-    write_stub_executable(stub_bin_dir, "codex", _FAILING_STUB_CODEX)
-    _openai_sign_in_root(tmp_path, monkeypatch)
-
-    with pytest.raises(
-        ProviderCallError,
-        match="exited 1: codex exec turn failed: unexpected status 401 Unauthorized",
-    ):
-        complete("hello", system="Answer briefly.", timeout_seconds=8.0)
 
 
 def test_codex_that_outlives_its_timeout_raises_provider_timeout(
@@ -2105,6 +2086,19 @@ _PI_REJECTED_KEY = _pi_failed_call(
             "Invalid API key",
             id="claude-rejected-key",
         ),
+        # Claude Code's wording for a revoked sign-in names no credential, so only the 401 says it is one.
+        pytest.param(
+            "claude",
+            _claude_error_result(
+                "OAuth token revoked · Please run /login", api_error_status=401
+            ),
+            "",
+            1,
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            "OAuth token revoked",
+            id="claude-revoked-sign-in",
+        ),
         pytest.param(
             "claude",
             "",
@@ -2114,6 +2108,41 @@ _PI_REJECTED_KEY = _pi_failed_call(
             AIFailureKind.CONTEXT_TOO_LONG,
             "Prompt is too long",
             id="claude-context-too-long-on-stderr",
+        ),
+        pytest.param(
+            "claude",
+            json.dumps(
+                {
+                    "type": "result",
+                    "subtype": "success",
+                    "is_error": False,
+                    "result": "Your error says Invalid API key: you've hit your 5-hour limit.",
+                    "total_cost_usd": 0.001,
+                }
+            ),
+            "",
+            1,
+            ProviderCallError,
+            None,
+            "claude -p exited 1: .*Invalid API key",
+            id="claude-answer-exiting-1",
+        ),
+        pytest.param(
+            "claude",
+            json.dumps(
+                {
+                    "type": "result",
+                    "subtype": "error_during_execution",
+                    "is_error": True,
+                    "errors": [],
+                }
+            ),
+            "Error: Invalid API key · Please run /login",
+            1,
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            "no error detail reported; stderr: Error: Invalid API key",
+            id="claude-error-result-explained-on-stderr",
         ),
         pytest.param(
             "codex",
@@ -2132,7 +2161,7 @@ _PI_REJECTED_KEY = _pi_failed_call(
             1,
             ProviderAuthError,
             AIFailureKind.AUTH,
-            "401 Unauthorized",
+            "exited 1: codex exec turn failed: unexpected status 401 Unauthorized",
             id="codex-rejected-sign-in",
         ),
         pytest.param(
@@ -2237,6 +2266,42 @@ _PI_REJECTED_KEY = _pi_failed_call(
             AIFailureKind.USAGE_LIMIT,
             "hit your usage limit",
             id="grok-usage-limit-exiting-1",
+        ),
+        pytest.param(
+            "grok",
+            json.dumps(
+                {
+                    "stopReason": "rate_limit",
+                    "type": "result",
+                    "subtype": "error",
+                    "is_error": True,
+                    "result": "Rate limit exceeded",
+                }
+            ),
+            "",
+            1,
+            ProviderCallError,
+            AIFailureKind.RATE_LIMIT,
+            "grok exited 1: Rate limit exceeded",
+            id="grok-throttle-named-by-its-stop-reason-exiting-1",
+        ),
+        pytest.param(
+            "grok",
+            json.dumps(
+                {
+                    "stopReason": "max_tokens",
+                    "type": "result",
+                    "subtype": "success",
+                    "is_error": False,
+                    "result": "Your error says Invalid API key: you've hit your usage limit and",
+                }
+            ),
+            "",
+            1,
+            ProviderCallError,
+            None,
+            "grok exited 1: no output",
+            id="grok-cut-off-answer-exiting-1",
         ),
         pytest.param(
             "grok",
@@ -2363,20 +2428,15 @@ def test_a_small_model_the_account_refuses_falls_back_to_the_default(
     assert (_codex_effort_of(argv), result.effort) == ("max", AIEffort.MAX)
 
 
-def test_a_failure_on_the_default_model_too_names_both_failures(
+def test_a_failure_on_the_default_model_too_names_both_failures_and_keeps_its_kind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> None:
-    _failing_cli(
-        monkeypatch,
-        stub_bin_dir,
-        "codex",
-        stdout=_codex_failed_turn("stream disconnected before completion"),
-        stderr="",
-        exit_code=1,
-    )
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
     _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA)
+    monkeypatch.setenv("STUB_REFUSED_MODEL", "gpt-5.6-luna")
+    monkeypatch.setenv("STUB_DEFAULT_FAILURE", _CODEX_USAGE_LIMIT_MESSAGE)
 
-    with pytest.raises(ProviderCallError) as raised:
+    with pytest.raises(ProviderUsageLimitError) as raised:
         complete("hello", system="Answer briefly.", timeout_seconds=8.0)
 
     assert "gpt-5.6-luna: " in str(raised.value)

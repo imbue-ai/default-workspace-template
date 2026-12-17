@@ -334,8 +334,8 @@ def run_pi(
 def _exit_error(finished: subprocess.CompletedProcess[str]) -> ProviderCallError:
     """The error a pi that exited non-zero raises: the failure its stdout records, then the end of its stderr.
 
-    With nothing on stdout, or an answer there, its stderr says what failed. The recorded
-    failure's kind wins, and stderr's decides when it names none.
+    With nothing on stdout, or an answer there, the end of its stderr says what failed, else the
+    end of its stdout. The recorded failure's kind wins, and stderr's decides when it names none.
     """
     prefix = f"pi exited {finished.returncode}"
     stderr_tail = finished.stderr.strip()[-_STDERR_DETAIL_CHARS:]

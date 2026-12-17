@@ -195,11 +195,16 @@ def test_the_credential_family_keeps_its_own_surface(claude_kind: str, text: str
             "OAuth token revoked · Please run /login",
             id="stamp-outranks-the-status",
         ),
+        pytest.param(
+            _stamped(error="unknown", apiErrorStatus=401),
+            "Login expired · Please run /login",
+            id="a-401-settles-wording-that-names-no-credential",
+        ),
     ],
 )
-def test_neither_half_of_the_auth_precedence_can_be_dropped(record: dict[str, Any], text: str) -> None:
-    """The auth question is settled by the stamp OR the prose, in that order, and each arm
-    carries records the other misses.
+def test_no_arm_of_the_auth_precedence_can_be_dropped(record: dict[str, Any], text: str) -> None:
+    """The auth question is settled by the stamp, a 401 OR the prose, in that order, and each arm
+    carries records the others miss.
 
     The first two are credential dead ends Claude Code files under `invalid_request`, a bucket
     that is mostly not credentials at all (request-too-large, tool-use concurrency) -- so the
@@ -207,6 +212,8 @@ def test_neither_half_of_the_auth_precedence_can_be_dropped(record: dict[str, An
     forward. The third is the converse: its wording is invisible to the auth vocabulary, and it
     carries a 403, which `kind_for_status` names `permission` -- so consulting the status before
     the stamp would relabel a revoked token as an ordinary failure and drop the sign-in button.
+    The fourth is a sign-in the API refused whose stamp and wording both miss it: only its 401
+    says the credential is the problem.
     """
     notice = classify_error_notice(record, text)
     assert notice.is_auth_error is True

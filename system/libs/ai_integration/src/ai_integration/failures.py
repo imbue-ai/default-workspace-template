@@ -104,7 +104,7 @@ _PROVIDER_FAULT_KINDS: Final = frozenset(
     {AIFailureKind.API_ERROR, AIFailureKind.OVERLOADED}
 )
 
-_UNAUTHORIZED_STATUS: Final = 401
+UNAUTHORIZED_STATUS: Final = 401
 
 # Anthropic's wording for a conversation too long for the model: the API refuses it as an ordinary
 # 400 ("prompt is too long: 214332 tokens > 200000 maximum"), and Claude Code's notice reads
@@ -117,7 +117,9 @@ _API_ERROR_STATUS_RE: Final = re.compile(r"API Error:\s*(\d{3})\b", re.IGNORECAS
 # pi's bare ``<status> {json}``, anchored to the start: unanchored, any message that quotes a
 # status code mid-sentence reads as a failure.
 _BARE_STATUS_RE: Final = re.compile(r"^\s*(\d{3})\s*[{\s]", re.IGNORECASE)
-_API_ERROR_TYPE_RE: Final = re.compile(r'"type"\s*:\s*"([a-z_]+error)"', re.IGNORECASE)
+_API_ERROR_TYPE_RE: Final = re.compile(
+    r'"type"\s*:\s*"([a-z_]+error|request_too_large)"', re.IGNORECASE
+)
 
 
 def is_auth_error_text(text: str) -> bool:
@@ -171,7 +173,7 @@ def classify_failure_text(
     Anthropic refuses a conversation too long for the model as an ordinary 400, so its wording
     is read before the status.
     """
-    if status == _UNAUTHORIZED_STATUS or is_auth_error_text(text):
+    if status == UNAUTHORIZED_STATUS or is_auth_error_text(text):
         return AIFailureKind.AUTH
     if is_anthropic_context_too_long_text(text):
         return AIFailureKind.CONTEXT_TOO_LONG
