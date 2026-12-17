@@ -11,7 +11,7 @@ import {
 
 // At the checklist's default placement on a 1440 px wide backdrop, 2% of its width in from its left.
 const WINDOW = { x: 28.8, y: 300, width: 360, height: 280 };
-const BACKDROP = { width: 1200, height: 708 };
+const BACKDROP = { width: 1440, height: 708 };
 
 describe("the avatar's spot as it visits a window", () => {
   it("is over the window's top-left corner, hanging 20 px off its left edge, at the checklist's default placement", () => {
