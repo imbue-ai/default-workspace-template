@@ -12,7 +12,8 @@ so a crash on start fails the call at once with the stderr log. ``--open`` and
 to the app that fails while the page loads, which is how a page wired to routes
 the app does not serve as the page expects is caught without a hand-written check.
 ``--graphics`` adds a report of how much of the browser's memory for drawing the
-page takes as it loads (``graphics_report.py``); the report never fails the call.
+page takes as it loads (``graphics_report.py``); what the report says never fails
+the call, and a page that could not be measured does.
 
 Usage:
     uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name-or-port>
@@ -473,7 +474,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--graphics",
         action="store_true",
         help="after the checks pass, report how much of the browser's memory for drawing the page takes "
-        "as it loads, and which of its layers take it; the report never fails the call",
+        "as it loads, and which of its layers take it; what the report says never fails the call, and a "
+        "page that could not be measured does",
     )
     surface = parser.add_mutually_exclusive_group()
     surface.add_argument(

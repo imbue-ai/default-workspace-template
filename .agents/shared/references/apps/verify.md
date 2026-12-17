@@ -52,8 +52,9 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --graphic
 - `--graphics` adds a report of how much of the memory the browser gives a
   window for drawing the page takes as it loads, and which of its layers take
   it. It is for a page that flickers or is mostly visual effect, and it takes
-  some seconds, so leave it off any other check. The report is advice and
-  never fails the call.
+  some seconds, so leave it off any other check. The report is advice:
+  whatever it says, the call passes. A page that could not be measured fails
+  the call with the reason, and is not opened or refreshed.
 - `--open` opens the window only after the checks pass, beside the chat that
   asked (`workspace-layout open <name> --beside`; with no chat on that desktop
   `--beside` changes nothing). The open waits a few seconds for a freshly
