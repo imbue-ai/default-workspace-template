@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from oom_priority import owners
 from oom_priority.app_registry import stoppable_programs
@@ -25,10 +25,17 @@ from supervisord_client.rpc import supervised_pids
 from system_monitor import cpu, memory, programs, stops, usage
 
 WORKSPACE_DIR = Path("/home/user/workspace")
+# Every window's poll waits on the snapshot, so a chat app slow to answer must not hold it for oom_priority's full
+# timeout: past this, no agent is taken for never stopped.
+CHAT_APP_READ_TIMEOUT_SECONDS: Final[float] = 2.0
+
+
+def _get_json_briefly(url: str, timeout_seconds: float) -> Any:
+    return owners.get_json(url, min(timeout_seconds, CHAT_APP_READ_TIMEOUT_SECONDS))
 
 
 def never_stopped_agents(
-    repo_root: Path, fetch_json: owners.FetchJson = owners.get_json
+    repo_root: Path, fetch_json: owners.FetchJson = _get_json_briefly
 ) -> frozenset[str]:
     """The agents the stop rule never stops (the main chat, the services agent, a room's reader), by id, from
     the chat app's listing; none when it cannot be read, since each Stop asks it again when pressed."""
