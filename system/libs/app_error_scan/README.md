@@ -22,7 +22,7 @@ rather than parsing that report.
   upper-case error words anywhere, `Error` only as `Error:` (not `Errors: 0`
   or `Error retrieving`), and the lower-case ones as a level or a message's
   lead, `LineKind.SOFT` for failure prose in any case, but not a failure word
-  naming a zero count such as `"failed": 0`, `failed=0` or `0 failed`), its
+  naming a zero count such as `"failed": 0` or `failed=0`), its
   count, its first and last line numbers, the newest occurrence's text, and
   `first_written_at` and `newest_written_at`, the times their leading
   timestamps name. A Python traceback is one group named by the exception that
