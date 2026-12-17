@@ -219,10 +219,10 @@ def test_the_verdict_follows_running_out_of_memory_before_the_share_in_use(
     )
 
 
-def _wall(name: str, visible_mib: int) -> LayerCost:
+def _wall(name: str, visible_mib: int, drawn_mib: int = 1) -> LayerCost:
     return LayerCost(
         element=f"LayoutBlockFlow DIV class='{name}'",
-        drawn_bytes=_MIB,
+        drawn_bytes=drawn_mib * _MIB,
         visible_bytes=visible_mib * _MIB,
         width_px=9500,
         height_px=1004,
@@ -260,6 +260,46 @@ def test_a_report_over_the_budget_ranks_layers_by_what_their_visible_part_needs(
         "      3%  4 more layers\n"
         "  What uses it up and how to lower it: .agents/shared/references/apps/code/graphics.md"
     )
+
+
+def test_a_report_that_is_close_ranks_layers_by_what_they_hold_unless_the_page_ran_out_of_memory() -> (
+    None
+):
+    close = GraphicsReport(
+        verdict=GraphicsVerdict.CLOSE,
+        in_use_bytes=96 * _MIB,
+        budget_bytes=128 * _MIB,
+        out_of_memory_count=0,
+        layers=(
+            _wall("starved", visible_mib=64, drawn_mib=32),
+            _wall("held", visible_mib=32, drawn_mib=64),
+        ),
+    )
+    starved = "LayoutBlockFlow DIV class='starved'  9500x1004 px  (3DTransform, Transform3DSceneLeaf)"
+    held = "LayoutBlockFlow DIV class='held'  9500x1004 px  (3DTransform, Transform3DSceneLeaf)"
+
+    never_ran_out = graphics_report.render_graphics_report(close).splitlines()
+    recovered = graphics_report.render_graphics_report(
+        close._replace(out_of_memory_count=3)
+    ).splitlines()
+
+    assert never_ran_out[0] == (
+        "Graphics: CLOSE to the tile-memory budget, using 75% of it."
+    )
+    assert never_ran_out[2:5] == [
+        "  Layers, by the share of the budget they hold:",
+        f"     50%  {held}",
+        f"     25%  {starved}",
+    ]
+    assert recovered[0] == (
+        "Graphics: CLOSE to the tile-memory budget, using 75% of it. The browser ran out of memory "
+        "for what is on screen (3 times), then recovered."
+    )
+    assert recovered[2:5] == [
+        "  Layers, by the share of the budget their visible part needs:",
+        f"     50%  {starved}",
+        f"     25%  {held}",
+    ]
 
 
 def test_a_report_that_fits_is_one_line_and_one_with_no_layers_says_they_were_not_read() -> (
