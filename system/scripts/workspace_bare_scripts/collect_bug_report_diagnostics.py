@@ -218,7 +218,7 @@ MAX_UPDATE_APPLY_CLASS_BYTES = MAX_READ_BYTES + 64 * 1024
 # leaves each backgrounded command's whole output there, and a worker keeps its own scratch under the
 # same path in its own worktree, which only mngr knows the location of.
 TASKS_DIR_REL = "data/.tasks"
-# The logs under it, at most ``<flow>/<run>/<file>.log`` deep. Fixed depths rather than a recursive
+# The logs under it, at most ``<flow>/<run>/<step>/<file>.log`` deep. Fixed depths rather than a recursive
 # walk, so a flow's staged copy of a tree is never walked, and ``*`` skips dot-directories besides.
 TASK_LOG_GLOBS = ("*/*.log", "*/*/*.log", "*/*/*/*.log")
 TASK_LOG_MEMBER_DIR = "task-logs"
