@@ -501,9 +501,9 @@ class AgentStopError(RuntimeError):
     ...
 
 
-class AgentLeftRunningError(AgentStopError):
-    """Raised when ``mngr stop`` left the agent running, untouched, because the workspace was too busy to list all of
-    its processes in time: the agent is intact and the stop can be tried again."""
+class AgentStopUnconfirmedError(AgentStopError):
+    """Raised when ``mngr stop`` could not confirm the agent stopped, because the workspace was too busy to list all
+    of its processes in time: some of them may still be running, and the stop can be tried again."""
 
     ...
 

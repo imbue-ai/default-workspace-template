@@ -182,7 +182,7 @@ from imbue.chat.send_ledger import SendStillUnderWayError
 from imbue.chat.server import COMPACT_WHILE_STOPPED_DETAIL
 from imbue.chat.server import NAME_TAKEN_RENAME_REFUSAL_KIND
 from imbue.chat.server import _DEFAULT_TAIL_COUNT
-from imbue.chat.server import _STOP_LEFT_RUNNING_SENTENCE
+from imbue.chat.server import _STOP_UNCONFIRMED_SENTENCE
 from imbue.chat.server import _agent_switch_options
 from imbue.chat.server import _attributed_send
 from imbue.chat.server import _bubble_new_chats_first_message
@@ -6318,14 +6318,15 @@ def test_stop_rejects_is_primary_agent(client: FlaskClient, app: Flask) -> None:
 
 @pytest.mark.parametrize(
     ("mngr_exit_code", "expected_status", "expected_user_facing_message"),
-    [(12, 503, _STOP_LEFT_RUNNING_SENTENCE), (2, 500, None)],
-    ids=["left-running", "cleanup-timed-out"],
+    [(12, 503, _STOP_UNCONFIRMED_SENTENCE), (2, 500, None)],
+    ids=["stop-unconfirmed", "cleanup-timed-out"],
 )
-def test_a_failed_stop_says_whether_the_chat_was_left_running(
+def test_a_failed_stop_says_when_the_chat_may_be_only_partly_stopped(
     mngr_exit_code: int, expected_status: int, expected_user_facing_message: str | None, tmp_path: Path
 ) -> None:
-    """mngr's exit 12 means it left the agent untouched because the workspace was too busy to list its processes:
-    the chat answers with a sentence saying so and that a retry can work. Any other failure stays a bare 500."""
+    """mngr's exit 12 means it could not confirm the agent stopped because the workspace was too busy to list all of
+    its processes: the chat answers with a sentence saying so and that a retry can work. Any other failure stays a
+    bare 500."""
     stand_in_mngr = tmp_path / "failing-mngr"
     stand_in_mngr.write_text(f'#!/bin/sh\necho "stop of $2 failed" >&2\nexit {mngr_exit_code}\n')
     stand_in_mngr.chmod(0o755)
