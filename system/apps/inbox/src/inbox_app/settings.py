@@ -74,7 +74,11 @@ def _read_settings_file(path: Path) -> InboxSettings:
         try:
             InboxSettings.model_validate({name: value})
         except ValidationError:
-            logger.warning("Using the default of the inbox setting {}: the value in {} is out of range", name, path)
+            logger.warning(
+                "Using the default of the inbox setting {}: the value in {} is of the wrong type or out of range",
+                name,
+                path,
+            )
             continue
         valid_values[name] = value
     return InboxSettings.model_validate(valid_values)
