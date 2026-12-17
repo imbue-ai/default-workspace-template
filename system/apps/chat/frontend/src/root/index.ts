@@ -793,7 +793,7 @@ function bootstrap(): void {
   };
   // A press in the root's own chrome (the chat list beside the chat, its header) is a person at the window the shown
   // chat is on; a press inside the chat's page is that page's own to report.
-  for (const type of ["pointerdown", "keydown", "wheel"]) {
+  for (const type of ["pointerdown", "keydown"]) {
     window.addEventListener(
       type,
       () => {
