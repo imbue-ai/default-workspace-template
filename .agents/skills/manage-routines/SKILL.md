@@ -223,8 +223,9 @@ last good copy, say) still ends its run failed, not as a success that changed
 nothing: it exits non-zero once it is done, or runs
 `uv run --no-sync routines report-failure "<one line why>"` as its last step
 before it exits 0, which also gives the run that line. That command adds to
-`result.json`, so a command that writes that file writes it first. Word what
-the command prints as `.agents/shared/references/log-messages.md` says.
+`result.json`, so a command that writes that file writes it first. Before you
+write what the command prints, read
+`.agents/shared/references/log-messages.md`.
 
 ### Write every run to be safe to run again
 
