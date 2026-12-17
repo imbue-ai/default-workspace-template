@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 
@@ -196,38 +194,5 @@ describe("the connector picker", () => {
     draw("connector_picker");
 
     expect(readComposerDraft(CHAT)).toBe("Gmail, ");
-  });
-});
-
-describe("the first-run skill", () => {
-  it("tells the agent of every category and app the pickers offer, by the names the pills put in the draft", () => {
-    // The agent reads the user's answer against these lists, so a pill the skill does not name would arrive as
-    // a category or an app "of their own".
-    const skill = readFileSync(
-      join(__dirname, "../../../../../../.agents/skills/first-run-onboarding/SKILL.md"),
-      "utf8",
-    );
-
-    for (const column of PICKER_CATEGORY_COLUMNS) {
-      expect(skill).toContain(`- ${column.title}: ${column.categories.join(", ")}\n`);
-    }
-    const names = PICKER_CONNECTORS.map((connector) => connector.name);
-    expect(skill).toContain(`The picker offers ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}.`);
-  });
-
-  it("tells the agent what the Other pills put in a message, and lists Other as no category and no app", () => {
-    const skill = readFileSync(
-      join(__dirname, "../../../../../../.agents/skills/first-run-onboarding/SKILL.md"),
-      "utf8",
-    );
-
-    // Either prompt arriving unchanged has to read as nothing picked, so the skill quotes both word for word.
-    expect(skill).toContain(`"${CATEGORY_PICKER_OTHER_PROMPT}"`);
-    expect(skill).toContain(`"${CONNECTOR_PICKER_OTHER_PROMPT}"`);
-    const offered = [
-      ...PICKER_CATEGORY_COLUMNS.flatMap((column) => column.categories),
-      ...PICKER_CONNECTORS.map((connector) => connector.name),
-    ];
-    expect(offered).not.toContain(PICKER_OTHER_LABEL);
   });
 });

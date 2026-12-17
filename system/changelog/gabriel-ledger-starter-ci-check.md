@@ -1,1 +1,0 @@
-CI checks that update-self's `VERSION_HISTORY_STARTER` equals the shipped `docs/VERSION_HISTORY.md`, as its own step gated on the `ENFORCE_LEDGER_STARTER` repository variable, so workspace repos that inherit the workflow never run it.

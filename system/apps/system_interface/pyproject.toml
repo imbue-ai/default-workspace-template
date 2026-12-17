@@ -101,6 +101,7 @@ tmp_path_retention_count = 1
 markers = [
     "acceptance: marks tests as requiring network access, Modal credentials, etc. These are required to pass in CI",
     "browser: marks tests that drive a browser",
+    "fake_microphone: gives a browser test Chromium's stand-in microphone, opened without the browser asking",
     "frontend: marks tests that read an app's frontend source",
     "real_claude: marks tests that run the real claude binary",
     "flaky: marks tests as known-flaky (retried by offload with a separate retry count)",

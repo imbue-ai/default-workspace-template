@@ -32,14 +32,14 @@ def test_a_suggestion_is_not_recommended_unless_it_says_so() -> None:
 
 def test_a_suggestion_is_a_reply_unless_it_names_an_action_and_only_a_known_action_is_one() -> None:
     assert Suggestion(suggestion_id="a", label="Yes").action is None
-    coach = Suggestion.model_validate(
-        {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_coach"}
+    build_app = Suggestion.model_validate(
+        {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_request"}
     )
-    assert coach.action is SuggestionAction.BUILD_APP_COACH
-    assert coach.model_dump(mode="json") == {
+    assert build_app.action is SuggestionAction.BUILD_APP_REQUEST
+    assert build_app.model_dump(mode="json") == {
         "suggestion_id": "build_app",
         "label": "Build an app",
-        "action": "build_app_coach",
+        "action": "build_app_request",
         "is_recommended": False,
     }
     with pytest.raises(ValidationError):
@@ -51,7 +51,7 @@ def test_the_placements_and_the_actions_are_the_wire_values_the_pages_read() -> 
     assert [action.value for action in SuggestionAction] == [
         "new_chat_coach",
         "phone_access",
-        "build_app_coach",
+        "build_app_request",
         "connect_data_request",
     ]
 

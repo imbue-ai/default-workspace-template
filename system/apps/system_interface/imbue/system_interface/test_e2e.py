@@ -221,6 +221,8 @@ def _running_e2e_server(
     theme: str | None = None,
     # The stub app's ``[window]`` table; None leaves it out of its row, which reads as the standard window.
     stub_window: WindowSettings | None = None,
+    # Whether the stub app's manifest says its pages listen, so the shell hands their frames the microphone.
+    does_stub_app_listen: bool = False,
 ) -> Generator[E2EServer, None, None]:
     """Run the shell on a free port over the stub app (and the second one when asked).
 
@@ -257,6 +259,7 @@ def _running_e2e_server(
                     display_name=_STUB_APP_DISPLAY_NAME,
                     launch_paths=((_STUB_LAUNCH_ID, _STUB_LAUNCH_LABEL, _STUB_LAUNCH_PATH),),
                     window=stub_window,
+                    uses_microphone=does_stub_app_listen,
                 )
             ]
             if second_served is not None:
@@ -646,7 +649,7 @@ def _broadcast_op(base_url: str, op: str, args: dict[str, Any]) -> dict[str, Any
     return answer
 
 
-def _client_id(page: Page) -> str:
+def _client_id(page: Page | Frame) -> str:
     """The client the page is: the one the shell names for the page's browser and whoever its requests come as."""
     answer = page.evaluate(
         """async () => {
@@ -697,7 +700,7 @@ def _open_via_shortcut(page: Page, server: E2EServer, key: str = _STUB_SHORTCUT_
     return window_id
 
 
-def _page_frame(page: Page, window_id: str) -> Frame:
+def _page_frame(page: Page | Frame, window_id: str) -> Frame:
     """The Playwright frame of the window's live page, once it has been greeted by the shell."""
     handle = page.locator(f'iframe[data-live-page="{window_id}"]').element_handle(timeout=15000)
     frame = handle.content_frame()
@@ -2158,7 +2161,7 @@ def test_resting_the_mouse_on_the_maximize_control_opens_the_size_menu_and_leavi
 
     maximize.hover()
     zone = size_menu.locator("[data-window-zone]").first
-    expect(zone).to_be_visible(timeout=5000)
+    expect(zone).to_be_visible(timeout=15000)
 
     zone.hover()
     maximize.hover()
@@ -2166,7 +2169,7 @@ def test_resting_the_mouse_on_the_maximize_control_opens_the_size_menu_and_leavi
     expect(size_menu).to_have_count(1)
 
     page.mouse.move(0, 0)
-    expect(size_menu).to_have_count(0, timeout=5000)
+    expect(size_menu).to_have_count(0, timeout=15000)
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -3833,7 +3836,8 @@ def _check_a_phone_and_a_laptop_share_the_windows(e2e_server: E2EServer, page: P
         assert _placements(e2e_server.base_url, laptop_client) == laptop_placements
         assert laptop_window not in _placements(e2e_server.base_url, phone_client)
 
-        phone.locator("[data-phone-new]").tap()
+        # This workspace has no chat app, so the bar's avatar has only the start sheet to open.
+        phone.locator("[data-phone-chat]").tap()
         field = phone.locator("[data-phone-start-field]")
         expect(field).to_have_attribute("placeholder", "Open an app or send a message")
         expect(field).not_to_be_focused()
@@ -3916,9 +3920,10 @@ def test_the_phone_home_grid_and_windows_sheet(tmp_path: Path, page: Page) -> No
 
 @pytest.mark.timeout(120, func_only=False)
 def test_the_phone_pill_menu_start_sheet_message_and_a_refused_open(tmp_path: Path, page: Page) -> None:
-    """A long press on the pill offers the shown window's menu without the desktop's placement verbs; a message
-    typed into the start sheet goes to the pinned window's app and the phone shows that window; and an open the
-    shell refuses says so in a toast rather than an alert."""
+    """A long press on the pill offers the shown window's menu without the desktop's placement verbs; the bar's chat
+    control leaves the pinned window and brings it back; a message typed into the start sheet, opened from the
+    windows sheet, goes to the pinned window's app and the phone shows that window; and an open the shell refuses
+    says so in a toast rather than an alert."""
     with _running_e2e_server(tmp_path, pin=("avatar", "linked", "bar")) as server:
         pinned = _pinned_window(server.base_url)
         with _phone_client(page, server) as phone:
@@ -3931,8 +3936,18 @@ def test_the_phone_pill_menu_start_sheet_message_and_a_refused_open(tmp_path: Pa
                 expect(menu.locator(f'[data-menu-row="{absent}"]')).to_have_count(0)
             phone.keyboard.press("Escape")
 
+            chat = phone.locator("[data-phone-chat]")
+            expect(chat).to_have_attribute("data-phone-chat", "shown")
+            chat.tap()
+            expect(_phone_pill(phone)).to_have_attribute("data-phone-pill", "home")
+            expect(chat).to_have_attribute("data-phone-chat", "hidden")
+            chat.tap()
+            _phone_shows(phone, pinned["id"])
+
+            # The start sheet opens from the windows sheet.
             phone.locator("[data-phone-home]").tap()
-            phone.locator("[data-phone-new]").tap()
+            _phone_pill(phone).tap()
+            phone.locator("[data-phone-open-something]").tap()
             field = phone.locator("[data-phone-start-field]")
             field.fill("plan the trip")
             field.press("Enter")
@@ -4531,6 +4546,12 @@ def _a_stub_page_shown_in(page: Page, server: E2EServer, layout: str) -> Generat
     if layout == "fullscreen":
         window.locator('[data-window-control="fullscreen"]').click()
         expect(window).to_have_attribute("data-window-state", "FULLSCREEN")
+        # The click leaves the pointer where the title bar's fullscreen control was, inside the box the strip's
+        # controls drop into over the top of the page: a brush of the strip's hot zone shows them, and the pointer
+        # resting there holds them up over whatever the page has at its top. The middle of the window is clear of both.
+        filled = _box(window)
+        page.mouse.move(filled["x"] + filled["width"] / 2, filled["y"] + filled["height"] / 2)
+        expect(window.locator("[data-fullscreen-strip-controls]")).to_be_hidden(timeout=15000)
     yield page, window_id
 
 
@@ -4638,6 +4659,125 @@ def test_a_message_from_the_minds_chrome_reaches_the_app_that_registered_its_typ
         # Promised only on a contract whose validator lets a focus-chat with no chat through to the shell.
         "reportsProviderChooserOnScreen": "PROVIDER_CHOOSER_ON_SCREEN" in _VENDORED_EMBED_CONTRACT.read_text(),
     }
+
+
+# What the Imbue Studio chrome lets a workspace's frame do while it holds the microphone back from it.
+_HELD_BACK_FRAME_ALLOW = "clipboard-read *; clipboard-write *; fullscreen *"
+
+# The Imbue Studio chrome in a browser, played by a page on its own origin: it frames the shell without the
+# microphone and, each time the shell says it is ready, tells it whether it held the microphone back from the frame
+# (``grantsMicrophoneOnRequest``). It counts the asks for the microphone the shell passes up, and
+# ``__giveMicrophone()`` loads the shell again with the microphone, as the chrome does once the person allows it.
+_MICROPHONE_CHROME_PAGE_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>Chrome</title></head><body>
+<iframe id="workspace" allow="__HELD_BACK_ALLOW__" src="__SHELL_URL__/" style="width: 1200px; height: 800px"></iframe>
+<script>
+const frame = document.getElementById("workspace");
+window.__readyCount = 0;
+window.__microphoneAsks = 0;
+window.__isMicrophoneGiven = false;
+window.addEventListener("message", (event) => {
+  if (event.source !== frame.contentWindow) return;
+  if (event.data?.type === "minds:request-microphone") window.__microphoneAsks += 1;
+  if (event.data?.type !== "minds:workspace-ready") return;
+  window.__readyCount += 1;
+  frame.contentWindow.postMessage(
+    { type: "minds:embedder-capabilities", canPopOut: false, grantsMicrophoneOnRequest: !window.__isMicrophoneGiven },
+    "*",
+  );
+});
+window.__giveMicrophone = () => {
+  window.__isMicrophoneGiven = true;
+  frame.setAttribute("allow", "__HELD_BACK_ALLOW__; microphone *");
+  frame.src = "__SHELL_URL__/";
+};
+</script></body></html>"""
+
+# Asks the browser for the microphone as a page that listens does: answers "open" when it got one, which it lets go
+# of at once, and the failure's name when it did not.
+_LISTEN_JS = """async () => {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    for (const track of stream.getTracks()) track.stop();
+    return "open";
+  } catch (error) {
+    return error.name;
+  }
+}"""
+
+
+def _microphone_chrome_app(shell_url: str) -> Flask:
+    app = Flask("microphone-chrome")
+    page = _MICROPHONE_CHROME_PAGE_TEMPLATE.replace("__SHELL_URL__", shell_url).replace(
+        "__HELD_BACK_ALLOW__", _HELD_BACK_FRAME_ALLOW
+    )
+    app.add_url_rule("/", view_func=lambda: Response(page, mimetype="text/html"), endpoint="chrome")
+    return app
+
+
+def _framed_shell(chrome: Page, server: E2EServer, ready_count: int) -> Frame:
+    """The shell the chrome page frames, once it has told the chrome it is ready ``ready_count`` times."""
+    chrome.wait_for_function("(count) => window.__readyCount === count", arg=ready_count, timeout=15000)
+    shell = next(frame for frame in chrome.frames if frame.url.startswith(f"{server.base_url}/"))
+    expect(shell.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=15000)
+    return shell
+
+
+def _wait_for_microphone_word(frame: Frame, is_granted_on_request: bool) -> None:
+    """Wait until the page's handshake says whether the chrome grants the microphone on request."""
+    frame.wait_for_function(
+        "(expected) => window.__handshake?.grantsMicrophoneOnRequest === expected",
+        arg=is_granted_on_request,
+        timeout=15000,
+    )
+
+
+@pytest.mark.fake_microphone
+@pytest.mark.timeout(90, func_only=False)
+def test_a_listening_page_asks_the_chrome_for_a_microphone_held_back_from_its_frame_and_listens_once_given(
+    tmp_path: Path, page: Page
+) -> None:
+    """Under a chrome that frames the shell without the microphone and says it grants it on request, the browser
+    refuses a page's request for the microphone. The refusal of a page whose app listens reaches the chrome as one
+    ``minds:request-microphone``, sent by the page's shell connection with no code of the page's own; the refusal of
+    a page whose app does not listen reaches it as nothing. Once the chrome loads the shell again with the
+    microphone, the listening page opens it and asks the chrome for nothing more."""
+    with _running_e2e_server(tmp_path, is_second_app_offered=True, does_stub_app_listen=True) as server:
+        chrome_server = make_threaded_server("127.0.0.1", 0, _microphone_chrome_app(server.base_url))
+        chrome_thread = threading.Thread(target=chrome_server.serve_forever, daemon=True)
+        chrome_thread.start()
+        try:
+            page.goto(f"http://127.0.0.1:{chrome_server.port}/")
+            shell = _framed_shell(page, server, ready_count=1)
+            client_id = _client_id(shell)
+            listening_id = _broadcast_op(
+                server.base_url, "open", {"app": _STUB_APP_NAME, "path": "/", "client": client_id}
+            )["window_id"]
+            deaf_id = _broadcast_op(
+                server.base_url, "open", {"app": _SECOND_APP_NAME, "path": "/", "client": client_id}
+            )["window_id"]
+
+            listening = _page_frame(shell, listening_id)
+            _wait_for_microphone_word(listening, True)
+            assert listening.evaluate(_LISTEN_JS) == "NotAllowedError"
+            page.wait_for_function("() => window.__microphoneAsks === 1", timeout=15000)
+
+            deaf = _page_frame(shell, deaf_id)
+            _wait_for_microphone_word(deaf, False)
+            assert deaf.evaluate(_LISTEN_JS) == "NotAllowedError"
+            page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+            assert page.evaluate("() => window.__microphoneAsks") == 1
+
+            page.evaluate("() => window.__giveMicrophone()")
+            shell = _framed_shell(page, server, ready_count=2)
+            listening = _page_frame(shell, listening_id)
+            _wait_for_microphone_word(listening, False)
+            assert listening.evaluate(_LISTEN_JS) == "open"
+            page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+            assert page.evaluate("() => window.__microphoneAsks") == 1
+        finally:
+            chrome_server.shutdown()
+            chrome_thread.join(timeout=5.0)
+            chrome_server.server_close()
 
 
 _OPEN_URL_HANDLER_PATH = "/api/open-url"

@@ -35,6 +35,7 @@ import {
 } from "../models/ComposerAttachments";
 import { createDictationDetector, openDictationMicrophone } from "../models/dictationRoot";
 import { isLongPaste, isPastedTextFileName } from "../models/pastedText";
+import { dictationProblemToTell } from "../models/microphoneRequest";
 import type { ComposerAttachment } from "../models/ComposerAttachments";
 import { messageTextKey, readComposerDraft, takeComposerDraftChange } from "../models/ComposerDraft";
 import { matchesKeybinding } from "../models/keybindings";
@@ -509,7 +510,8 @@ const pendingSuggestionSubmits = new Map<string, string>();
  * Send a picked suggestion as ``chatId``'s composer sends a typed message: ``label`` alone when the draft is empty,
  * else the draft, a newline, and the label, with whatever is attached. It goes through the composer's own submit, so
  * it launches a chat awaiting its first send, carries an armed switch out, and opens the provider chooser for a chat
- * with no provider. A composer that cannot submit right now leaves the draft as it is and sends nothing.
+ * with no provider. A pick made while dictating ends the dictation and is sent after the words heard so far. A
+ * composer whose send is held for a provider switch leaves the draft as it is and sends nothing.
  */
 export function submitSuggestion(chatId: string, label: string): void {
   pendingSuggestionSubmits.set(chatId, label);
@@ -921,6 +923,8 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
   let setMeterLevel: ((level: number) => void) | null = null;
   // Send or Enter came while dictating: the words are finished first, then the box is sent (spec D8).
   let isSendPendingAfterDictation = false;
+  // A suggestion picked while dictating: it joins the draft once the words are in, and that send carries it.
+  let suggestionPendingAfterDictation: string | null = null;
   // Whether the composer took input at the last render, for the shortcut, which arrives outside a render.
   let isComposerDisabledNow = false;
   // The pasted-text chips whose text is being read back, so a second click does not put it back twice.
@@ -1002,7 +1006,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           applyDictationSpan();
         },
         onProblem: (problem) => {
-          dictationProblem = problem;
+          dictationProblem = dictationProblemToTell(problem);
           m.redraw();
         },
       },
@@ -1209,6 +1213,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
     dictationProblem = null;
     dictationSpan = null;
     isSendPendingAfterDictation = false;
+    suggestionPendingAfterDictation = null;
     // Disposal reaches idle without a state change of its own.
     syncScreenWakeLock();
   }
@@ -2735,23 +2740,38 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
       // The box is read-only while dictation owns it, from the press until the last words land.
       const isDictating = dictationState !== "idle";
 
+      /** Put a picked suggestion in the draft: alone in an empty one, else on a line after it. */
+      const addSuggestionToDraft = (suggestion: string): void => {
+        messageText = messageText.trim() === "" ? suggestion : `${messageText}\n${suggestion}`;
+        localStorage.setItem(messageTextKey(chatId), messageText);
+      };
+
       // A suggestion picked above the composer joins the draft and goes out by the submit a press of Send runs,
       // after this pass has drawn it. With no provider to send to, the pick asks for one as the notice's button
-      // does; while the box is not the user's to send from, it is dropped and the draft stays as it was.
+      // does; while a provider switch holds the send, it is dropped and the draft stays as it was. While dictation
+      // owns the box the pick waits for the words, as a press of Send does.
       const pickedSuggestion = pendingSuggestionSubmits.get(chatId);
       if (pickedSuggestion !== undefined) {
         pendingSuggestionSubmits.delete(chatId);
-        const isSubmitInTheWay =
-          isSendHeldForSwitch || isDictating || isSendPendingAfterDictation || switchPreparingChatId === chatId;
+        const isSwitchInTheWay = isSendHeldForSwitch || switchPreparingChatId === chatId;
         if (isBlockedByNoProvider) {
           queueMicrotask(() => openProviderChooserForFirstSend(chatId));
         } else if (isBlockedBySignedOutAccount) {
           queueMicrotask(() => chooseProviderToContinue(chatId));
-        } else if (!isSubmitInTheWay) {
-          messageText = messageText.trim() === "" ? pickedSuggestion : `${messageText}\n${pickedSuggestion}`;
-          localStorage.setItem(messageTextKey(chatId), messageText);
-          queueMicrotask(() => void handleSubmit());
+        } else if (!isSwitchInTheWay) {
+          if (isDictating || isSendPendingAfterDictation) {
+            suggestionPendingAfterDictation = pickedSuggestion;
+            isSendPendingAfterDictation = true;
+            queueMicrotask(stopDictationKeepingWords);
+          } else {
+            addSuggestionToDraft(pickedSuggestion);
+            queueMicrotask(() => void handleSubmit());
+          }
         }
+      }
+      if (suggestionPendingAfterDictation !== null && !isDictating) {
+        addSuggestionToDraft(suggestionPendingAfterDictation);
+        suggestionPendingAfterDictation = null;
       }
 
       const attachments = getComposerAttachments(chatId);

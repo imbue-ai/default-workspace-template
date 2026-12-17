@@ -69,9 +69,9 @@ def user_built_app_names(repo_root: Path, registry: Path) -> tuple[AppName, ...]
     and no package, such as a wrapped server). Every app the template came with is a member, or has neither a
     package nor a record, so none counts, whatever flags its row carries. Neither does an app the workspace
     installed from someone else's repository (its record's origin says so), nor anything shown in a frame: a
-    frame's own row (a new app's mock, or a preview of a change) belongs to no package, and the row of the app
-    behind one is ``internal`` for as long as the frame is up. So an app counts from the moment its user can open
-    it as itself.
+    frame's own row (a new app's mock, or a preview of a change) belongs to no package, and a new app's manifest
+    declares it ``internal`` until the real app takes its sketch's place. So an app counts from the moment its user
+    can open it as itself.
 
     Raises AppManifestError when the registry, the root ``pyproject.toml`` or an app record cannot be read.
     """

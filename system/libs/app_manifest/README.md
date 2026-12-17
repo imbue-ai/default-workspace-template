@@ -254,7 +254,8 @@ what this workspace records about an app its agent built or installed, which
   server). The template's own apps never count, and neither does an
   app installed from someone else's repository (its record's `origin` is
   `installed`), a new app's mock frame or a preview: a frame's row belongs to
-  no package, and the app behind one is `internal` while the frame is up.
+  no package, and a new app is `internal` by its own manifest until it goes
+  real.
 - `app_manifest.primitives`: the validated string types (`AppName`,
   `DisplayName`, `KeybindingActionId` (the profile files' action id rule),
   `KeybindingActionLabel` (one line, at most 80 characters), `LaunchPathId`,

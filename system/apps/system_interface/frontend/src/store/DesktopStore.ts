@@ -845,6 +845,9 @@ export class DesktopStore {
   /** Where the embedder last said each of its own controls is, in this page's viewport, or null for one it does not
    *  show; a control it has not said of has no entry. */
   private readonly chromeAnchorBoxes = new Map<ShellChromeAnchor, Box | null>();
+  /** Whether the embedder said it held the microphone back from this frame and asks the user for it on a page's
+   *  request; off until it says so, and under one that gave the frame the microphone. */
+  private grantsMicrophoneOnRequest = false;
   /** Whether the embedder takes immersive-mode requests; off until it says so (an older chrome, a plain browser). */
   private canImmerse = false;
   /** Immersive mode while the chrome says it is on; never persisted (the integration spec, S4). */
@@ -1413,6 +1416,19 @@ export class DesktopStore {
     if (known !== undefined && isSameBox(known, box)) return;
     this.chromeAnchorBoxes.set(anchor, box);
     this.deps.redraw();
+  }
+
+  /** Whether the embedder said it grants the microphone on request, which each page is told in its handshake. */
+  getGrantsMicrophoneOnRequest(): boolean {
+    return this.grantsMicrophoneOnRequest;
+  }
+
+  /** The embedder said whether it held the microphone back from this frame (``minds:embedder-capabilities``). It says
+   *  so after the pages may have loaded, so a change is handed to every page in a fresh handshake. */
+  setGrantsMicrophoneOnRequest(grantsMicrophoneOnRequest: boolean): void {
+    if (this.grantsMicrophoneOnRequest === grantsMicrophoneOnRequest) return;
+    this.grantsMicrophoneOnRequest = grantsMicrophoneOnRequest;
+    this.pageDriver?.greetAll();
   }
 
   /** Whether the embedder can take the app window immersive for a window of this desktop. */

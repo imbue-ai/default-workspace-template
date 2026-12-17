@@ -37,6 +37,7 @@ from app_install.git import is_primary_checkout
 from app_install.git import require_git_subtree
 from app_install.git import require_split_holds_only_the_app
 from app_install.git import run_git
+from app_install.git import run_git_subtree
 from app_install.interfaces import WorkspaceRuntimeInterface
 from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord
@@ -168,9 +169,9 @@ def _clone_bounded_by_app_age(
 
 def _rejoin_in_clone(clone: Path, start_head: str, name: str, prefix: str) -> tuple[str, str]:
     """Split the app's history in the clone and join it back; the marker commit and the split commit."""
-    output = run_git(
+    output = run_git_subtree(
         clone,
-        ["subtree", "split", f"--prefix={prefix}", "--rejoin", "-m", f"app-install: link {name}"],
+        ["split", f"--prefix={prefix}", "--rejoin", "-m", f"app-install: link {name}"],
         timeout_seconds=_SPLIT_TIMEOUT_SECONDS,
     )
     split_commit = output.splitlines()[-1].strip()
