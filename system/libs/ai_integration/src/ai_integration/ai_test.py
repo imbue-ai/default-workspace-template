@@ -2083,6 +2083,19 @@ _PI_REJECTED_KEY = _pi_failed_call(
             "Invalid API key",
             id="claude-rejected-key",
         ),
+        # Claude Code's wording for a revoked sign-in names no credential, so only the 401 says it is one.
+        pytest.param(
+            "claude",
+            _claude_error_result(
+                "OAuth token revoked · Please run /login", api_error_status=401
+            ),
+            "",
+            1,
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            "OAuth token revoked",
+            id="claude-revoked-sign-in",
+        ),
         pytest.param(
             "claude",
             "",

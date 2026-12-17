@@ -23,6 +23,7 @@ from typing import Final
 
 from ai_integration.data_types import AIFailureKind
 from ai_integration.failures import (
+    UNAUTHORIZED_STATUS,
     classify_api_error,
     is_anthropic_context_too_long_text,
     is_auth_error_text,
@@ -64,13 +65,19 @@ def classify_claude_failure(
 ) -> AIFailureKind | None:
     """The kind of a failure Claude Code reported, or ``None`` when nothing it said names one.
 
-    The auth question is settled first, by the kind or the wording. The kind decides it only in
-    the positive direction: Claude Code files a dozen credential problems under
+    The auth question is settled first, by the kind, a 401 or the wording. The kind decides it
+    only in the positive direction: Claude Code files a dozen credential problems under
     ``invalid_request`` (among them "Invalid API key · Fix external API key"), which only the
-    wording rescues. And it is settled before the status, since a revoked token can carry a 403,
-    which :func:`kind_for_status` names ``PERMISSION``.
+    wording rescues. A 401 settles it for ``claude -p``, whose result names no kind and whose
+    wording for a revoked sign-in ("OAuth token revoked · Please run /login") names no
+    credential. And it is settled before the status table, since a revoked token can carry a
+    403, which :func:`kind_for_status` names ``PERMISSION``.
     """
-    if error_kind in _AUTH_ERROR_KINDS or is_auth_error_text(text):
+    if (
+        error_kind in _AUTH_ERROR_KINDS
+        or status == UNAUTHORIZED_STATUS
+        or is_auth_error_text(text)
+    ):
         return AIFailureKind.AUTH
     if api_error == _USAGE_LIMIT_API_ERROR:
         return AIFailureKind.USAGE_LIMIT
