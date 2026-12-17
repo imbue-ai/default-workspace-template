@@ -29,9 +29,15 @@ task's completion will start the next one.
   status, and removes a Claude marker once the transcript reports the task over.
   Before it hands a chat to its next recurrence's agent, it ends the chat's
   runners, their commands with them, and removes their markers, so that no task
-  reports into the next recurrence.
+  reports into the next recurrence. Before it stops a chat (its Stop, or a
+  worker of an ended recurrence), it ends the chat's runners but keeps their
+  markers (`stop_runners`): a report would start the stopped chat again, and
+  the kept markers tell the agent, on its next message, which commands will
+  never report.
 - The shell's avatar, which keeps working while a chat is busy.
-- `.agents/skills/launch-task/scripts/create_worker.py`'s worker idle check.
+- `.agents/skills/launch-task/scripts/create_worker.py`'s worker idle check,
+  and its `stop`, which ends each worker's runners the same way before
+  archiving it.
 
 `system/scripts/workspace_bare_scripts/run_in_background.py` writes its own markers with a copy of the
 layout, since update-self's staged copy of it runs in workspaces that may predate
