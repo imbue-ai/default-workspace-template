@@ -717,11 +717,10 @@ def test_a_user_service_builds_no_frontend(workspace: Path, path: str, own_run: 
 def _user_app(workspace: Path) -> None:
     # The fixture's root members glob system/apps, so the root excludes this one to make it a user package.
     root_pyproject = workspace / "pyproject.toml"
-    root_pyproject.write_text(
-        root_pyproject.read_text().replace(
-            'exclude = ["system/libs/ui"]', 'exclude = ["system/libs/ui", "system/apps/digest"]'
-        )
-    )
+    fixture_exclude = 'exclude = ["system/libs/ui"]'
+    root_text = root_pyproject.read_text()
+    assert fixture_exclude in root_text
+    root_pyproject.write_text(root_text.replace(fixture_exclude, 'exclude = ["system/libs/ui", "system/apps/digest"]'))
     write_repo_file(workspace, "system/apps/digest/pyproject.toml", '[project]\nname = "digest"\ndependencies = []\n')
     write_repo_file(workspace, "system/apps/digest/src/digest/__init__.py", "")
     write_repo_file(workspace, "system/apps/digest/src/digest/runner.py", "PORT = 1\n")
