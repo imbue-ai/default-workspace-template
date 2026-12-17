@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AVATAR_SPEECH_GAP_PX,
+  AVATAR_SPEECH_MAX_HEIGHT_PX,
   AVATAR_SPEECH_WIDTH_PX,
   AVATAR_VISIT_ABOVE_WINDOW_PX,
   AVATAR_VISIT_EDGE_GAP_PX,
@@ -40,5 +41,17 @@ describe("the avatar's spot as it visits a window", () => {
     const rightmost = BACKDROP.width - 56 - AVATAR_SPEECH_GAP_PX - AVATAR_SPEECH_WIDTH_PX;
     expect(doesAvatarVisitFit({ ...avatar, x: rightmost }, BACKDROP)).toBe(true);
     expect(doesAvatarVisitFit({ ...avatar, x: rightmost + 1 }, BACKDROP)).toBe(false);
+  });
+
+  it("fits only with its tallest bubble, centred on the avatar, inside the backdrop top and bottom", () => {
+    expect(AVATAR_SPEECH_MAX_HEIGHT_PX).toBe(64);
+    const avatar = avatarVisitRect(WINDOW, 56);
+    // The bubble reaches 4 px past the 56 px box above and below.
+    expect(doesAvatarVisitFit({ ...avatar, y: 0 }, BACKDROP)).toBe(false);
+    expect(doesAvatarVisitFit({ ...avatar, y: 3 }, BACKDROP)).toBe(false);
+    expect(doesAvatarVisitFit({ ...avatar, y: 4 }, BACKDROP)).toBe(true);
+    expect(doesAvatarVisitFit({ ...avatar, y: BACKDROP.height - 56 - 4 }, BACKDROP)).toBe(true);
+    expect(doesAvatarVisitFit({ ...avatar, y: BACKDROP.height - 56 - 3 }, BACKDROP)).toBe(false);
+    expect(doesAvatarVisitFit({ ...avatar, y: BACKDROP.height - 56 }, BACKDROP)).toBe(false);
   });
 });

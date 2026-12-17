@@ -18,6 +18,10 @@ export const AVATAR_VISIT_EDGE_GAP_PX = 8;
 export const AVATAR_SPEECH_GAP_PX = 9;
 export const AVATAR_SPEECH_WIDTH_PX = 230;
 
+/** The tallest the visit's bubble is drawn: its first line's two rows of body type at the bubble's width, and its
+ *  padding. The bubble is centred on the avatar's middle, so it reaches past a box shorter than this. */
+export const AVATAR_SPEECH_MAX_HEIGHT_PX = 64;
+
 /** Where the avatar's box is drawn while it visits the window drawn at ``window``, in backdrop pixels, kept a gap in
  *  from the backdrop's left edge: the character fills its box's width, so at the edge its idling and its spin would
  *  be cut. */
@@ -30,9 +34,16 @@ export function avatarVisitRect(window: PixelRect, avatarSize: number): PixelRec
   };
 }
 
-/** Whether the avatar's box at ``avatar`` lies inside ``backdrop``, with room for its bubble's width at its right.
- *  The bubble's height is not known here: centred on the avatar, a bubble taller than it can reach past the box. */
+/** Whether the avatar's box at ``avatar`` lies inside ``backdrop``, with room for its bubble at its right: its width,
+ *  and its tallest drawing above and below the avatar's middle. */
 export function doesAvatarVisitFit(avatar: PixelRect, backdrop: PixelSize): boolean {
   const bubbleRight = avatar.x + avatar.width + AVATAR_SPEECH_GAP_PX + AVATAR_SPEECH_WIDTH_PX;
-  return avatar.y >= 0 && avatar.y + avatar.height <= backdrop.height && bubbleRight <= backdrop.width;
+  const middle = avatar.y + avatar.height / 2;
+  return (
+    avatar.y >= 0 &&
+    avatar.y + avatar.height <= backdrop.height &&
+    middle - AVATAR_SPEECH_MAX_HEIGHT_PX / 2 >= 0 &&
+    middle + AVATAR_SPEECH_MAX_HEIGHT_PX / 2 <= backdrop.height &&
+    bubbleRight <= backdrop.width
+  );
 }
