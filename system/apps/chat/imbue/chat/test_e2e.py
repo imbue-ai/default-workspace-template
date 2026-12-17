@@ -6574,9 +6574,8 @@ def test_the_avatar_visits_the_checklist_the_agents_first_work_puts_up_says_its_
         expect(speech).to_have_attribute("aria-live", "polite")
         assert speech.locator("a, button, input, select, textarea, [tabindex]").count() == 0
         page.screenshot(path=str(tmp_path / "avatar-visit-first-line.png"))
-        # Over the window's top-left corner as the prototype puts it, 20 px off its left edge, the bubble at its right.
-        # The checklist opens 2% of the backdrop's width in from its left (28.8 px at 1440 wide), so the avatar stands
-        # at least the gap in from that edge, wholly inside the backdrop, where none of the character is cut.
+        # Over the window's top-left corner as the prototype puts it, 20 px off its left edge, the bubble at its right,
+        # and wholly inside the backdrop, at least the edge gap in from its left.
         backdrop = _box(page.locator("[data-backdrop-area]"))
         window_box = _box(page.locator(f'[data-window-id="{checklist_id}"]'))
         visiting = _box(page.locator("[data-avatar-away]"))
