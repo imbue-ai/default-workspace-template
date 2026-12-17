@@ -60,7 +60,7 @@ from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.config import Config
 from imbue.system_interface.profiles import DEFAULT_SHARE_ENV_PATH
 from imbue.system_interface.server import create_application
-from imbue.system_interface.shell.desktop_document import OPEN_CORNER_INSET_PIXELS
+from imbue.system_interface.shell.desktop_document import OPEN_CORNER_INSET
 from imbue.system_interface.shell.share_grants import DEFAULT_SHARE_GRANTS_PATH
 from imbue.system_interface.shell.testing import files_registry_row
 from imbue.system_interface.shell.testing import identity_headers
@@ -1744,14 +1744,19 @@ def test_a_fitted_window_keeps_the_height_a_person_drags_it_to_until_its_content
 
 def _is_corner_panel_frame(frame: dict[str, float], backdrop: FloatRect) -> bool:
     """Whether a stored frame is the corner panel's: ``_OPEN_WIDTH`` by ``_OPEN_HEIGHT`` pixels of ``backdrop``, in its
-    bottom-left corner, ``OPEN_CORNER_INSET_PIXELS`` in from its edges."""
+    bottom-left corner, ``OPEN_CORNER_INSET`` of its width in from its left edge and of its height in from its bottom."""
     pixels = (
         frame["x"] * backdrop["width"],
         (1 - frame["y"] - frame["height"]) * backdrop["height"],
         frame["width"] * backdrop["width"],
         frame["height"] * backdrop["height"],
     )
-    expected = (OPEN_CORNER_INSET_PIXELS, OPEN_CORNER_INSET_PIXELS, _OPEN_WIDTH, _OPEN_HEIGHT)
+    expected = (
+        OPEN_CORNER_INSET * backdrop["width"],
+        OPEN_CORNER_INSET * backdrop["height"],
+        _OPEN_WIDTH,
+        _OPEN_HEIGHT,
+    )
     return all(abs(actual - wanted) <= _GEOMETRY_TOLERANCE_PX for actual, wanted in zip(pixels, expected, strict=True))
 
 
@@ -1759,10 +1764,10 @@ def _assert_shows_as_the_corner_panel(page: Page, window_id: str, what: str) -> 
     """The window is drawn as the corner panel on the page's backdrop; answers the backdrop's box."""
     backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
     shown = _box(_window(page, window_id))
-    _assert_close(shown["x"] - backdrop["x"], OPEN_CORNER_INSET_PIXELS, f"{what}: left inset")
+    _assert_close(shown["x"] - backdrop["x"], OPEN_CORNER_INSET * backdrop["width"], f"{what}: left inset")
     _assert_close(
         backdrop["y"] + backdrop["height"] - (shown["y"] + shown["height"]),
-        OPEN_CORNER_INSET_PIXELS,
+        OPEN_CORNER_INSET * backdrop["height"],
         f"{what}: bottom inset",
     )
     _assert_close(shown["width"], _OPEN_WIDTH, f"{what}: width")

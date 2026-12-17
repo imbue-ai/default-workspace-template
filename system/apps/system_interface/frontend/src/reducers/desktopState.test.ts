@@ -25,6 +25,7 @@ import {
   isLayoutDirty,
   pinnedWindowOf,
   reduceDesktopState,
+  shownWindowIdsOfApps,
   taskbarEntries,
   windowSettingsOf,
   windowTitle,
@@ -609,6 +610,43 @@ describe("selectors", () => {
     expect(isAppShownStopped(state, state.apps[3])).toBe(false);
     expect(isAppShownStopped(state, state.apps[4])).toBe(false);
     expect(isAppShownStopped(state, undefined)).toBe(false);
+  });
+});
+
+describe("shownWindowIdsOfApps", () => {
+  it("lists the windows of the apps asked about on this client's screen of the active desktop, not minimized ones", () => {
+    const withWindows = reduceAll(
+      loaded(),
+      {
+        type: "desktops_updated",
+        desktops: [
+          desktopRecord("home", {
+            windows: [
+              windowRecord("win-1", "docs", "/a"),
+              windowRecord("win-2", "notes", "/b"),
+              windowRecord("win-3", "docs", "/c"),
+            ],
+          }),
+          work,
+        ],
+      },
+      {
+        type: "layout_loaded",
+        desktopId: "home",
+        layout: layoutRecord([
+          placementRecord("win-1"),
+          placementRecord("win-2"),
+          placementRecord("win-3", { is_minimized: true }),
+        ]),
+      },
+    );
+    expect(shownWindowIdsOfApps(withWindows, new Set(["docs"]))).toEqual(["win-1"]);
+    expect(shownWindowIdsOfApps(withWindows, new Set(["docs", "notes"]))).toEqual(["win-1", "win-2"]);
+    expect(shownWindowIdsOfApps(withWindows, new Set())).toEqual([]);
+  });
+
+  it("lists none before a desktop is active", () => {
+    expect(shownWindowIdsOfApps(initialDesktopState("client-1", MODES), new Set(["docs"]))).toEqual([]);
   });
 });
 

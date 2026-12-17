@@ -47,6 +47,7 @@ import type {
   AvatarDesign,
   Desktop,
   DesktopShortcut,
+  Placement,
   ShortcutMode,
   Wallpaper,
   WallpaperListing,
@@ -60,7 +61,7 @@ import { getOwnIdentity, getOwnParticipant } from "../model/Presence";
 import { isPreviewShell } from "../model/PreviewShell";
 import { getRoster, rosterEntry } from "../model/Roster";
 import type { PixelPoint, PixelRect } from "../geometry/frames";
-import { mostRecentlyFocusedWindowOfApp, placementOf } from "../geometry/stack";
+import { isPlacementShown, mostRecentlyFocusedWindowOfApp, placementOf } from "../geometry/stack";
 import {
   activeDesktop,
   activeFocusedWindowId,
@@ -79,6 +80,7 @@ import {
   pinnedWindowOf,
   windowSettingsOf,
 } from "../reducers/desktopState";
+import type { TaskbarEntry } from "../reducers/desktopState";
 import {
   defaultHighlightIndex,
   isRowEnabled,
@@ -99,6 +101,9 @@ import type { DesktopStore, DraftPurpose } from "../store/DesktopStore";
 import { locateChromeAnchor } from "../store/embedderBridge";
 import { isSameBox } from "../model/tourPlacement";
 import type { TourController } from "../model/tour";
+import { CHECKLIST_VISIT_LINES, visitBlocker } from "../model/avatarVisit";
+import { avatarVisitRect, doesAvatarVisitFit } from "../geometry/avatarVisitSpot";
+import type { AvatarVisit, VisitConditions, VisitFrame, WindowArrival } from "../model/avatarVisit";
 import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog, designOwnDisabledReason } from "./AvatarChooserDialog";
 import { Backdrop } from "./Backdrop";
 import { bootNotice, bootSpinner } from "./BootNotice";
@@ -117,7 +122,7 @@ import { SNAP_PREVIEW_ATTRIBUTE, applySnapPreviewStyle } from "./SnapPreview";
 import { PhoneLayout, phoneMountPolicy } from "./phone/PhoneLayout";
 import { SoloView } from "./SoloView";
 import { Taskbar } from "./Taskbar";
-import { TourCard, TourRing } from "./TourCard";
+import { TourCard, TourRing, isMotionWelcome } from "./TourCard";
 import type { ChromeTargets, PageTargets } from "./TourCard";
 import type { WindowControl } from "./TitleBar";
 import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
@@ -144,6 +149,8 @@ import { agentCardRows } from "./tray/AgentCard";
 import { BubbleLayer } from "./tray/BubbleLayer";
 import { AvatarFlight } from "./AvatarFlight";
 import { FLOATING_CHARACTER_SELECTOR } from "./FloatingEntries";
+import type { FloatingAvatarVisit } from "./FloatingEntries";
+import { IMBUE_CHARACTER_DESIGN_ID } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 import { personCardRows } from "./tray/PersonCard";
 import { CARD_WIDTH_PX } from "./tray/TrayCard";
 import type { OpenCard } from "./tray/TrayCard";
@@ -243,12 +250,22 @@ export interface AppAttrs {
   readonly gestures: GestureSource;
   /** The show-around tour: what it shows, and the row that runs it. */
   readonly tour: TourController;
+  /** The avatar's visit to a window that comes on screen by itself. */
+  readonly visit: AvatarVisit;
   /** Told whether any page the shell frames says an agent is working in it (``shell:agent-working``). */
   readonly notePagesAgentWorking: (isWorking: boolean) => void;
   /** The shell document's host and protocol, which every page URL derives from. */
   readonly host: string;
   readonly protocol: string;
 }
+
+/** What a drawing shows of the avatar's visit: the avatar and its bubble, and the window coming on screen. */
+interface VisitDrawing {
+  readonly avatar: FloatingAvatarVisit | null;
+  readonly window: { readonly windowId: string; readonly arrival: WindowArrival } | null;
+}
+
+const NO_VISIT_DRAWING: VisitDrawing = { avatar: null, window: null };
 
 /** Whether the browser runs on an Apple platform. */
 function isApplePlatform(): boolean {
@@ -315,6 +332,9 @@ export function App(): m.Component<AppAttrs> {
   let uninstallContextMenu: (() => void) | null = null;
   let store: DesktopStore | null = null;
   let tour: TourController | null = null;
+  let visit: AvatarVisit | null = null;
+  /** The visit as the last drawing showed it, which the pages follow. */
+  let drawnVisit: VisitFrame | null = null;
 
   // The one menu the desktop ever has open. Which menu it is and what it was opened for is
   // ``openMenu``; opening, placing, dismissing and closing are the component's, and its
@@ -508,6 +528,7 @@ export function App(): m.Component<AppAttrs> {
         if (current.isPhoneLayout() || current.getSoloWindowId() !== null) return;
         attrs.tour.start("checklist");
       },
+      windowArrivalOf: (windowId) => (drawnVisit?.windowId === windowId ? drawnVisit.window : null),
       noteTourTarget: (windowId, target, box) => {
         const known = pageTourTarget;
         if (known !== null && known.windowId === windowId && known.target === target && isSameBox(known.box, box)) {
@@ -531,6 +552,11 @@ export function App(): m.Component<AppAttrs> {
    */
   function flyAvatarFrom(from: PageBox): boolean {
     if (avatarFlight !== null) return false;
+    // The flight lands where the avatar floats at home, which a visit draws elsewhere or mid-spin.
+    if (visit?.isActive() === true) {
+      visit.interrupt();
+      m.redraw.sync();
+    }
     const target = document.querySelector(FLOATING_CHARACTER_SELECTOR)?.getBoundingClientRect();
     if (target === undefined || target.width <= 0 || target.height <= 0) return false;
     const isOnScreen =
@@ -551,6 +577,62 @@ export function App(): m.Component<AppAttrs> {
       m.redraw();
     }, AVATAR_FLIGHT_MS);
     return true;
+  }
+
+  /** What could be in the way of the visit to ``windowId`` as the desktop is drawn now. */
+  function visitConditionsOf(
+    current: DesktopStore,
+    currentTour: TourController,
+    windowId: string,
+    entries: readonly TaskbarEntry[],
+    placements: readonly Placement[],
+  ): VisitConditions {
+    const isWindowShown =
+      !current.isOverviewOpen() &&
+      current.viewedDesktop() === null &&
+      placements.some((placement) => placement.window_id === windowId && isPlacementShown(placement));
+    const avatarRect = avatarVisitRect(current.windowRect(windowId), current.getMetrics().floatingEntrySize);
+    return {
+      isWindowShown,
+      isMotionWelcome: isMotionWelcome(),
+      isDocumentVisible: document.visibilityState === "visible",
+      isAvatarFloatingCharacter:
+        entries.some((entry) => entry.look?.style === "avatar") &&
+        current.getState().avatar.design === IMBUE_CHARACTER_DESIGN_ID,
+      isAvatarHeld: isAvatarHeldByPages,
+      isAvatarFlying: avatarFlight !== null,
+      isTourShowing: currentTour.getState().phase !== "idle",
+      isGestureUnderWay: current.getGesture() !== null,
+      doesVisitFit: doesAvatarVisitFit(avatarRect, current.getBackdropSize()),
+    };
+  }
+
+  /** Move the avatar's visit on as the desktop is drawn (``AvatarVisit.check``), and say what this drawing shows of
+   *  it, which the pages follow once it is drawn. */
+  function drawVisit(
+    current: DesktopStore,
+    currentVisit: AvatarVisit,
+    currentTour: TourController,
+    entries: readonly TaskbarEntry[],
+    placements: readonly Placement[],
+  ): VisitDrawing {
+    const before = currentVisit.frame();
+    if (before !== null) {
+      currentVisit.check(visitBlocker(visitConditionsOf(current, currentTour, before.windowId, entries, placements)));
+    }
+    const frame = currentVisit.frame();
+    drawnVisit = frame;
+    if (frame === null) return NO_VISIT_DRAWING;
+    const avatarRect = frame.isAvatarAway
+      ? avatarVisitRect(current.windowRect(frame.windowId), current.getMetrics().floatingEntrySize)
+      : null;
+    return {
+      avatar:
+        avatarRect === null && frame.spin === null
+          ? null
+          : { rect: avatarRect, spin: frame.spin, lines: CHECKLIST_VISIT_LINES, line: frame.line },
+      window: frame.window === null ? null : { windowId: frame.windowId, arrival: frame.window },
+    };
   }
 
   /** Which pages the layout mounts: the phone's shown page and the pages it keeps, else every page. */
@@ -660,6 +742,7 @@ export function App(): m.Component<AppAttrs> {
       // Inert for the whole press: the pixels before the threshold are spent beside the handle, often
       // over a neighbouring page, and a move the root cannot see is a move the threshold never counts.
       onPressStart: (binding) => {
+        visit?.interrupt();
         const pressedWindowId =
           binding.kind === "window-move" || binding.kind === "window-resize" ? binding.windowId : null;
         // What the browser would have done with a press whose default the gesture source did not prevent.
@@ -1745,9 +1828,12 @@ export function App(): m.Component<AppAttrs> {
       const current = vnode.attrs.store;
       store = current;
       tour = vnode.attrs.tour;
+      visit = vnode.attrs.visit;
       const state = current.getState();
       const soloWindowId = current.getSoloWindowId();
       if (soloWindowId !== null) {
+        vnode.attrs.visit.check("window-not-shown");
+        drawnVisit = null;
         // A pulled-out window's own desktop window: that one window edge to edge, and the banners above it.
         return m("div", { class: "app-layout flex h-svh flex-col overflow-clip bg-surface" }, [
           m(UpdateStalenessBanner),
@@ -1771,6 +1857,8 @@ export function App(): m.Component<AppAttrs> {
         ]);
       }
       if (current.isPhoneLayout()) {
+        vnode.attrs.visit.check("window-not-shown");
+        drawnVisit = null;
         return m(PhoneLayout, {
           store: current,
           onPagesHostCreated: (host) => {
@@ -1782,11 +1870,17 @@ export function App(): m.Component<AppAttrs> {
       }
       const desktop: Desktop | null = activeDesktop(state);
       const placements = activePlacements(state);
+      const shownFloatingEntries = floatingEntries(state);
+      const visitDrawing = drawVisit(current, vnode.attrs.visit, vnode.attrs.tour, shownFloatingEntries, placements);
       const focused = activeFocusedWindowId(state);
       const isLauncherOpen = current.isLauncherOpen();
       const launcher = launcherMenu(current);
-      // A pinned entry answers the same way in the bar and afloat.
-      const onEntryClick = (windowId: string): void => current.toggleTaskbarEntry(windowId);
+      // A pinned entry answers the same way in the bar and afloat. A press from the keyboard has no press start,
+      // so the click itself ends the avatar's visit.
+      const onEntryClick = (windowId: string): void => {
+        vnode.attrs.visit.interrupt();
+        current.toggleTaskbarEntry(windowId);
+      };
       const onEntryContextMenu = (windowId: string, x: number, y: number, target: Element): void => {
         openMenuAt(
           { kind: "entry", windowId, referenceRows: referenceRowsFor(current, target, x, y) },
@@ -1841,6 +1935,10 @@ export function App(): m.Component<AppAttrs> {
                 backdropArea.addEventListener("transitionrun", onWindowTravelStart);
                 backdropArea.addEventListener("transitionend", onWindowTravelEnd);
                 backdropArea.addEventListener("transitioncancel", onWindowTravelEnd);
+                // A window sliding into place as it comes on screen travels the same way.
+                backdropArea.addEventListener("animationstart", onWindowTravelStart);
+                backdropArea.addEventListener("animationend", onWindowTravelEnd);
+                backdropArea.addEventListener("animationcancel", onWindowTravelEnd);
               },
               // The phone layout takes this area away: a watch left on it would read an element off the page.
               onremove: (removed: m.VnodeDOM) => {
@@ -1860,9 +1958,11 @@ export function App(): m.Component<AppAttrs> {
                     focusedWindowId: focused,
                     selectedShortcutKey,
                     openMenuWindowId: openMenu?.kind === "window" ? openMenu.windowId : null,
-                    floatingEntries: floatingEntries(state),
+                    floatingEntries: shownFloatingEntries,
                     isAvatarHeld: isAvatarHeldByPages || avatarFlight !== null,
                     avatarLandingCount,
+                    avatarVisit: visitDrawing.avatar,
+                    windowArrival: visitDrawing.window,
                     openEntryMenuWindowId: openMenu?.kind === "entry" ? openMenu.windowId : null,
                     sizeMenuTrigger,
                     onEntryClick,
@@ -1872,7 +1972,11 @@ export function App(): m.Component<AppAttrs> {
                     onSelectShortcut: (key) => {
                       selectedShortcutKey = key;
                     },
-                    onRunShortcut: (shortcut) => void current.runShortcut(shortcut),
+                    onRunShortcut: (shortcut) => {
+                      // A run from the keyboard has no press start, so the run itself ends the avatar's visit.
+                      vnode.attrs.visit.interrupt();
+                      void current.runShortcut(shortcut);
+                    },
                     onShortcutContextMenu: (shortcut, point, target) => {
                       openMenuAt(
                         {

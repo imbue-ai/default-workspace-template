@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OPEN_CORNER_INSET_PX, cascadeFrame, openFrame } from "../geometry/frames";
+import { cascadeFrame, openFrame } from "../geometry/frames";
 import { placementOf } from "../geometry/stack";
 import { getPresentUsers, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { BUBBLE_LIFETIME_MS } from "../model/Bubbles";
@@ -3415,12 +3415,12 @@ describe("a page the shell asks for by a message's type", () => {
     return startedStore();
   }
 
-  it("relays the message as the shell's own and leaves the window it shows where the shell puts it", async () => {
+  it("relays the message as the shell's own, settles with the window it shows, and leaves it where the shell puts it", async () => {
     const store = await storeWithShowingApp();
     api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
     const layoutBefore = store.getState().layout;
 
-    await store.showRegisteredPage(SHOW_TYPE);
+    expect(await store.showRegisteredPage(SHOW_TYPE)).toEqual(["win-2"]);
 
     expect(api.relayedMessages).toEqual([
       { type: SHOW_TYPE, clientId: CLIENT, payload: {}, sender: "system_interface" },
@@ -3480,25 +3480,25 @@ describe("a page the shell asks for by a message's type", () => {
     expect(api.relayedTypesStartingAppFirst).toEqual([SHOW_TYPE]);
   });
 
-  it("does nothing when no app registered the type, and from a solo shell", async () => {
+  it("does nothing when no app registered the type, and from a solo shell, settling with no window", async () => {
     const store = await startedStore();
-    await store.showRegisteredPage(SHOW_TYPE);
+    expect(await store.showRegisteredPage(SHOW_TYPE)).toEqual([]);
     expect(api.relayedMessages).toEqual([]);
     expect(notices()).toEqual([]);
 
     api.apps = [appRecord("docs"), SHOWING_APP];
     const solo = makeStore(() => undefined, { soloWindowId: "win-1" });
     await solo.start(NO_LINK);
-    await solo.showRegisteredPage(SHOW_TYPE);
+    expect(await solo.showRegisteredPage(SHOW_TYPE)).toEqual([]);
     expect(api.relayedMessages).toEqual([]);
   });
 
-  it("logs a relay that fails and tells the user nothing: nobody asked for the page by hand", async () => {
+  it("logs a relay that fails, settling with no window, and tells the user nothing: nobody asked for the page by hand", async () => {
     const store = await storeWithShowingApp();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     api.refusal = "notes did not take it: could not be reached";
 
-    await store.showRegisteredPage(SHOW_TYPE);
+    expect(await store.showRegisteredPage(SHOW_TYPE)).toEqual([]);
 
     expect(notices()).toEqual([]);
     expect(warn).toHaveBeenCalledWith(`[si] could not show the page registered for ${SHOW_TYPE}`, expect.any(Error));
@@ -3556,13 +3556,15 @@ describe("a window whose app declares where its windows first show", () => {
     if (windowId === null) throw new Error("the shell did not open the checklist");
     await settle();
     const corner = openFrame(fittedPanel, BACKDROP, 1);
-    const cornerBottom = BACKDROP.height - OPEN_CORNER_INSET_PX;
+    // 2% of the backdrop's width in from its left, and of its height up from its bottom.
+    const cornerLeft = 20;
+    const cornerBottom = 800 - 16;
 
     store.noteWindowChromeHeight(windowId, 30);
     store.noteContentHeight(windowId, 250, 240);
 
     const drawn = store.windowRect(windowId);
-    expect(drawn.x).toBeCloseTo(OPEN_CORNER_INSET_PX);
+    expect(drawn.x).toBeCloseTo(cornerLeft);
     expect(drawn.width).toBeCloseTo(CORNER_PANEL.open_width ?? 0);
     expect(drawn.height).toBeCloseTo(250 + 30);
     expect(drawn.y + drawn.height).toBeCloseTo(cornerBottom);
@@ -3711,6 +3713,26 @@ describe("a window whose app fits it to its page's height", () => {
     expect(after.height).toBeCloseTo(250 + CHROME);
     expect(after.y + after.height).toBeCloseTo(before.y + before.height);
     expect([after.x, after.width]).toEqual([before.x, before.width]);
+  });
+
+  it("is sized once its page has said its height and its chrome has been measured, either first", async () => {
+    const chromeFirst = await storeWithWindows();
+    expect(chromeFirst.isWindowSized("win-2")).toBe(false);
+    chromeFirst.noteWindowChromeHeight("win-2", CHROME);
+    expect(chromeFirst.isWindowSized("win-2")).toBe(false);
+    chromeFirst.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    expect(chromeFirst.isWindowSized("win-2")).toBe(true);
+
+    const contentFirst = await storeWithWindows();
+    contentFirst.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    expect(contentFirst.isWindowSized("win-2")).toBe(false);
+    contentFirst.noteWindowChromeHeight("win-2", CHROME);
+    expect(contentFirst.isWindowSized("win-2")).toBe(true);
+  });
+
+  it("leaves a window whose app does not fit it to its page sized from the start", async () => {
+    const store = await storeWithWindows();
+    expect(store.isWindowSized("win-1")).toBe(true);
   });
 
   it("is drawn so without being saved: its frame stays as it was, and a save waiting meanwhile lands on time", async () => {
