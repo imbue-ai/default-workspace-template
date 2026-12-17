@@ -154,7 +154,9 @@ class PresenceTracker(MutableModel):
             self._presence_by_instance_by_chat[chat_id] = by_instance
             is_visible = _is_any_visible(by_instance)
             return PresenceTransition(
-                is_newly_attended=not was_attended and viewer.key in self._attending_keys_among(by_instance, now),
+                is_newly_attended=report.is_input
+                and not was_attended
+                and viewer.key in self._attending_keys_among(by_instance, now),
                 is_open_changed=was_open != _is_any_open(by_instance),
                 is_visible_changed=was_visible != is_visible,
             )

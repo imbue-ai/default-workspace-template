@@ -295,6 +295,14 @@ def test_a_touch_after_the_last_one_went_stale_is_a_new_transition_and_a_hidden_
         _CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True, is_input=True), OWNER_VIEWER
     ).is_newly_attended
 
+    # Shown again soon after it was put away, the page attends on its earlier touch, but a report with no input in it
+    # is no new touch.
+    tracker.record(_CHAT, _report("page-1", PresenceState.HIDDEN), OWNER_VIEWER)
+    assert not tracker.record(
+        _CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True), OWNER_VIEWER
+    ).is_newly_attended
+    assert tracker.attending_viewers(_CHAT) == (OWNER_VIEWER,)
+
 
 def _changes(transition: PresenceTransition) -> tuple[bool, bool]:
     return transition.is_open_changed, transition.is_visible_changed
