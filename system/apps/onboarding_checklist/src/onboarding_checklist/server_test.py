@@ -3,8 +3,8 @@ from pathlib import Path
 import pytest
 from flask.testing import FlaskClient
 
-from imbue.app_sdk.app_testing import assert_api_schema_describes_app
 from app_manifest.testing import serving_shell_files
+from imbue.app_sdk.app_testing import assert_api_schema_describes_app
 from imbue.app_sdk.app_testing import assert_request_guard_refuses_unknown_provenance
 from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 from onboarding_activity.markers import Marker

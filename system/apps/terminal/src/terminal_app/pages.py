@@ -32,7 +32,10 @@ from imbue.app_sdk.api_schema import (
 )
 from imbue.app_sdk.request_guard import install_request_guard
 from imbue.app_sdk.routes import error_response, model_response, parse_request_body
-from imbue.app_sdk.shell_modules import SHELL_MODULE_ROUTE_KEY, register_shell_module_routes
+from imbue.app_sdk.shell_modules import (
+    SHELL_MODULE_ROUTE_KEY,
+    register_shell_module_routes,
+)
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from loguru import logger

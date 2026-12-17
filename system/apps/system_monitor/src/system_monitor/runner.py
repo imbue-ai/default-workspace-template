@@ -38,7 +38,10 @@ from imbue.app_sdk.api_schema import (
 )
 from imbue.app_sdk.request_guard import install_request_guard
 from imbue.app_sdk.routes import model_response, parse_request_body
-from imbue.app_sdk.shell_modules import SHELL_MODULE_ROUTE_KEY, register_shell_module_routes
+from imbue.app_sdk.shell_modules import (
+    SHELL_MODULE_ROUTE_KEY,
+    register_shell_module_routes,
+)
 from oom_priority import stopping
 from werkzeug.serving import run_simple
 from workspace_backups.runs import backup_events_directory
