@@ -14,7 +14,7 @@ from imbue.app_sdk.identity import participant_key_of
 from imbue.app_sdk.routes import error_response
 from imbue.app_sdk.routes import model_response
 from imbue.chat.identity import request_identity
-from imbue.chat.mentions import mention_keys_of
+from imbue.chat.mentions_endpoints import requester_mention_keys
 from imbue.chat.models import OkResponse
 from imbue.chat.primitives import AGENT_ID_PATTERN
 from imbue.chat.primitives import ChatId
@@ -39,7 +39,7 @@ def requester_viewer() -> Viewer:
     identity = request_identity()
     return Viewer(
         key=participant_key_of(identity),
-        read_keys=mention_keys_of(identity, get_state().roster.document()),
+        read_keys=requester_mention_keys(),
         is_owner=is_owner_participant(identity),
     )
 
