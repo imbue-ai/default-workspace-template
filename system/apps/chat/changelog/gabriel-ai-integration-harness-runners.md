@@ -1,0 +1,1 @@
+The chat app imports agy's and grok's constants from `ai_integration.harnesses.antigravity.runner` and `ai_integration.harnesses.grok.runner`, where `ai_integration.agy_exec` and `ai_integration.grok_exec` now live.
