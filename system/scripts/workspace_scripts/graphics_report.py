@@ -106,9 +106,7 @@ class GraphicsReport(NamedTuple):
     verdict: GraphicsVerdict
     in_use_bytes: int
     budget_bytes: int
-    # How often the browser logged that it could not give an on-screen tile memory: since the page loaded,
-    # or since the report before this one on the same page (since this one was asked for, when that one
-    # was over the budget).
+    # How often the browser logged that it could not give an on-screen tile memory while the report ran.
     out_of_memory_count: int
     # None when the page drew too slowly for a frame to be read.
     layers: tuple[LayerCost, ...] | None
@@ -387,8 +385,6 @@ class GraphicsMeasurement:
         self.page = page
         self._browser_cdp = browser_cdp
         self._browser_log = browser_log
-        self._reported_out_of_memory_lines = 0
-        self._is_last_report_over = False
 
     def _logged_out_of_memory_lines(self) -> int:
         try:
@@ -403,13 +399,10 @@ class GraphicsMeasurement:
     def report(self, run_seconds: float = DEFAULT_RUN_SECONDS) -> GraphicsReport:
         """Let the page run for ``run_seconds``, then say what it takes of the budget in the state it is in.
 
-        A report counts the times the browser ran out of memory since the one before it, so a state is
-        not held to what the page did on the way to an earlier one. After a report that was over the
-        budget it counts from when it is asked for: that state went on running out of memory until the
-        page was driven on.
+        Only what happens while the report runs is counted, so a state is not held to what the page
+        did on the way to it.
         """
-        if self._is_last_report_over:
-            self._reported_out_of_memory_lines = self._logged_out_of_memory_lines()
+        out_of_memory_lines_before = self._logged_out_of_memory_lines()
         self.page.wait_for_timeout(run_seconds * 1000)
         memory_dump = _trace(
             self._browser_cdp,
@@ -435,20 +428,16 @@ class GraphicsMeasurement:
             is_drawing_frames=True,
         )
         frames = None if frame_trace is None else _read_page_frames(frame_trace)
-        logged_out_of_memory_lines = self._logged_out_of_memory_lines()
         out_of_memory_count = (
-            logged_out_of_memory_lines - self._reported_out_of_memory_lines
+            self._logged_out_of_memory_lines() - out_of_memory_lines_before
         )
-        self._reported_out_of_memory_lines = logged_out_of_memory_lines
-        verdict = _judge(
-            in_use_bytes,
-            BUDGET_BYTES,
-            out_of_memory_count,
-            is_out_of_memory_now=frames is not None and frames.is_out_of_memory,
-        )
-        self._is_last_report_over = verdict is GraphicsVerdict.OVER
         return GraphicsReport(
-            verdict=verdict,
+            verdict=_judge(
+                in_use_bytes,
+                BUDGET_BYTES,
+                out_of_memory_count,
+                is_out_of_memory_now=frames is not None and frames.is_out_of_memory,
+            ),
             in_use_bytes=in_use_bytes,
             budget_bytes=BUDGET_BYTES,
             out_of_memory_count=out_of_memory_count,
