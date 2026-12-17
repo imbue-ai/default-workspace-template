@@ -446,7 +446,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--timeout",
         type=float,
         default=DEFAULT_TIMEOUT,
-        help=f"timeout in seconds (default: {DEFAULT_TIMEOUT:g}; at least {RESTART_MIN_TIMEOUT:g} with --restart)",
+        help=f"timeout in seconds (default: {DEFAULT_TIMEOUT:g}; at least {RESTART_MIN_TIMEOUT:g} with --restart, "
+        f"and at least {_GRAPHICS_MIN_TIMEOUT:g} for the page load --graphics measures)",
     )
     parser.add_argument(
         "--poll-interval",
