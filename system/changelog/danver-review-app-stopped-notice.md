@@ -1,1 +1,1 @@
-The stop-when-no-windows spec describes the page a stopped app's port answers with as it is now drawn: in the design system's values, and for an app that could not start, with "See details" and "Try again".
+The stop-when-no-windows spec describes the page a stopped app's port answers with as it is now drawn: in the design system's values, giving the reason the app was stopped only where that reason is true, and for an app that couldn't start, with "See details" and "Try again".

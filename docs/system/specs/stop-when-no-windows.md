@@ -145,6 +145,9 @@ Nothing here depends on the shell's liveness sweep: the page reloads into the ap
 
 When the app fails to start (section 5.5), the page instead says the app could not start, keeps `supervisorctl tail <program> stderr` behind "See details" as where to look, offers "Try again", and refreshes every 15 seconds; each refresh, like each press of "Try again", is a new request, so the next wake attempt is the user's reload.
 
+The starting page gives a reason only where it is true: "We stopped this app because you weren't using it." leads its second line for an app Part D stopped and that has not run since, which the lifecycle manager remembers.
+An app quit by hand, or one that exited on its own, starts with "This page will show the app when startup finishes." alone.
+
 Both pages are drawn in the design system's values: the starting page is an empty state under the workspace's spinner, and the failure page is the failure state's sentence, "See details" and primary button.
 The page's policy admits its one inline stylesheet and nothing else, so it cannot load the workspace's; each value in it is a design token written with the token's default as its fallback, and `test_port_parking_page.py` holds each part to its token.
 
