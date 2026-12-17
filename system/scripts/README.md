@@ -118,6 +118,11 @@ needs a directory put on `sys.path`, and each stub says which. See
   `VERSION_HISTORY_STARTER`. Only the template's CI runs it (the
   `ENFORCE_LEDGER_STARTER` repository variable): a workspace's ledger holds its
   own entries.
+- The outer autostart check: `workspace_scripts/check_outer_autostart_copies.py`
+  fails when the create templates in `.mngr/settings.toml` that install the
+  outer boot unit (`minds-outer-autostart.sh`) do not all install the same one.
+  Only the template's CI runs it (the `ENFORCE_OUTER_AUTOSTART_COPIES`
+  repository variable): a workspace's settings are its own to edit.
 
 Cohesive machinery lives in packages instead: the routines runner and its
 cron env wrapper in `system/libs/routines/`, the Caretaker check in
