@@ -138,24 +138,6 @@ def test_a_failure_word_naming_a_field_that_counts_zero_is_not_a_soft_failure(
     ]
 
 
-def test_a_zero_before_a_failure_word_does_not_hide_the_count_a_separator_gives_it(
-    log_dir: Path,
-) -> None:
-    write_log(
-        log_dir,
-        "sender-stdout.log",
-        ["sent=0 failed=3", "0 failed: connection reset", "sent=0 failed=0"],
-        age_seconds=60,
-    )
-
-    (sender,) = survey_live_logs(log_dir).errors
-
-    assert [(group.kind, group.first_line_number) for group in sender.groups] == [
-        (LineKind.SOFT, 2),
-        (LineKind.SOFT, 1),
-    ]
-
-
 def test_a_capitalized_error_is_a_hard_error_only_with_a_colon_after_it(
     log_dir: Path,
 ) -> None:

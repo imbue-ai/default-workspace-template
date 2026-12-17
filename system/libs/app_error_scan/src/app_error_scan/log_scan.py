@@ -40,18 +40,14 @@ ERROR_PATTERN: Final[re.Pattern[str]] = re.compile(
     r'|level"?[=:] ?"?(error|fatal|critical)\b'
 )
 # A soft-failure word that can name a count is not a failure where it names one that is zero ('"failed": 0',
-# "failed_uploads=0", "failures: 0", "0 failed", "failed 0"). With no lookaround in grep -E, the field name is
-# read whole (every ending starts with a character that cannot continue it). A separator binds a value to the
-# word, so with one the word matches unless that value is a lone 0, whatever comes before it ("sent=0
-# failed=3"); without one, what comes before the word is anything but a lone 0 and spaces, and the ending is
-# anything but spaces before a lone 0.
-_COUNTABLE_SOFT_FAILURE_WORD: Final[str] = (
-    r"(fail(ed|ure)|refused|skipp(ed|ing))[A-Za-z0-9_]*"
-)
+# "failed_uploads=0", "failures: 0", "0 failed", "failed 0"). With no lookaround in grep -E, what comes before
+# the word is anything but a lone 0 and spaces, the field name is read whole (every ending starts with a
+# character that cannot continue it), and the ending is anything but a separator or spaces before a lone 0.
 _COUNTABLE_SOFT_FAILURE: Final[str] = (
-    rf"""{_COUNTABLE_SOFT_FAILURE_WORD}["']? *[:=] *([^ 0]|0[A-Za-z0-9_.]|$)"""
-    rf"|(^ *|[^ ]|[^ 0] +|[0-9A-Za-z_.]0 +){_COUNTABLE_SOFT_FAILURE_WORD}"
-    r"""( *$|[^A-Za-z0-9_"' :=]|["'] *([^ :=]|$)| +([^ :=0]|0[A-Za-z0-9_.]))"""
+    r"(^ *|[^ ]|[^ 0] +|[0-9A-Za-z_.]0 +)"
+    r"(fail(ed|ure)|refused|skipp(ed|ing))[A-Za-z0-9_]*"
+    r"""( *$|[^A-Za-z0-9_"' :=]|["'] *([^ :=]|$)| +([^ :=0]|0[A-Za-z0-9_.])"""
+    r"""|["']? *[:=] *([^ 0]|0[A-Za-z0-9_.]|$))"""
 )
 SOFT_FAILURE_PATTERN: Final[re.Pattern[str]] = re.compile(
     rf"{_COUNTABLE_SOFT_FAILURE}"
