@@ -7,6 +7,7 @@ vi.mock("./speechModel", () => ({ getSpeechModels: () => pageSpeechModels }));
 import {
   createDictation,
   defaultDictationDeps,
+  describeDetectorFailure,
   describeSpeechModelLoadError,
   isSpeechModelLoadProblem,
   smoothLevel,
@@ -38,6 +39,7 @@ class FakeClient implements EngineWorkerClient {
       this.jobs.push({ audio, resolve: (text) => resolve({ text, words: null }), reject });
     });
   }
+  openDetector = vi.fn(async () => ({ score: async () => 0, reset: () => undefined, close: () => undefined }));
   onUnloaded(): void {}
   onMessage(): void {}
   onLost(): void {}
@@ -163,9 +165,11 @@ describe("dictation", () => {
     await dictation.start();
     expect(events.states).toEqual(["starting", "listening"]);
     expect(client.load).not.toHaveBeenCalled();
-    expect(connect).not.toHaveBeenCalled();
     expect(detector().start).toHaveBeenCalledTimes(1);
     expect(detector().options.assetBase).toBe(ASSET_BASE);
+    // The detector's model runs on the speech model's runtime, through the page's port to the engine worker.
+    expect(connect).toHaveBeenCalledWith(OPTIONS);
+    expect(detector().options.scorer).toBe(client);
     expect(channel.posted).toEqual([{ type: "dictation-started", token: expect.any(String) }]);
     expect(events.problems).toEqual([null]);
   });
@@ -305,6 +309,39 @@ describe("dictation", () => {
     expect(events.utteranceEnds).toBe(1);
   });
 
+  it("stops when the detector can no longer score frames, finishing the open utterance, then says why", async () => {
+    const { client, events, dictation, detector, speak } = harness();
+    await dictation.start();
+    detector().options.onSpeechStart();
+    speak(5);
+    detector().options.onFailure(new EngineWorkerLostError("The speech engine worker is gone"));
+    await settled();
+    expect(detector().release).toHaveBeenCalledTimes(1);
+    client.jobs[0].resolve("Heard so far.");
+    await settled();
+    expect(events.finals).toEqual(["Heard so far."]);
+    expect(events.states).toEqual(["starting", "listening", "stopping", "idle"]);
+    expect(events.problems[events.problems.length - 1]).toEqual(
+      describeDetectorFailure(new EngineWorkerLostError("gone")),
+    );
+  });
+
+  it("stops and says why when the detector can no longer score frames while dictation is still starting", async () => {
+    const { events, dictation, detector } = harness();
+    const release = holdMicrophone();
+    const starting = dictation.start();
+    await settled();
+    detector().options.onFailure(new Error("The voice detector is not open"));
+    release();
+    await starting;
+    await settled();
+    expect(detector().release).toHaveBeenCalledTimes(1);
+    expect(events.states).toEqual(["starting", "listening", "stopping", "idle"]);
+    expect(events.problems[events.problems.length - 1]).toEqual(
+      describeDetectorFailure(new Error("The voice detector is not open")),
+    );
+  });
+
   it("cancels: drops the words that are not final and keeps the microphone off", async () => {
     const { client, events, dictation, detector, speak } = harness();
     await dictation.start();
@@ -330,6 +367,14 @@ describe("dictation", () => {
     expect(events.states).toEqual(["starting", "idle"]);
     expect(events.problems[1]).toMatchObject({ kind: "blocked", canRetry: false });
     expect(detector().release).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells a speech engine lost while dictation started as a lost model, not a microphone problem", async () => {
+    const { events, dictation } = harness();
+    FakeDetector.startError = new EngineWorkerLostError("The speech engine worker is gone");
+    await dictation.start();
+    expect(events.states).toEqual(["starting", "idle"]);
+    expect(events.problems[1]).toEqual(describeSpeechModelLoadError(new EngineWorkerLostError("gone")));
   });
 
   it("holds words that keep failing, stops listening, and lands them on Retry", async () => {

@@ -153,6 +153,13 @@ def client_id_of_browser(browser_id: BrowserId, identity: RequestIdentity) -> Cl
 
 
 @pure
+def is_owner_client(record: ClientRecord) -> bool:
+    """Whether the client last arrived as the workspace's owner (``is_owner_participant``): as no visiting user and
+    no visiting agent."""
+    return record.user_id is None and not str(record.participant or "").startswith("agent:")
+
+
+@pure
 def with_shown_entry(history: tuple[str, ...], entry: str) -> tuple[str, ...]:
     """The history with ``entry`` moved to its end (an earlier occurrence dropped), holding the newest
     ``SHOWN_HISTORY_LIMIT`` entries."""

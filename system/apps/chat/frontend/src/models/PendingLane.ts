@@ -2,7 +2,8 @@
  * The pending switch (spec 5.1): the account the user chose in the switch dialog for a chat but
  * has not applied yet, with the model they picked for it. Frontend-only state, like draft text:
  * per chat, in memory, lost on reload. It applies on the next send, which becomes a switch to
- * that account, and it clears on its own once the chat runs there.
+ * that account, unless a failed turn's card carries it out at once; it clears on its own once the
+ * chat runs there.
  */
 
 import { addChatsUpdatedListener, getChatById } from "./Chats";
@@ -28,8 +29,8 @@ const pendingPickByChat = new Map<string, PendingPick>();
 // The agent each chat was running on when its choice was made: a chat that has moved off it has
 // spent the choice, wherever it landed.
 const armedAgentIdByChat = new Map<string, string>();
-// Chats whose switch-and-send request is out: the choice is being carried out, and the chat
-// carries no handoff to say so until the request has written one.
+// Chats whose switch request is out (a switch-and-send's, or one carried out at once): the choice
+// is being carried out, and the chat carries no handoff to say so until the request has written one.
 const sendingSwitchChatIds = new Set<string>();
 
 /** Choose the account the chat's next send switches it to, or clear the choice with null. A pick
@@ -93,7 +94,7 @@ export function pendingSwitchTarget(chatId: string): ProviderAccount | null {
   return account;
 }
 
-/** Mark the chat's switch-and-send request as out, or back. */
+/** Mark the chat's switch request as out, or back. */
 export function setSwitchSending(chatId: string, isSending: boolean): void {
   if (isSending) sendingSwitchChatIds.add(chatId);
   else sendingSwitchChatIds.delete(chatId);

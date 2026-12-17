@@ -21,6 +21,8 @@ from typing import Any
 from typing import Final
 
 from imbue.chat.harnesses.antigravity.agy_transcript import DecodedStep
+from imbue.chat.harnesses.antigravity.tool_labels import action_note
+from imbue.chat.harnesses.antigravity.tool_labels import action_parts
 from imbue.chat.harnesses.antigravity.tool_labels import shell_command
 from imbue.chat.harnesses.antigravity.tool_labels import tool_labels
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
@@ -63,6 +65,20 @@ def _event_id(step: DecodedStep, suffix: str) -> str:
     return f"{step.conv_id}:{step.idx}:{suffix}"
 
 
+# Each event is stamped when what it reports happened: a user message when agy recorded it, a
+# reply, error or tool result when its step finished, a tool call when it was issued. A step's
+# ``created_at`` is only the fallback: on a planner step it is when the model request went out,
+# seconds before the reply. The activity fold only moves forward in time, so these stamps must
+# rise in stream order; a tool call stamped at its step's ``created_at`` would read older than
+# the reply before it and be skipped.
+def _finished_at(step: DecodedStep) -> str:
+    return step.completed_at or step.created_at
+
+
+def _issued_at(step: DecodedStep) -> str:
+    return step.finished_generating_at or step.created_at
+
+
 def _user_message(step: DecodedStep) -> list[dict[str, Any]]:
     text = _clean_user_text(step.user_text or "")
     if not text:
@@ -85,11 +101,11 @@ def _user_message(step: DecodedStep) -> list[dict[str, Any]]:
 
 
 def _assistant_message(
-    step: DecodedStep, *, text: str, tool_calls: list[dict[str, str]], suffix: str
+    step: DecodedStep, *, text: str, tool_calls: list[dict[str, str]], suffix: str, timestamp: str
 ) -> dict[str, Any]:
     event_id = _event_id(step, suffix)
     event: dict[str, Any] = {
-        "timestamp": step.created_at,
+        "timestamp": timestamp,
         "type": "assistant_message",
         "event_id": event_id,
         "source": SOURCE,
@@ -122,14 +138,21 @@ def _tool_events(step: DecodedStep) -> list[dict[str, Any]]:
     call = step.tool_call
     assert call is not None
     call_event_id = _event_id(step, "toolcall")
-    header_label, caption_label = tool_labels(call.name, call.args, call.tool_action)
+    header_label, caption_label = tool_labels(call.name, call.args, call.tool_action, call.tool_summary)
+    action_verb, action_target = action_parts(call.name, call.args)
     tool_call: dict[str, Any] = {
         "tool_call_id": call_event_id,
         "tool_name": call.name,
         "input_chars": len(call.args),
         "header_label": header_label,
         "caption_label": caption_label,
+        "action_verb": action_verb,
     }
+    if action_target:
+        tool_call["action_target"] = action_target
+    note = action_note(call.name, call.args, call.tool_summary)
+    if note:
+        tool_call["action_note"] = note
     # The render decision ships with the call, exactly as it does for claude/codex/pi: a PURE
     # tk lifecycle call is a hidden structural marker rather than work, and a latchkey POST
     # renders as the permission card (recognised from the INPUT, so the card appears while the
@@ -143,7 +166,9 @@ def _tool_events(step: DecodedStep) -> list[dict[str, Any]]:
     # itself, so that one command is stamped resident.
     if command is not None and is_tk_lifecycle_anywhere(command):
         tool_call["tk_command"] = command
-    events: list[dict[str, Any]] = [_assistant_message(step, text="", tool_calls=[tool_call], suffix="toolcall")]
+    events: list[dict[str, Any]] = [
+        _assistant_message(step, text="", tool_calls=[tool_call], suffix="toolcall", timestamp=_issued_at(step))
+    ]
     # The result only exists once the step settles; withholding it while RUNNING is what
     # keeps the call unmatched (= TOOL_RUNNING) during execution.
     if step.is_terminal and step.tool_result_text is not None:
@@ -152,7 +177,7 @@ def _tool_events(step: DecodedStep) -> list[dict[str, Any]]:
         # event (the payload-free wire contract -- see ``harnesses/tool_output``).
         raw_output = step.tool_result_text
         result_event: dict[str, Any] = {
-            "timestamp": step.created_at,
+            "timestamp": _finished_at(step),
             "type": "tool_result",
             "event_id": result_event_id,
             "source": SOURCE,
@@ -196,11 +221,13 @@ def parse_step(step: DecodedStep) -> list[dict[str, Any]]:
         text = step.assistant_text or ""
         if not text and not step.thinking:
             return []
-        return [_assistant_message(step, text=text, tool_calls=[], suffix="assistant")]
+        return [_assistant_message(step, text=text, tool_calls=[], suffix="assistant", timestamp=_finished_at(step))]
     if step.step_type_name == "ERROR_MESSAGE":
         if not step.is_terminal or not step.error_text:
             return []
-        event = _assistant_message(step, text=step.error_text, tool_calls=[], suffix="error")
+        event = _assistant_message(
+            step, text=step.error_text, tool_calls=[], suffix="error", timestamp=_finished_at(step)
+        )
         # Which error it is decides what the user can do about it. An auth failure is one they
         # can fix by signing in, and it is what the dead-account notice keys on; a spent plan
         # is one they can leave for another provider; everything else is just a failed turn.

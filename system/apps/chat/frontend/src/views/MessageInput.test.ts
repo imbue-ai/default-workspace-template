@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
+import { MICROPHONE_CONSTRAINTS } from "@imbue/workspace-voice/src/microphone";
 import m from "mithril";
 import type { QueryClient } from "@tanstack/query-core";
 import { installLocalStoragePolyfill } from "@imbue/workspace-ui/src/testing/localStorage";
@@ -89,7 +90,11 @@ const mocks = vi.hoisted(() => {
     hasUserTurnLandedSince: vi.fn((_chatId: string, _text: string, _priorTurnIds: ReadonlySet<string>) => false),
     openProviderChooser: vi.fn(),
     // The chat root framing the page, null for a page no root frames (the shell's own frame, a direct visit).
-    framingRoot: null as { chooseProviderForFirstSend: ReturnType<typeof vi.fn> } | null,
+    framingRoot: null as {
+      chooseProviderForFirstSend: ReturnType<typeof vi.fn>;
+      openMicrophone?: ReturnType<typeof vi.fn>;
+      createSpeechDetector?: ReturnType<typeof vi.fn>;
+    } | null,
     // Resolved at once by default: the agent exists. A test of a chat still being created
     // swaps in a deferred promise.
     whenChatRegistered: vi.fn(async (_chatId: string) => {}),
@@ -141,6 +146,11 @@ const mocks = vi.hoisted(() => {
       discardHeld: ReturnType<typeof vi.fn>;
       dispose: ReturnType<typeof vi.fn>;
     },
+    // What the composer handed its dictation to reach the microphone and the engine with.
+    dictationDeps: null as null | {
+      getStream(): Promise<MediaStream>;
+      createDetector(options: unknown): Promise<unknown>;
+    },
     dictationEvents: null as null | {
       onStateChange(state: string): void;
       onLevel(level: number): void;
@@ -149,6 +159,9 @@ const mocks = vi.hoisted(() => {
       onUtteranceEnd(): void;
       onProblem(problem: unknown): void;
     },
+    // What a dictation's problem is told as once the chrome may have been asked for the microphone: the problem
+    // itself unless a test says otherwise.
+    dictationProblemToTell: vi.fn((problem: unknown) => problem),
     // What the probe at mount says of the speech model: on this device unless a test says otherwise.
     speechModelProbe: vi.fn(async () => ({ isDownloaded: true, totalBytes: 66_910_619 })),
     readyChime: { wake: vi.fn(), play: vi.fn() },
@@ -310,15 +323,24 @@ vi.mock("../embedApi", () => ({ framingChatRoot: () => mocks.framingRoot }));
 vi.mock("@imbue/workspace-voice/src/dictation", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@imbue/workspace-voice/src/dictation")>();
   return {
+    defaultDictationDeps: actual.defaultDictationDeps,
     describeSpeechModelLoadError: actual.describeSpeechModelLoadError,
     isSpeechModelLoadProblem: actual.isSpeechModelLoadProblem,
-    createDictation: (_options: unknown, events: NonNullable<typeof mocks.dictationEvents>) => {
+    createDictation: (
+      _options: unknown,
+      events: NonNullable<typeof mocks.dictationEvents>,
+      deps: NonNullable<typeof mocks.dictationDeps>,
+    ) => {
       mocks.dictation = mocks.makeFakeDictation();
       mocks.dictationEvents = events;
+      mocks.dictationDeps = deps;
       return mocks.dictation;
     },
   };
 });
+vi.mock("../models/microphoneRequest", () => ({
+  dictationProblemToTell: (problem: unknown) => mocks.dictationProblemToTell(problem),
+}));
 vi.mock("../models/screenWakeLock", () => ({
   browserWakeLockHost: () => null,
   createScreenWakeLock: () => ({ setWanted: (isWanted: boolean) => mocks.screenWakeWanted.push(isWanted) }),
@@ -3021,10 +3043,10 @@ describe("submitSuggestion", () => {
 
   it("sends the label alone from an empty composer, and leaves the composer empty", async () => {
     const component = MessageInput();
-    const after = await pick(component, "See what Studio can do");
+    const after = await pick(component, "Learn about Studio");
 
     expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "See what Studio can do", expect.stringMatching(/^m-/));
+    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "Learn about Studio", expect.stringMatching(/^m-/));
     expect(findByTag(after, "textarea")?.attrs?.value).toBe("");
     expect(localStorage.getItem(`message-text:${CHAT}`)).toBeNull();
   });
@@ -3068,9 +3090,9 @@ describe("submitSuggestion", () => {
     };
     mocks.selectedAccount = { id: "acct-1" };
 
-    await pick(MessageInput(), "See what Studio can do");
+    await pick(MessageInput(), "Learn about Studio");
 
-    expect(mocks.launchChat).toHaveBeenCalledWith(CHAT, "acct-1", "See what Studio can do", "agent");
+    expect(mocks.launchChat).toHaveBeenCalledWith(CHAT, "acct-1", "Learn about Studio", "agent");
     expect(mocks.sendMessage).not.toHaveBeenCalled();
   });
 
@@ -3103,7 +3125,7 @@ describe("submitSuggestion", () => {
     mocks.selectedAccount = null;
     localStorage.setItem(`message-text:${CHAT}`, "half a thought");
 
-    const after = await pick(MessageInput(), "See what Studio can do");
+    const after = await pick(MessageInput(), "Learn about Studio");
 
     expect(mocks.openProviderChooser).toHaveBeenCalledTimes(1);
     expect(mocks.launchChat).not.toHaveBeenCalled();
@@ -3578,6 +3600,8 @@ describe("MessageInput dictation", () => {
     mocks.dictationEvents = null;
     mocks.dictationDeviceClasses = [];
     mocks.screenWakeWanted = [];
+    mocks.dictationProblemToTell.mockReset();
+    mocks.dictationProblemToTell.mockImplementation((problem: unknown) => problem);
     mocks.speechModelProbe.mockResolvedValue({ isDownloaded: true, totalBytes: 66_910_619 });
     mocks.readyChime.wake.mockClear();
     mocks.readyChime.play.mockClear();
@@ -3748,6 +3772,26 @@ describe("MessageInput dictation", () => {
     expect(deviceClassesAskedAs()).toEqual(["desktop"]);
   });
 
+  it("has the chat root framing the page open the microphone and the voice detector, so switching chats asks for neither again", async () => {
+    const stream = { id: "root-stream" } as unknown as MediaStream;
+    const detector = { start: vi.fn(), release: vi.fn() };
+    mocks.framingRoot = {
+      chooseProviderForFirstSend: vi.fn(),
+      openMicrophone: vi.fn(async () => stream),
+      createSpeechDetector: vi.fn(async () => detector),
+    };
+    try {
+      startDictating(composer().render);
+      await expect(mocks.dictationDeps!.getStream()).resolves.toBe(stream);
+      expect(mocks.framingRoot.openMicrophone).toHaveBeenCalledWith(MICROPHONE_CONSTRAINTS);
+      const options = { assetBase: "/assets/voice/" };
+      await expect(mocks.dictationDeps!.createDetector(options)).resolves.toBe(detector);
+      expect(mocks.framingRoot.createSpeechDetector).toHaveBeenCalledWith(options, window);
+    } finally {
+      mocks.framingRoot = null;
+    }
+  });
+
   it("locks the box while listening, shows the words at the caret, and saves only the final ones", () => {
     const { render } = composer();
     expect(findByTag(render(), "textarea")?.attrs?.readonly).toBe(false);
@@ -3799,6 +3843,64 @@ describe("MessageInput dictation", () => {
     expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, withDictationNote("Ship it."), expect.any(String));
   });
 
+  it("finishes the words first when a suggestion is picked while dictating, then sends both once", async () => {
+    const { render } = composer();
+    startDictating(render);
+    mocks.dictationEvents!.onFinalWords("Ship it.");
+    submitSuggestion(CHAT, "More ideas");
+    render();
+    await flushAsync();
+    expect(mocks.dictation!.stop).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    setDictationState("idle");
+    render();
+    await flushAsync();
+    render();
+    await flushAsync();
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledWith(
+      CHAT,
+      withDictationNote("Ship it.\nMore ideas"),
+      expect.any(String),
+    );
+  });
+
+  it("calls off a dictation still starting when a suggestion is picked, and sends the suggestion", async () => {
+    const { render } = composer();
+    startDictating(render, "starting");
+    submitSuggestion(CHAT, "More ideas");
+    render();
+    await flushAsync();
+    expect(mocks.dictation!.cancel).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    setDictationState("idle");
+    render();
+    await flushAsync();
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "More ideas", expect.any(String));
+  });
+
+  it("sends once when a suggestion is picked after Send was pressed while dictating", async () => {
+    const { render } = composer();
+    startDictating(render);
+    mocks.dictationEvents!.onFinalWords("Ship it.");
+    (findByAttr(render(), "aria-label", "Send message")!.attrs!.onclick as () => void)();
+    submitSuggestion(CHAT, "More ideas");
+    render();
+    await flushAsync();
+    setDictationState("idle");
+    render();
+    await flushAsync();
+    render();
+    await flushAsync();
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledWith(
+      CHAT,
+      withDictationNote("Ship it.\nMore ideas"),
+      expect.any(String),
+    );
+  });
+
   it("drops the unfinished words on Escape and keeps the final ones", () => {
     const { render } = composer();
     startDictating(render);
@@ -3837,6 +3939,27 @@ describe("MessageInput dictation", () => {
     expect(findByClass(tree, "message-input-dictation-retry")).toBeUndefined();
     (findByClass(tree, "message-input-dictation-dismiss")!.attrs!.onclick as () => void)();
     expect(renderedText(render())).not.toContain("The microphone is blocked.");
+  });
+
+  it("tells what the chrome was asked for a microphone the frame was not given, in place of the frame's notice", () => {
+    const asked = { kind: "frame_blocked", message: "Imbue Studio asks first.", canRetry: false };
+    mocks.dictationProblemToTell.mockImplementation((problem: unknown) =>
+      (problem as { kind?: string } | null)?.kind === "frame_blocked" ? asked : problem,
+    );
+    const { render } = composer();
+    startDictating(render, "idle");
+    const frameBlocked = {
+      kind: "frame_blocked",
+      message: "This page hasn't been given the microphone.",
+      canRetry: false,
+    };
+
+    mocks.dictationEvents!.onProblem(frameBlocked);
+
+    expect(mocks.dictationProblemToTell).toHaveBeenCalledWith(frameBlocked);
+    const text = renderedText(render());
+    expect(text).toContain("Imbue Studio asks first.");
+    expect(text).not.toContain("This page hasn't been given the microphone.");
   });
 
   it("offers Retry and Discard for words that could not be transcribed", () => {

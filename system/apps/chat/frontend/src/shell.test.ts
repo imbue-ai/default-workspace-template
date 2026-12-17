@@ -626,6 +626,31 @@ describe("whether the chrome said it relays no provider sign-in", () => {
   });
 });
 
+describe("whether the chrome said it grants the microphone on request", () => {
+  const CAPABILITIES = { type: "minds:embedder-capabilities", canPopOut: false };
+
+  it("is no until a handshake says so, and follows the chrome's own word after it", async () => {
+    const parent = framed();
+    vi.resetModules();
+    const shell = await import("./shell");
+    const microphone = await import("./models/microphoneRequest");
+    connection = shell.connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(false);
+
+    deliver(HANDSHAKE, parent);
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(false);
+
+    deliver({ ...HANDSHAKE, grantsMicrophoneOnRequest: true }, parent);
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(true);
+
+    deliver(CAPABILITIES, parent);
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(false);
+
+    deliver({ ...CAPABILITIES, grantsMicrophoneOnRequest: true }, parent);
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(true);
+  });
+});
+
 describe("the chat's suggestions when its page is shown again", () => {
   it("are read again when the shell shows the page", async () => {
     const parent = framed();

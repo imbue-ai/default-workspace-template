@@ -37,7 +37,7 @@ _FAILED_TURN_OUTPUT = """\
 """
 
 
-def test_completion_argv_is_the_proven_one_shot_argv_with_json() -> None:
+def test_default_argv_is_the_one_shot_argv_with_json() -> None:
     assert codex_exec_argv(model=None, sandbox_mode=CodexSandboxMode.READ_ONLY) == [
         "codex",
         "exec",
@@ -51,6 +51,51 @@ def test_completion_argv_is_the_proven_one_shot_argv_with_json() -> None:
         "never",
         "--json",
         "-",
+    ]
+
+
+def test_tool_less_argv_turns_every_acting_tool_off_ahead_of_the_one_shot_flags() -> (
+    None
+):
+    argv = codex_exec_argv(
+        model=None, sandbox_mode=CodexSandboxMode.READ_ONLY, is_tool_less=True
+    )
+
+    overrides = [argv[index + 1] for index, word in enumerate(argv) if word == "-c"]
+    assert overrides == [
+        "features.shell_tool=false",
+        "features.unified_exec=false",
+        "features.view_image=false",
+        "features.image_generation=false",
+        "features.apps=false",
+        "features.plugins=false",
+        "features.browser_use=false",
+        "features.computer_use=false",
+        "features.memories=false",
+        "features.goals=false",
+        "features.multi_agent=false",
+        "features.tool_suggest=false",
+        "features.code_mode_host=false",
+        'web_search="disabled"',
+    ]
+    assert argv[: 2 + 2 * len(overrides)] == [
+        "codex",
+        "exec",
+        *[word for override in overrides for word in ("-c", override)],
+    ]
+    assert argv[2 + 2 * len(overrides)] == "--ignore-user-config"
+
+
+def test_argv_names_the_instructions_file_as_a_quoted_config_value() -> None:
+    argv = codex_exec_argv(
+        model=None,
+        sandbox_mode=CodexSandboxMode.READ_ONLY,
+        instructions_path=Path('/tmp/a "b"/instructions.md'),
+    )
+
+    assert argv[2:4] == [
+        "-c",
+        'model_instructions_file="/tmp/a \\"b\\"/instructions.md"',
     ]
 
 

@@ -14,7 +14,10 @@ project (`--locked`), registers the manifest, and execs the app's entry point
 from the app's own `.venv/bin` with the port in its environment. The port is in
 no file of the app's directory. A registration the workspace refuses (a name, a
 program, or a port something else holds) removes the directory again, so a
-refusal leaves nothing behind.
+refusal leaves nothing behind. The manifest declares the app `internal`: a new
+app starts as a UI sketch, which no launcher, desktop or share surface shows,
+and `app_build.py go-real` makes it an ordinary app once the real one takes
+the sketch's place.
 
 The app is not a root workspace member, so a dependency it adds changes only its
 own lock and venv, never the chat's or another app's
@@ -228,7 +231,7 @@ dev = [
     # What runner_test.py asserts the API document with.
     "app-schema[testing]",
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
-    "ty==0.0.87",
+    "ty==1.0.0",
     # The harden pass's browser tests: the repo-root venv and conftest do not reach this suite,
     # so its own venv carries Playwright (which drives Fortress by path) and the plugin behind
     # each browser test's pytest.mark.timeout marker.
@@ -897,6 +900,11 @@ def sketch_data_path(name: str) -> Path:
     return Path("data") / ".apps" / name / SKETCH_DATA_DIRECTORY_NAME
 
 
+def manifest_path(name: str) -> Path:
+    """The app ``name``'s manifest, relative to the repo root."""
+    return Path("system") / "apps" / _kebab_to_snake(name) / "app.toml"
+
+
 def sketch_script_paths(name: str) -> tuple[Path, Path]:
     """The two files that make the app ``name`` a sketch, relative to the repo root: deleting them leaves the
     page talking to the app's real routes."""
@@ -1007,7 +1015,10 @@ def test_the_app_describes_its_api_the_way_its_manifest_says() -> None:
 # The manifest (system/apps/<package>/app.toml; see system/libs/app_manifest).
 # ``priority = "user"`` is what puts a user-built app in the user band: the
 # generated program's ``oom_tag_service.py`` prefix names it. ``stop_when_no_windows``
-# is stated outright so the rule an app runs under is in its own manifest. No
+# is stated outright so the rule an app runs under is in its own manifest.
+# ``internal`` keeps a new app, which starts as a UI sketch, off every launcher,
+# desktop and share surface through every registration its program makes, until
+# ``app_build.py go-real`` deletes the line once the real app has passed its check. No
 # launch paths: the shell offers ``open`` at the app's root. No
 # ``default_shortcut``: the shell gives every desktop a shortcut of ``open``.
 # The ``[preview]`` table is the library's default for the name spelled out,
@@ -1022,6 +1033,7 @@ api_schema_path = "/api/schema"
 icon = "icon.svg"
 priority = "user"
 program = "{name}"
+internal = true  # While the app is a UI sketch; app_build.py go-real deletes this line.
 # The shell stops the app once no window shows it (a minute after the last one
 # closes) and starts it again on the next request; false keeps it running for
 # the life of the workspace. Set false if the app does work between requests

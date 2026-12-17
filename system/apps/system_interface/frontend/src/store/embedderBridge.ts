@@ -60,6 +60,7 @@ export function connectEmbedderToStore(store: DesktopStore): void {
     store.setShowsCoachMarks(message.showsCoachMarks === true);
     store.setDeclinesProviderRelay(message.declinesProviderRelay === true);
     store.setLocatesChromeAnchors(message.locatesChromeAnchors === true && IS_CHROME_ANCHOR_BOX_DELIVERED);
+    store.setGrantsMicrophoneOnRequest(message.grantsMicrophoneOnRequest === true);
     store.setCanImmerse(message.immersive === true);
     store.setCanReportBug(message.opensHelp === true);
     store.setEmbedderPresent(true);

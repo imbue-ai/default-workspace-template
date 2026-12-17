@@ -1,3 +1,4 @@
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -16,17 +17,23 @@ from workspace_layout.errors import ShellRefusedOpError
 from workspace_layout.errors import ShellUnreachableError
 from workspace_layout.errors import WindowPoppedOutError
 from workspace_layout.ops import ClientActivityReport
+from workspace_layout.ops import FirstChatSuggestionReport
 from workspace_layout.ops import NavigateArgs
 from workspace_layout.ops import OpenArgs
 from workspace_layout.ops import OpRequester
 from workspace_layout.ops import PlaceArgs
+from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.ops import RefreshWindowArgs
 from workspace_layout.ops import ShowArgs
 from workspace_layout.ops import WindowArgs
 from workspace_layout.primitives import ClientActivityKind
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
+from workspace_layout.primitives import FirstChatSuggestionId
 from workspace_layout.primitives import IfPresent
+from workspace_layout.primitives import ProviderActivityKind
+from workspace_layout.primitives import ProviderCredentialKind
+from workspace_layout.primitives import ProviderLane
 from workspace_layout.primitives import ShowOutcome
 from workspace_layout.primitives import WindowId
 from workspace_layout.primitives import WindowPage
@@ -35,7 +42,9 @@ from workspace_layout.records import Frame
 from workspace_layout.shell_url import CLIENT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import CLIENTS_ROUTE
 from workspace_layout.shell_url import DESKTOPS_ROUTE
+from workspace_layout.shell_url import FIRST_CHAT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
+from workspace_layout.shell_url import PROVIDER_ACTIVITY_ROUTE
 from workspace_layout.testing import FAKE_TIME
 from workspace_layout.testing import LoopbackShell
 from workspace_layout.testing import desktop_answer
@@ -60,6 +69,17 @@ _ACTIVITY = ClientActivityReport(
     app="chat",
     key="agent-1",
     text="hi",
+)
+_PROVIDER_ACTIVITY = ProviderActivityReport(
+    kind=ProviderActivityKind.PROVIDER_CONNECTED,
+    lane=ProviderLane.OPENCODE_GO,
+    is_new_account=True,
+    account_count=2,
+    account_seq=2,
+    credential_kind=ProviderCredentialKind.API_KEY,
+)
+_FIRST_CHAT_SUGGESTION = FirstChatSuggestionReport(
+    suggestion_id=FirstChatSuggestionId("start-learn"), client_id=_CLIENT, is_owner=True
 )
 
 
@@ -249,6 +269,23 @@ def test_a_shell_that_cannot_be_reached_raises_unreachable(loopback_shell: Loopb
         client.connected_clients()
 
 
+def test_an_op_waits_out_the_op_timeout_while_a_read_gives_up_at_the_request_timeout(silent_shell_url: str) -> None:
+    client = ShellLayoutClient(
+        shell_url=silent_shell_url, requester=_REQUESTER, timeout_seconds=0.1, op_timeout_seconds=0.5
+    )
+
+    read_started_at = time.monotonic()
+    with pytest.raises(ShellUnreachableError, match="timed out"):
+        client.desktops()
+    read_elapsed = time.monotonic() - read_started_at
+    op_started_at = time.monotonic()
+    with pytest.raises(ShellUnreachableError, match="timed out"):
+        client.show(_SHOW)
+    op_elapsed = time.monotonic() - op_started_at
+
+    assert read_elapsed < 0.5 <= op_elapsed
+
+
 def test_a_shell_url_without_a_scheme_raises_unreachable() -> None:
     with pytest.raises(ShellUnreachableError, match="unknown url type"):
         _client("").show(_SHOW)
@@ -340,6 +377,7 @@ def test_client_activity_is_posted_to_the_shells_activity_route(loopback_shell: 
                 "app": "chat",
                 "key": "agent-1",
                 "text": "hi",
+                "is_owner": None,
             },
         )
     ]
@@ -368,12 +406,82 @@ def test_a_client_activity_report_a_shell_cannot_take_is_a_debug_log_and_no_erro
     assert not any(record.startswith("WARNING") for record in loguru_records)
 
 
+def test_provider_activity_is_posted_to_the_shells_provider_activity_route(loopback_shell: LoopbackShell) -> None:
+    loopback_shell.post_answers[PROVIDER_ACTIVITY_ROUTE] = (204, "")
+
+    _client(loopback_shell.url).record_provider_activity(_PROVIDER_ACTIVITY)
+
+    assert loopback_shell.posted == [
+        (
+            PROVIDER_ACTIVITY_ROUTE,
+            {
+                "kind": "provider_connected",
+                "client_id": None,
+                "lane": "opencode-go",
+                "is_new_account": True,
+                "account_count": 2,
+                "account_seq": 2,
+                "credential_kind": "api_key",
+            },
+        )
+    ]
+
+
+def test_a_first_chat_pick_is_posted_to_the_shells_first_chat_activity_route(loopback_shell: LoopbackShell) -> None:
+    loopback_shell.post_answers[FIRST_CHAT_ACTIVITY_ROUTE] = (204, "")
+
+    _client(loopback_shell.url).record_first_chat_suggestion(_FIRST_CHAT_SUGGESTION)
+
+    assert loopback_shell.posted == [
+        (
+            FIRST_CHAT_ACTIVITY_ROUTE,
+            {"suggestion_id": "start-learn", "client_id": str(_CLIENT), "is_owner": True},
+        )
+    ]
+
+
+@pytest.mark.parametrize("status", [404, 405])
+def test_a_first_chat_pick_to_a_shell_without_the_route_is_a_debug_log_and_no_error(
+    loopback_shell: LoopbackShell, loguru_records: list[str], status: int
+) -> None:
+    loopback_shell.post_answers[FIRST_CHAT_ACTIVITY_ROUTE] = (status, {"detail": "no such route"})
+
+    _client(loopback_shell.url).record_first_chat_suggestion(_FIRST_CHAT_SUGGESTION)
+
+    assert any(record.startswith("DEBUG") and "no route" in record for record in loguru_records)
+    assert not any(record.startswith("WARNING") for record in loguru_records)
+
+
+@pytest.mark.parametrize("status", [404, 405])
+def test_a_provider_activity_report_to_a_shell_without_the_route_is_a_debug_log_and_no_error(
+    loopback_shell: LoopbackShell, loguru_records: list[str], status: int
+) -> None:
+    loopback_shell.post_answers[PROVIDER_ACTIVITY_ROUTE] = (status, {"detail": "no such route"})
+
+    _client(loopback_shell.url).record_provider_activity(_PROVIDER_ACTIVITY)
+
+    assert any(record.startswith("DEBUG") and "no route" in record for record in loguru_records)
+    assert not any(record.startswith("WARNING") for record in loguru_records)
+
+
+def test_a_provider_activity_report_the_shell_refuses_is_a_warning(
+    loopback_shell: LoopbackShell, loguru_records: list[str]
+) -> None:
+    loopback_shell.post_answers[PROVIDER_ACTIVITY_ROUTE] = (400, {"detail": "refused"})
+
+    _client(loopback_shell.url).record_provider_activity(_PROVIDER_ACTIVITY)
+
+    assert any(record.startswith("WARNING") and "(400): refused" in record for record in loguru_records)
+
+
 def test_the_disconnected_shell_reaches_nobody() -> None:
     shell = DisconnectedShell()
 
     assert shell.connected_clients() == []
     assert shell.desktops() == []
     shell.record_client_activity(_ACTIVITY)
+    shell.record_provider_activity(_PROVIDER_ACTIVITY)
+    shell.record_first_chat_suggestion(_FIRST_CHAT_SUGGESTION)
     with pytest.raises(ShellUnreachableError):
         shell.show(_SHOW)
     with pytest.raises(ShellUnreachableError):

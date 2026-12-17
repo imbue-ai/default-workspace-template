@@ -1030,15 +1030,16 @@ describe("where ChatPanel draws a chat's suggestions", () => {
     return flatten(node).some((vnode) => vnode.tag === component);
   }
 
-  it("ends the transcript's scroll element with the layer of open pills, and keeps the lines in the footer", () => {
+  it("ends the transcript's scroll element with the layer the chat's strip floats in, and keeps the footer clear of it", () => {
     const tree = mountPanel()();
     const scroller = findByClass(tree, "transcript-scroll")!;
     const footer = findByClass(tree, "app-footer")!;
     const scrolled = scroller.children as AnyVnode[];
 
+    // The layer draws the strip whole (its line and its pills), so the footer holds nothing of one and a strip that
+    // comes, goes, or folds its pills away moves nothing there.
     expect(scrolled[scrolled.length - 1].tag).toBe(SuggestionLayer);
-    expect(hasComponent(scroller.children, ChatSuggestions)).toBe(false);
-    expect(hasComponent(footer.children, ChatSuggestions)).toBe(true);
+    expect(hasComponent(footer.children, ChatSuggestions)).toBe(false);
     expect(hasComponent(footer.children, SuggestionLayer)).toBe(false);
   });
 
