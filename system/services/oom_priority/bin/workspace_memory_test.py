@@ -1691,10 +1691,9 @@ def test_the_listing_says_what_the_memory_guard_stopped_in_the_last_hour(
     )
     assert workspace_memory.render_stoppable(report).splitlines()[1] == expected
     assert expected in workspace_memory.render_everything(report)
-    assert workspace_memory.report_to_json(report)["recent_sheds"][-1] == {
-        "at": "2026-09-24T11:57:00Z",
-        "what": "chrome",
-    }
+    sheds = workspace_memory.report_to_json(report)["recent_sheds"]
+    assert isinstance(sheds, list)
+    assert sheds[-1] == {"at": "2026-09-24T11:57:00Z", "what": "chrome"}
 
 
 def test_a_stop_of_a_chat_worker_or_browser_that_runs_nothing_says_so_rather_than_that_it_is_unknown(

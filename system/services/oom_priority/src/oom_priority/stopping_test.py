@@ -4,7 +4,6 @@ repo root and the env overrides); a worker's archive is a real subprocess, an ag
 process, and a chat or worker killed to free memory real processes, found through a fake ``/proc`` and the
 agent-pid registry as a live stop finds them."""
 
-import os
 import shutil
 import signal
 import subprocess
@@ -711,23 +710,6 @@ def test_language_servers_stop_as_asked_and_a_test_run_only_when_forced(
     )
 
 
-def _wait_until_gone(pid: int) -> bool:
-    """Whether ``pid`` is gone (or only a zombie awaiting its parent) within a few seconds."""
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return True
-        status = subprocess.run(
-            ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False
-        ).stdout.strip()
-        if not status or status.startswith("Z"):
-            return True
-        time.sleep(0.05)
-    return False
-
-
 def test_a_chats_background_commands_are_killed_with_it_and_named_in_its_record(
     tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
 ) -> None:
@@ -736,20 +718,21 @@ def test_a_chats_background_commands_are_killed_with_it_and_named_in_its_record(
     }
     chat = _AgentProcesses(proc_dir, "agent-chat", "trip")
     # A runner leads a session of its own, outside the agent's tree, with its command under it. The command is
-    # left out of the fake /proc tree, so only a kill of the runner's process group reaches it.
+    # left out of the fake /proc tree, so only a kill of the runner's process group reaches it. Both hold the
+    # pipe the runner prints to, so reading it to its end waits until neither runs.
     runner = subprocess.Popen(
         [
             sys.executable,
             "-c",
-            "import subprocess, time; command = subprocess.Popen(['sleep', '61437']); "
-            "print(command.pid, flush=True); time.sleep(60)",
+            "import subprocess; command = subprocess.Popen(['sleep', '61437']); "
+            "print('started', flush=True); command.wait()",
         ],
         start_new_session=True,
         stdout=subprocess.PIPE,
         text=True,
     )
     assert runner.stdout is not None
-    command_pid = int(runner.stdout.readline())
+    assert runner.stdout.readline() == "started\n"
     write_fake_process(
         proc_dir,
         runner.pid,
@@ -774,7 +757,8 @@ def test_a_chats_background_commands_are_killed_with_it_and_named_in_its_record(
     stopping.stop(StopKind.CHAT, "chat-trip", tmp_path, proc_dir=proc_dir)
 
     assert runner.wait(timeout=10) == -signal.SIGKILL
-    assert _wait_until_gone(command_pid)
+    # The pipe ends only once the command, which the runner's own kill would not reach, is gone too.
+    assert runner.stdout.read() == ""
     assert chat.exited() == (-signal.SIGKILL, -signal.SIGKILL)
     [record] = [
         record

@@ -231,7 +231,7 @@ def test_a_command_line_spread_over_lines_is_named_on_one(tmp_path: Path) -> Non
         700,
         comm="python3",
         ppid=1,
-        argv=["python3", "-c", "\nimport time\ntime.sleep(3000)"],
+        argv=["python3", "-c", "\nimport os\nos.pause()"],
     )
 
     [leftover] = [
@@ -240,4 +240,4 @@ def test_a_command_line_spread_over_lines_is_named_on_one(tmp_path: Path) -> Non
         if leftover.pid == 700
     ]
 
-    assert leftover.command == "python3 -c import time time.sleep(3000)"
+    assert leftover.command == "python3 -c import os os.pause()"
