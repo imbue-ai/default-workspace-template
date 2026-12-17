@@ -106,7 +106,8 @@ class GraphicsReport(NamedTuple):
     verdict: GraphicsVerdict
     in_use_bytes: int
     budget_bytes: int
-    # How often the browser logged that it could not give an on-screen tile memory, since the page loaded.
+    # How often the browser logged that it could not give an on-screen tile memory: since the page loaded,
+    # or since the report before this one on the same page.
     out_of_memory_count: int
     # None when the page drew too slowly for a frame to be read.
     layers: tuple[LayerCost, ...] | None
@@ -370,9 +371,14 @@ class GraphicsMeasurement:
         self.page = page
         self._browser_cdp = browser_cdp
         self._browser_log = browser_log
+        self._reported_out_of_memory_lines = 0
 
     def report(self, run_seconds: float = DEFAULT_RUN_SECONDS) -> GraphicsReport:
-        """Let the page run for ``run_seconds``, then say what it takes of the budget in the state it is in."""
+        """Let the page run for ``run_seconds``, then say what it takes of the budget in the state it is in.
+
+        A report counts the times the browser ran out of memory since the one before it, so a state is
+        not held to what the page did on the way to an earlier one.
+        """
         self.page.wait_for_timeout(run_seconds * 1000)
         memory_dump = _trace(
             self._browser_cdp,
@@ -399,13 +405,17 @@ class GraphicsMeasurement:
         )
         frames = None if frame_trace is None else _read_page_frames(frame_trace)
         try:
-            out_of_memory_count = self._browser_log.read_text(errors="replace").count(
-                _OUT_OF_MEMORY_LOG_TEXT
-            )
+            logged_out_of_memory_lines = self._browser_log.read_text(
+                errors="replace"
+            ).count(_OUT_OF_MEMORY_LOG_TEXT)
         except OSError as error:
             raise GraphicsMeasurementError(
                 f"the browser's log could not be read: {error}"
             ) from error
+        out_of_memory_count = (
+            logged_out_of_memory_lines - self._reported_out_of_memory_lines
+        )
+        self._reported_out_of_memory_lines = logged_out_of_memory_lines
         return GraphicsReport(
             verdict=_judge(
                 in_use_bytes,

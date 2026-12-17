@@ -341,7 +341,8 @@ _PLAIN_PAGE = b"""<!doctype html><html><body><h1>Reading list</h1>
 </body></html>"""
 
 # A corridor drawn the way that runs a page out of tile memory: long walls turned edge-on under
-# perspective, each kept at full resolution along its whole length. Hidden until the button is pressed.
+# perspective, each kept at full resolution along its whole length. Hidden until the button is pressed,
+# and again once Escape is.
 _CORRIDOR_PAGE = (
     b"""<!doctype html><html><head><style>
 body { margin: 0; height: 100vh; overflow: hidden; background: #07070c; }
@@ -357,7 +358,11 @@ body { margin: 0; height: 100vh; overflow: hidden; background: #07070c; }
         for offset in (-720, -600, -480, 480, 600, 720)
     )
     + b"""</div></div>
-<script>document.getElementById("enter").onclick = () => document.getElementById("stage").hidden = false;</script>
+<script>
+const stage = document.getElementById("stage");
+document.getElementById("enter").onclick = () => stage.hidden = false;
+document.onkeydown = event => { if (event.key === "Escape") stage.hidden = true; };
+</script>
 </body></html>"""
 )
 
@@ -407,7 +412,7 @@ def test_a_plain_page_fits_and_its_document_is_the_layer_holding_the_memory() ->
 # the browser's log, and the shape of the frame snapshots it reads the layers from.
 @pytest.mark.browser
 @pytest.mark.timeout(120, func_only=False)
-def test_a_state_behind_a_click_is_measured_once_the_script_has_reached_it() -> None:
+def test_each_state_a_script_drives_the_page_to_is_measured_on_its_own() -> None:
     with _serving(_CORRIDOR_PAGE) as url:
         with graphics_report.measuring_graphics(
             url, read_available_memory=_plenty_of_memory
@@ -415,6 +420,8 @@ def test_a_state_behind_a_click_is_measured_once_the_script_has_reached_it() -> 
             as_loaded = measurement.report(run_seconds=1.0)
             measurement.page.click("#enter")
             in_the_corridor = measurement.report(run_seconds=2.0)
+            measurement.page.keyboard.press("Escape")
+            back_out = measurement.report(run_seconds=1.0)
 
     assert as_loaded.verdict is GraphicsVerdict.FITS
     assert in_the_corridor.verdict is GraphicsVerdict.OVER
@@ -423,6 +430,8 @@ def test_a_state_behind_a_click_is_measured_once_the_script_has_reached_it() -> 
     heaviest = max(in_the_corridor.layers, key=lambda layer: layer.visible_bytes)
     assert "class='wall'" in heaviest.element
     assert heaviest.visible_bytes > BUDGET_BYTES // 8
+    assert back_out.verdict is not GraphicsVerdict.OVER
+    assert back_out.in_use_bytes < BUDGET_BYTES // 4
 
 
 @pytest.mark.browser
