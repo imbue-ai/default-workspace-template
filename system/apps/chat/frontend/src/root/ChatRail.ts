@@ -230,6 +230,7 @@ function setRunningFromMenu(row: ChatRow, isRunning: boolean): void {
 /** A refused or unanswered run verb. A stop or a start is safe to repeat, so Try again is offered even when nothing
  *  answered, but not for a chat that is gone. */
 function toastRunVerbFailure(error: unknown, row: ChatRow, verb: RunVerb, again: () => void): void {
+  console.warn(`[chat-root] could not ${verb} chat ${row.chatId}`, error);
   toastChatFailure(describeRunVerbFailure(error, row.title, verb), {
     actions: describeRequestFailure(error).kind === "chat_gone" ? [] : [tryAgainToastAction(again)],
   });

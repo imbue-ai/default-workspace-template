@@ -180,6 +180,7 @@ from imbue.chat.request_helpers import require_program_in_the_workspace
 from imbue.chat.send_ledger import SendLedger
 from imbue.chat.send_ledger import SendStillUnderWayError
 from imbue.chat.server import COMPACT_WHILE_STOPPED_DETAIL
+from imbue.chat.server import _STOP_LEFT_RUNNING_SENTENCE
 from imbue.chat.server import NAME_TAKEN_RENAME_REFUSAL_KIND
 from imbue.chat.server import _DEFAULT_TAIL_COUNT
 from imbue.chat.server import _agent_switch_options
@@ -6313,6 +6314,32 @@ def test_stop_rejects_is_primary_agent(client: FlaskClient, app: Flask) -> None:
     assert response.status_code == 400
     assert "is_primary" in response.get_json()["detail"]
     assert services_agent.id in agent_manager._agents
+
+
+@pytest.mark.parametrize(
+    ("mngr_exit_code", "expected_status", "expected_user_facing_message"),
+    [(12, 503, _STOP_LEFT_RUNNING_SENTENCE), (2, 500, None)],
+    ids=["left-running", "cleanup-timed-out"],
+)
+def test_a_failed_stop_says_whether_the_chat_was_left_running(
+    mngr_exit_code: int, expected_status: int, expected_user_facing_message: str | None, tmp_path: Path
+) -> None:
+    """mngr's exit 12 means it left the agent untouched because the workspace was too busy to list its processes:
+    the chat answers with a sentence saying so and that a retry can work. Any other failure stays a bare 500."""
+    stand_in_mngr = tmp_path / "failing-mngr"
+    stand_in_mngr.write_text(f'#!/bin/sh\necho "stop of $2 failed" >&2\nexit {mngr_exit_code}\n')
+    stand_in_mngr.chmod(0o755)
+    manager = AgentManager.build(WebSocketBroadcaster(), mngr_binary=str(stand_in_mngr), chat_files_root=tmp_path)
+    agent_id = f"agent-{uuid4().hex}"
+    seed_agent_state(manager, agent_id, name="Busy-Chat")
+    client = create_application(build_test_state(agent_manager=manager)).test_client()
+
+    response = client.post(f"/api/chats/{agent_id}/stop")
+
+    body = response.get_json()
+    assert response.status_code == expected_status
+    assert body.get("user_facing_message") == expected_user_facing_message
+    assert "stop of Busy-Chat failed" in body["detail"]
 
 
 def test_serves_the_built_bundle_from_its_static_assets(tmp_path: Path) -> None:

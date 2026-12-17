@@ -262,6 +262,7 @@ from imbue.chat.models import AgentEventsStatus
 from imbue.chat.models import AgentNameConflictError
 from imbue.chat.models import AgentRenameError
 from imbue.chat.models import AgentStateItem
+from imbue.chat.models import AgentLeftRunningError
 from imbue.chat.models import AgentStopError
 from imbue.chat.models import BackgroundTaskSnapshot
 from imbue.chat.models import ChatAccountBinding
@@ -484,8 +485,14 @@ _VENV_SYNC_TIMEOUT_SECONDS: Final[float] = 300.0
 # teardown (a partial destroy the user sees as a 500). Every internal mngr
 # cleanup step is itself bounded, so destroy cannot hang indefinitely: a
 # generous cap only converts spurious kills into patience. ``mngr stop`` rides
-# the same CLI startup and host-lock path, so it shares the bound.
-DESTROY_TIMEOUT_SECONDS: Final[float] = 120.0
+# the same CLI startup and host-lock path, so it shares the bound. In a starved
+# workspace a stop has taken over 100s (30s of CLI startup, 24s of discovery and
+# two /proc reads that mngr bounds at 30s each), so 120s left it no margin.
+DESTROY_TIMEOUT_SECONDS: Final[float] = 180.0
+# mngr's EXIT_CODE_AGENT_LEFT_RUNNING (``imbue.mngr.cli.exit_codes``): the stop left the agent running, untouched,
+# because not all of its processes could be listed. Spelled out rather than imported, since the workspace's pinned
+# mngr may predate it.
+_MNGR_EXIT_CODE_AGENT_LEFT_RUNNING: Final[int] = 12
 # How many of the observe stream's full snapshots may omit an agent this server created before it
 # is let go. A create lands seconds before the stream reports it, so one snapshot can legitimately
 # predate the agent; two say it is not there at all (it died before the stream ever saw it).
@@ -6685,7 +6692,8 @@ class AgentManager:
             self._run_mngr_stop(agent_state.name)
 
     def _run_mngr_stop(self, agent_name: str) -> None:
-        """Run ``mngr stop`` for one agent. Raises ``AgentStopError`` when mngr refuses or fails.
+        """Run ``mngr stop`` for one agent. Raises ``AgentLeftRunningError`` when mngr left the agent running
+        untouched, and ``AgentStopError`` when it refuses or fails otherwise.
 
         Stopping rides the same mngr CLI startup and host-lock path as a destroy, so it
         shares the destroy's generous bound.
@@ -6696,8 +6704,13 @@ class AgentManager:
             is_checked=False,
             timeout=DESTROY_TIMEOUT_SECONDS,
         )
-        if result.returncode != 0:
-            raise AgentStopError(f"Failed to stop agent '{agent_name}': {result.stderr.strip()}")
+        if result.returncode == 0:
+            return
+        stderr = result.stderr.strip()
+        _loguru_logger.warning("Failed to stop agent {} (mngr stop exited {}): {}", agent_name, result.returncode, stderr)
+        if result.returncode == _MNGR_EXIT_CODE_AGENT_LEFT_RUNNING:
+            raise AgentLeftRunningError(f"mngr stop left agent '{agent_name}' running: {stderr}")
+        raise AgentStopError(f"Failed to stop agent '{agent_name}' (exit {result.returncode}): {stderr}")
 
     def _seed_oom_prioritizer(self) -> None:
         """Seed the prioritizer's per-chat message times from the on-disk message stamps.

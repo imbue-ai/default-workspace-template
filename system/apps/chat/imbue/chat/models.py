@@ -501,6 +501,13 @@ class AgentStopError(RuntimeError):
     ...
 
 
+class AgentLeftRunningError(AgentStopError):
+    """Raised when ``mngr stop`` left the agent running, untouched, because the workspace was too busy to list all of
+    its processes in time: the agent is intact and the stop can be tried again."""
+
+    ...
+
+
 class ChatConvergingError(RuntimeError):
     """Raised when a verb is refused because the chat is in the middle of a switch, a handoff or a rebind (a 409)."""
 
