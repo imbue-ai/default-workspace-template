@@ -1,1 +1,0 @@
-Antigravity chat events carry the time of what they report, to the microsecond: a reply or error when agy finished it, a tool call when agy issued it, a tool result when it finished, and a user message when agy recorded it. A reply's step opens when its model request goes out, often seconds before the reply exists.

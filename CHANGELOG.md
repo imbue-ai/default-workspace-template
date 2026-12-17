@@ -6,6 +6,16 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+### Added
+
+- Added: Showcase presents three more apps after Orchard: Margin (invoices from tracked hours), Reel Maker (turns an app into a short vertical reel) and Dither (dot-drawing canvas for iPad and Apple Pencil).
+
+### Changed
+
+- Changed: `complete()` on a Claude sign-in loads no MCP server, so a claude.ai plan's connectors (mail, drive, calendar) stay out of headless runs; the chat app's one-shot calls (chat names, suggestion sets) run the same way, and `use-ai-integration` says so.
+- Changed: Antigravity chat events carry agy's own timestamps, to the microsecond: a reply or error when agy finished it, a tool call when issued, a tool result when finished.
+- Changed: The first-run provider page's background is Imbue Studio's new first-run warm off-white (`#faf8f2`, was `#fff8e9`), matching Studio's title bar.
+
 ## [minds-v0.12.0] - 2026-12-16
 
 The workspace side of Imbue Studio 0.12.0. An app that uses more graphics memory than the browser allows no longer makes the rest of the workspace flicker or go blank, the chat app no longer grows in memory with every agent listing and message, and a suggestion picked while dictating is sent. Showcase installs an entry published as an app with `/install-app`, a workspace's update still fetches the public template and mngr when its GitHub connection has expired, and one-shot completions on a ChatGPT plan run with no tools.
