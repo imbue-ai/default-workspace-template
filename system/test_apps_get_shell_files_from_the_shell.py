@@ -7,8 +7,9 @@ app SDK's ``register_shell_module_routes`` fetches them from the running shell i
 points it at a stand-in for the shell through ``MINDS_WORKSPACE_SERVER_URL``.
 
 The shell, which builds and serves them, and ``app_manifest``, which names where the build puts
-them, are exempt, as is code kept as it came: an app installed from elsewhere or a third party's
-skill.
+them, are exempt, as is code kept as it came (an app installed from elsewhere or a third party's
+skill) and a wrapped server: an app with no Python project has no SDK to reach for, so the
+build-app skill has it serve the contract from the build.
 """
 
 import re
@@ -17,6 +18,7 @@ from pathlib import Path, PurePosixPath
 
 from agents_shared.validate_skill import third_party_skills
 from app_manifest.records import AppOrigin, load_all_records
+from app_manifest.selection import read_projectless_user_apps
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _EXEMPT_PREFIXES = (
@@ -48,8 +50,9 @@ _SHELL_STAND_IN = re.compile(
 _CODE_REFERENCE = ".agents/shared/references/apps/code.md"
 
 
-def _kept_as_it_came() -> set[tuple[str, ...]]:
-    """The path prefixes of code kept as it came: each installed app and third-party skill."""
+def _exempt_directories() -> set[tuple[str, ...]]:
+    """The path prefixes of code kept as it came (each installed app and third-party skill) and
+    of each wrapped server."""
     installed_apps = {
         ("system", "apps", record.package)
         for record in load_all_records(_REPO_ROOT)
@@ -59,7 +62,11 @@ def _kept_as_it_came() -> set[tuple[str, ...]]:
         (".agents", "skills", name)
         for name in third_party_skills(_REPO_ROOT / ".agents")
     }
-    return installed_apps | skills
+    wrapped_servers = {
+        PurePosixPath(directory).parts
+        for directory in read_projectless_user_apps(_REPO_ROOT)
+    }
+    return installed_apps | skills | wrapped_servers
 
 
 def _scanned_files() -> list[str]:
@@ -71,13 +78,13 @@ def _scanned_files() -> list[str]:
         text=True,
         check=True,
     ).stdout.split("\0")
-    kept = _kept_as_it_came()
+    exempt = _exempt_directories()
     return sorted(
         relative
         for relative in set(listed)
         if PurePosixPath(relative).suffix in _SCANNED_SUFFIXES
         and not relative.startswith(_EXEMPT_PREFIXES)
-        and PurePosixPath(relative).parts[:3] not in kept
+        and PurePosixPath(relative).parts[:3] not in exempt
         and (_REPO_ROOT / relative).is_file()
     )
 
