@@ -78,6 +78,10 @@ dev = [
     # (``test_chat_system.py``); the shell's own code never imports it (the import
     # ratchet holds that).
     "chat",
+    # The inbox app, for the test that replays its contract cases through the shell's relay
+    # (``workspace_notifications_route_test.py``); the shell's own code never imports it (the
+    # import ratchet holds that), and finds the app only through the registry.
+    "inbox-app",
     "ruff~=0.12.8",
     # Used by check_no_type_errors in test_ratchets.py. Pinned exactly because each
     # ty release adds checks, so a new version is adopted together with the fixes it

@@ -29,10 +29,10 @@ pytestmark = pytest.mark.xdist_group(name="ratchets")
 
 # What the shell must never import: mngr and its plugins (agents are the chat app's business;
 # every one of them is a module whose name starts with ``imbue.mngr``: ``imbue.mngr``,
-# ``imbue.mngr_claude``, ...) and the chat app itself (an app the shell knows only through the
-# registry and its APIs).
+# ``imbue.mngr_claude``, ...), the chat app itself and the inbox app (apps the shell knows only
+# through the registry and their APIs).
 _FORBIDDEN_MODULE_FAMILY_PREFIX: Final[str] = "imbue.mngr"
-_FORBIDDEN_PACKAGES: Final[tuple[str, ...]] = ("imbue.chat",)
+_FORBIDDEN_PACKAGES: Final[tuple[str, ...]] = ("imbue.chat", "inbox_app")
 
 # The directory the top-level ``imbue`` package lives in: what a module's absolute name is
 # spelled relative to.
@@ -109,8 +109,8 @@ def test_the_shell_imports_neither_mngr_nor_the_chat_app() -> None:
 
 
 def test_the_import_scan_sees_every_spelling_of_a_forbidden_import(tmp_path: Path) -> None:
-    """The plugins (``imbue.mngr_*``), ``from imbue import ...``, and relative imports are all caught;
-    the shared library and a sibling module are not."""
+    """The plugins (``imbue.mngr_*``), ``from imbue import ...``, relative imports and the inbox app are all
+    caught; the shared library and a sibling module are not."""
     module = tmp_path / "imbue" / "system_interface" / "shell" / "offender.py"
     module.parent.mkdir(parents=True)
     module.write_text(
@@ -121,6 +121,7 @@ def test_the_import_scan_sees_every_spelling_of_a_forbidden_import(tmp_path: Pat
         "from imbue.imbue_common.pure import pure\n"
         "from . import layout_ops\n"
         "from ..config import Config\n"
+        "from inbox_app.store import InboxStore\n"
     )
 
     assert _forbidden_imports(module, tmp_path) == {
@@ -129,6 +130,8 @@ def test_the_import_scan_sees_every_spelling_of_a_forbidden_import(tmp_path: Pat
         "imbue.mngr.primitives",
         "imbue.mngr_codex.app_server_client",
         "imbue.mngr_codex.app_server_client.CodexModel",
+        "inbox_app.store",
+        "inbox_app.store.InboxStore",
     }
 
 

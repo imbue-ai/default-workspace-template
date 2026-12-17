@@ -4,7 +4,8 @@ The cases are sequences of calls, each with the status and the members of the an
 function that sends one call and answers what came back, so the same cases check the app called directly, the app
 called through the shell's workspace route, and the fakes the sender and the clients test against.
 
-This module imports nothing from ``inbox_app``, so a test outside the inbox package loads it by its path.
+This module imports nothing else from ``inbox_app``, so a test outside the inbox package (the shell's, which has
+the inbox app as a dev dependency) imports it without the rest of the app, and another repository can mirror it.
 
 The file's format:
 
