@@ -31,8 +31,8 @@ from imbue.app_sdk.app_testing import CROSS_SITE_FETCH_HEADERS
 from imbue.app_sdk.identity import IDENTITY_HEADER
 from imbue.app_sdk.identity import RequestIdentity
 from imbue.mngr.utils.polling import wait_for
+from imbue.system_interface.shell.errors import InboxUnavailableError
 from imbue.system_interface.shell.notifications import INBOX_CONNECT_TIMEOUT_SECONDS
-from imbue.system_interface.shell.notifications import InboxUnavailableError
 from imbue.system_interface.shell.notifications import pass_to_inbox
 from imbue.system_interface.shell.testing import build_inventory
 from imbue.system_interface.shell.testing import identity_headers

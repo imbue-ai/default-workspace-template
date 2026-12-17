@@ -123,11 +123,11 @@ from imbue.system_interface.shell.desktop_routes import wallpaper_directories
 from imbue.system_interface.shell.errors import ChatAppUnavailableError
 from imbue.system_interface.shell.errors import CloudConnectionsUnavailableError
 from imbue.system_interface.shell.errors import CloudConnectionsUnsupportedError
+from imbue.system_interface.shell.errors import InboxNotRegisteredError
+from imbue.system_interface.shell.errors import InboxServesNoSuchCallError
+from imbue.system_interface.shell.errors import InboxUnavailableError
 from imbue.system_interface.shell.errors import SuggestionSettingsUnavailableError
 from imbue.system_interface.shell.errors import SuggestionSettingsUnsupportedError
-from imbue.system_interface.shell.notifications import InboxNotRegisteredError
-from imbue.system_interface.shell.notifications import InboxServesNoSuchCallError
-from imbue.system_interface.shell.notifications import InboxUnavailableError
 from imbue.system_interface.shell.notifications import pass_to_inbox
 from imbue.system_interface.shell.route_helpers import HTTP_ACCEPTED
 from imbue.system_interface.shell.route_helpers import HTTP_BAD_REQUEST

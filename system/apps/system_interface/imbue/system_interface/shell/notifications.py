@@ -21,7 +21,9 @@ from imbue.app_sdk.identity import IDENTITY_HEADER
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from imbue.system_interface.shell.data_types import AppInventoryEntry
-from imbue.system_interface.shell.errors import ShellError
+from imbue.system_interface.shell.errors import InboxNotRegisteredError
+from imbue.system_interface.shell.errors import InboxServesNoSuchCallError
+from imbue.system_interface.shell.errors import InboxUnavailableError
 
 # The name the inbox app registers under, by which senders inside the workspace find it too.
 INBOX_APP_NAME: Final[str] = "inbox"
@@ -32,20 +34,6 @@ INBOX_CONNECT_TIMEOUT_SECONDS: Final[float] = 5.0
 INBOX_ANSWER_TIMEOUT_SECONDS: Final[float] = 10.0
 _JSON_CONTENT_TYPE: Final[str] = "application/json"
 NOT_AN_INBOX_ANSWER_DETAIL: Final[str] = "The inbox app answered something other than a JSON object."
-
-
-class InboxNotRegisteredError(ShellError, LookupError):
-    """No registered app is named ``inbox``: a template from before it, or one the user removed or renamed."""
-
-
-class InboxServesNoSuchCallError(ShellError, LookupError):
-    """The inbox app answered 404, whatever its body: it serves no such version or operation of its contract, or a
-    user's change broke the route."""
-
-
-class InboxUnavailableError(ShellError, RuntimeError):
-    """The inbox app could not be asked: it is not running, did not answer in time, or answered something that is
-    no JSON object."""
 
 
 class InboxAnswer(FrozenModel):
