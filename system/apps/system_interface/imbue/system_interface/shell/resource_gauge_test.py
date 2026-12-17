@@ -6,7 +6,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from disk_headroom.warning_level import GIB
 from disk_headroom.warning_level import RESOURCE_GAUGE_SETTINGS_PATH
+from disk_headroom.warning_level import format_gigabytes
 from disk_headroom.warning_level import read_disk_warning_level_gb
 from pydantic import Field
 from pydantic import ValidationError
@@ -19,7 +21,6 @@ from imbue.system_interface.shell.resource_gauge import DEFAULT_RESOURCE_GAUGE_S
 from imbue.system_interface.shell.resource_gauge import DeliveryRecord
 from imbue.system_interface.shell.resource_gauge import DeliveryStore
 from imbue.system_interface.shell.resource_gauge import DiskReading
-from imbue.system_interface.shell.resource_gauge import GIB
 from imbue.system_interface.shell.resource_gauge import GatewayResourceNotifier
 from imbue.system_interface.shell.resource_gauge import GaugeResource
 from imbue.system_interface.shell.resource_gauge import GaugeVisibility
@@ -42,7 +43,6 @@ from imbue.system_interface.shell.resource_gauge import describe_alert
 from imbue.system_interface.shell.resource_gauge import describe_notification
 from imbue.system_interface.shell.resource_gauge import estimate_seconds_to_full
 from imbue.system_interface.shell.resource_gauge import format_duration
-from imbue.system_interface.shell.resource_gauge import format_gigabytes
 from imbue.system_interface.shell.resource_gauge import next_warnings
 from imbue.system_interface.shell.resource_gauge import parse_cpu_reading
 from imbue.system_interface.shell.resource_gauge import read_cpu
