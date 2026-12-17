@@ -135,9 +135,11 @@ def sweep_once(session_pid: int | None, chromium_pids: Sequence[int], tree: Proc
     if session_pid is not None:
         # The session program's children are the session itself: its bus, and the XFCE session, which runs as a
         # shell (startxfce4's xinitrc) until it execs xfce4-session, a name no sweep may take for a program on the
-        # Screen, since the band it raises survives the exec.
+        # Screen, since the band it raises survives the exec. The children are read after the descendants, so a
+        # child forked between the two reads is still left out.
+        session_descendants = tree.descendants(session_pid)
         session_own = set(tree.children(session_pid))
-        candidates.extend(pid for pid in tree.descendants(session_pid) if pid not in session_own)
+        candidates.extend(pid for pid in session_descendants if pid not in session_own)
     for chromium_pid in chromium_pids:
         candidates.append(chromium_pid)
         candidates.extend(tree.descendants(chromium_pid))

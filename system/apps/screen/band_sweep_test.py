@@ -1,6 +1,7 @@
 """The raise-only band sweep over a recorded process tree (spec section 9.4)."""
 
 from mock_process_tree_test import FakeProcessTree
+from mock_process_tree_test import ForkingProcessTree
 from oom_priority import bands
 from screen.band_sweep import BandSweeper
 from screen.band_sweep import sweep_once
@@ -92,6 +93,18 @@ def test_the_session_keeps_the_stacks_band_while_it_is_still_startxfce4s_shell()
     assert 100 not in raised
     assert tree.adjustments[100] == _SESSION_BAND
     assert raised[110] == bands.AGENT_SUBPROCESS
+
+
+def test_the_session_forked_between_the_sweeps_reads_of_the_tree_keeps_the_stacks_band() -> None:
+    # dbus-run-session forks startxfce4 (still a shell) only once its bus is up, which can land mid-sweep.
+    tree = ForkingProcessTree(
+        parents={98: _SESSION_PROGRAM_PID},
+        names={98: "dbus-daemon", _SESSION_PROGRAM_PID: "dbus-run-session", 100: "sh"},
+        adjustments={98: _SESSION_BAND, _SESSION_PROGRAM_PID: _SESSION_BAND, 100: _SESSION_BAND},
+        pending_forks={100: _SESSION_PROGRAM_PID},
+    )
+    assert sweep_once(_SESSION_PROGRAM_PID, [], tree) == []
+    assert tree.adjustments[100] == _SESSION_BAND
 
 
 def test_chromiums_processes_land_in_the_shared_browser_band_preserving_chromes_order() -> None:

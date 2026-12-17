@@ -33,3 +33,24 @@ class FakeProcessTree(ProcessTreeInterface):
         self.adjustments[pid] = adj
         self.writes.append((pid, adj))
         return True
+
+
+class ForkingProcessTree(FakeProcessTree):
+    """A recorded tree in which pending forks land right after the first read of who descends from whom, as a fork
+    between two reads of the live tree does."""
+
+    pending_forks: dict[int, int] = Field(default_factory=dict, description="Each pid still to fork, by its parent")
+
+    def descendants(self, pid: int) -> list[int]:
+        found = super().descendants(pid)
+        self._land_forks()
+        return found
+
+    def children(self, pid: int) -> list[int]:
+        found = super().children(pid)
+        self._land_forks()
+        return found
+
+    def _land_forks(self) -> None:
+        self.parents.update(self.pending_forks)
+        self.pending_forks.clear()
