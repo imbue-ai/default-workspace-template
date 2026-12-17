@@ -68,8 +68,9 @@ port 8070:
 - `GET /api/health`: `{"status", "is_frontend_built"}`.
 - `GET /api/schema`: the OpenAPI document of these routes
   (the app SDK, `imbue.app_sdk`); the manifest's `api_schema_path`.
-- `GET /_static/app_contract.js`: the shell's browser-side contract module,
-  served from this origin as every app serves it.
+- `GET /_static/<name>`: the shell's browser-side modules and page kit,
+  fetched from the shell and served from this origin as every app serves them
+  (the app SDK's `register_shell_module_routes`).
 - `GET /_static/themes/<path>`: the workspace's theme bundles, served from this
   origin as every themed app serves them.
 

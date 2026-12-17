@@ -22,15 +22,12 @@ from typing import Final
 
 from flask import Flask
 from flask import Response
-from flask import send_file
 from flask.typing import ResponseReturnValue
 from loguru import logger
 from werkzeug.serving import run_simple
 
 from app_manifest.built_assets import send_built_asset
 from app_manifest.content_security_policy import attach_document_policy
-from app_manifest.registry import APP_CONTRACT_ROUTE
-from app_manifest.registry import SHELL_APP_CONTRACT_PATH
 from app_manifest.registry_location import registry_path
 from app_manifest.user_apps import has_user_built_app
 from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
@@ -39,8 +36,9 @@ from imbue.app_sdk.api_schema import RouteTable
 from imbue.app_sdk.api_schema import SchemalessRoute
 from imbue.app_sdk.api_schema import register_api_schema_route
 from imbue.app_sdk.request_guard import install_request_guard
-from imbue.app_sdk.routes import error_response
 from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.shell_modules import SHELL_MODULE_ROUTE_KEY
+from imbue.app_sdk.shell_modules import register_shell_module_routes
 from imbue.imbue_common.logging import setup_logging
 from onboarding_checklist.data_types import ChecklistItem
 from onboarding_checklist.data_types import HealthResponse
@@ -62,7 +60,6 @@ PAGE_DOCUMENT_FILENAME: Final[str] = "index.html"
 HEALTH_PATH: Final[str] = "/api/health"
 ITEMS_PATH: Final[str] = "/api/items"
 
-HTTP_NOT_FOUND: Final[int] = 404
 
 _NOT_BUILT_PAGE: Final[str] = (
     '<!doctype html><html><head><meta charset="utf-8"><title>Onboarding checklist</title></head>'
@@ -75,7 +72,7 @@ ROUTE_TABLE: RouteTable = {
     ("GET", "/assets/{filename}"): SchemalessRoute(reason="one file of the page's built bundle"),
     ("GET", HEALTH_PATH): RouteModels(response_model=HealthResponse),
     ("GET", ITEMS_PATH): RouteModels(response_model=ItemsResponse),
-    ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(reason="the app contract module, a JavaScript file"),
+    SHELL_MODULE_ROUTE_KEY: SchemalessRoute(reason="a browser-side file the shell builds"),
     **THEME_STATIC_ROUTE_TABLE,
 }
 
@@ -83,7 +80,6 @@ ROUTE_TABLE: RouteTable = {
 def create_app(
     static_directory: Path,
     read_items: Callable[[], Sequence[ChecklistItem]],
-    contract_path: Path = SHELL_APP_CONTRACT_PATH,
 ) -> Flask:
     """The app's one Flask application: the request guard every app installs ahead of its routes, then the page,
     its bundle, the health probe and the items. ``read_items`` reads the items as they stand, once per request."""
@@ -95,6 +91,7 @@ def create_app(
     attach_document_policy(app, None)
     # The workspace's themes, from this app's own origin, so the page can wear the one the shell names.
     register_workspace_theme_route(app)
+    register_shell_module_routes(app)
     static_directory = static_directory.resolve()
 
     @app.get("/")
@@ -124,16 +121,6 @@ def create_app(
     def items() -> ResponseReturnValue:
         """The onboarding items in order, each with whether the workspace's owner has done it."""
         return model_response(ItemsResponse(items=tuple(read_items())))
-
-    @app.get(APP_CONTRACT_ROUTE)
-    def app_contract() -> ResponseReturnValue:
-        """The app contract module: how the page talks to the shell framing it."""
-        if not contract_path.is_file():
-            return error_response(
-                f"the workspace shell's frontend is not built: {contract_path} is missing", HTTP_NOT_FOUND
-            )
-        # Flask resolves a relative path against the app's own directory, not the cwd the path names.
-        return send_file(contract_path.absolute(), mimetype="text/javascript")
 
     return app
 

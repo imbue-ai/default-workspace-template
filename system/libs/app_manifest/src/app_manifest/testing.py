@@ -384,14 +384,11 @@ def _read_built_shell_files() -> dict[str, bytes]:
 
 
 @contextmanager
-def serving_built_shell_modules() -> Generator[str]:
-    """A stand-in for the workspace shell on a free loopback port, for a browser test of an app's real shell files
-    such as its right-click menu or the page kit: it answers a GET of ``/_static/<name>`` for each of the shell's
-    modules and page kit files with this checkout's build of it, and 404 for anything else. Yields its URL, which the
-    test points the app SDK at through the SDK's own setting:
-    ``monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, url)``, with the name from ``imbue.app_sdk.shell_client``.
-    Reads the build before serving, and fails the test there, naming the build to run, when it is missing."""
-    source_by_route = _read_built_shell_files()
+def serving_shell_files(source_by_route: Mapping[str, bytes]) -> Generator[str]:
+    """A stand-in for the workspace shell on a free loopback port: it answers a GET of each route in
+    ``source_by_route`` (``/_static/<name>``) with its bytes, typed by the name's suffix as the shell types them, and
+    404 for anything else. Yields its URL, which the test points the app SDK at through the SDK's own setting:
+    ``monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, url)``, with the name from ``imbue.app_sdk.shell_client``."""
 
     @Request.application
     def answer(request: Request) -> Response:
@@ -409,6 +406,15 @@ def serving_built_shell_modules() -> Generator[str]:
         server.shutdown()
         thread.join()
         server.server_close()
+
+
+@contextmanager
+def serving_built_shell_modules() -> Generator[str]:
+    """``serving_shell_files`` answering with this checkout's build of each of the shell's modules and page kit
+    files, for a browser test of an app's real shell files such as its right-click menu or the page kit. Reads the
+    build before serving, and fails the test there, naming the build to run, when it is missing."""
+    with serving_shell_files(_read_built_shell_files()) as url:
+        yield url
 
 
 _SHELL_STAND_IN_TEMPLATE: Final[str] = """<!doctype html>

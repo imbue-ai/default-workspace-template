@@ -69,8 +69,9 @@ from the workspace venv (`.venv/bin/getting-started`), serving on
   no URL is configured, a 503 when nothing could ever be loaded. The catalog carries
   `templates`, `apps` (empty for a catalog that lists none), and `shelves`; each template's
   drawing and each app's icon is resolved to a URL (`thumbnail_url`, `icon_url`).
-- `GET /_static/app_contract.js`: the shell's browser-side contract module, served from this
-  origin as every app serves it.
+- `GET /_static/<name>`: the shell's browser-side modules and page kit, fetched from the shell
+  and served from this origin as every app serves them (the app SDK's
+  `register_shell_module_routes`).
 - `GET /_static/themes/<path>`: the workspace's theme bundles and the files they load, served
   from this origin as every themed app serves them (`workspace_themes.flask_routes`).
 

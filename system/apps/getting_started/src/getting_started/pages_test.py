@@ -6,6 +6,7 @@ import pytest
 from flask.testing import FlaskClient
 
 from app_manifest.testing import assert_document_policy_admits_page
+from app_manifest.testing import serving_shell_files
 from getting_started.pages import build_pages_app
 from getting_started.template_catalog import TemplateCatalogStore
 from getting_started.testing import FakeTemplateCatalogFetcher
@@ -14,6 +15,7 @@ from getting_started.testing import catalog_document
 from getting_started.testing import catalog_template_document
 from imbue.app_sdk.app_testing import assert_api_schema_describes_app
 from imbue.app_sdk.app_testing import assert_request_guard_refuses_unknown_provenance
+from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 
 _CATALOG_URL = "https://example.test/catalog/new-tab-templates.json"
 _MANIFEST_PATH = Path(__file__).resolve().parents[2] / "app.toml"
@@ -23,13 +25,12 @@ def _client(
     tmp_path: Path, catalog_url: str = _CATALOG_URL, fetcher: FakeTemplateCatalogFetcher | None = None
 ) -> FlaskClient:
     static_directory = tmp_path / "static"
-    contract_path = tmp_path / "app_contract.js"
     store = TemplateCatalogStore(
         catalog_url=catalog_url,
         cache_path=tmp_path / "template_catalog.json",
         fetcher=fetcher if fetcher is not None else FakeTemplateCatalogFetcher(),
     )
-    return build_pages_app(static_directory, store, contract_path).test_client()
+    return build_pages_app(static_directory, store).test_client()
 
 
 def test_the_page_says_it_is_not_built_until_the_bundle_exists_and_then_serves_it(tmp_path: Path) -> None:
@@ -141,20 +142,17 @@ def test_the_catalog_route_says_when_nothing_could_be_loaded_and_answers_null_wh
     assert disabled.get_json() == {"catalog": None, "is_stale": False}
 
 
-@pytest.mark.parametrize("is_built", [False, True])
-def test_the_contract_module_is_served_from_this_origin_once_the_shell_has_built_it(
-    tmp_path: Path, is_built: bool
+def test_the_contract_module_is_served_from_this_origin_as_the_shell_serves_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client = _client(tmp_path)
-    if is_built:
-        (tmp_path / "app_contract.js").write_text("export function connectToShell() {}\n")
-    response = client.get("/_static/app_contract.js")
-    if is_built:
-        assert response.status_code == 200
-        assert response.mimetype == "text/javascript"
-        assert b"connectToShell" in response.data
-    else:
-        assert response.status_code == 404
+    with serving_shell_files({"/_static/app_contract.js": b"export function connectToShell() {}\n"}) as shell_url:
+        monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, shell_url)
+        response = client.get("/_static/app_contract.js")
+
+    assert response.status_code == 200
+    assert response.mimetype == "text/javascript"
+    assert b"connectToShell" in response.data
 
 
 def test_the_app_describes_its_api_the_way_its_manifest_says(tmp_path: Path) -> None:

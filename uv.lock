@@ -2864,6 +2864,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "app-manifest", extra = ["testing"] },
     { name = "imbue-app-sdk", extra = ["testing"] },
     { name = "inline-snapshot" },
     { name = "pytest" },
@@ -2887,6 +2888,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "app-manifest", extras = ["testing"], editable = "system/libs/app_manifest" },
     { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=13d539b636099f2225505fcd092d1380cb3937e5" },
     { name = "inline-snapshot", specifier = ">=0.13" },
     { name = "pytest", specifier = ">=9.0" },

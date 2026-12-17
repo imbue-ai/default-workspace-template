@@ -9,7 +9,6 @@ from pydantic import Field
 
 from app_manifest.primitives import AppName
 from app_manifest.primitives import AppUrl
-from app_manifest.registry import SHELL_APP_CONTRACT_PATH
 from app_manifest.registry import register_app
 from getting_started.config import Config
 from getting_started.config import load_config
@@ -45,14 +44,12 @@ class GettingStartedArguments(FrozenModel):
 
 
 def build_live_pages_app(arguments: GettingStartedArguments) -> Flask:
-    """The pages app with the live wiring: the catalog store fetching for real, and the shell's built contract
-    module."""
+    """The pages app with the live wiring: the catalog store fetching for real."""
     return build_pages_app(
         static_directory=arguments.static_directory,
         catalog=build_template_catalog_store(
             catalog_url=arguments.catalog_url, state_directory=arguments.state_dir, fetcher=None
         ),
-        contract_path=SHELL_APP_CONTRACT_PATH,
     )
 
 

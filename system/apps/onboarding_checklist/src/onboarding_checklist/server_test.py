@@ -4,7 +4,9 @@ import pytest
 from flask.testing import FlaskClient
 
 from imbue.app_sdk.app_testing import assert_api_schema_describes_app
+from app_manifest.testing import serving_shell_files
 from imbue.app_sdk.app_testing import assert_request_guard_refuses_unknown_provenance
+from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import mark
 from onboarding_checklist.items import read_checklist_items
@@ -28,13 +30,9 @@ def marker_directory(tmp_path: Path) -> Path:
     return tmp_path / "markers"
 
 
-def _client(
-    static_directory: Path, marker_directory: Path, has_user_built_app: bool = False, contract_path: Path | None = None
-) -> FlaskClient:
+def _client(static_directory: Path, marker_directory: Path, has_user_built_app: bool = False) -> FlaskClient:
     return create_app(
-        static_directory,
-        lambda: read_checklist_items(lambda: has_user_built_app, marker_directory),
-        contract_path if contract_path is not None else static_directory / "no-contract.js",
+        static_directory, lambda: read_checklist_items(lambda: has_user_built_app, marker_directory)
     ).test_client()
 
 
@@ -127,16 +125,16 @@ def test_the_items_route_answers_a_visitor_as_it_answers_the_owner(client: Flask
     assert len(response.get_json()["items"]) == 5
 
 
-def test_the_contract_module_is_served_from_this_origin_once_the_shell_has_built_it(
-    static_directory: Path, marker_directory: Path, tmp_path: Path
+def test_the_contract_module_is_served_from_this_origin_as_the_shell_serves_it(
+    static_directory: Path, marker_directory: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    contract_path = tmp_path / "app_contract.js"
-    client = _client(static_directory, marker_directory, contract_path=contract_path)
+    client = _client(static_directory, marker_directory)
+    with serving_shell_files({"/_static/app_contract.js": b"export function connectToShell() {}\n"}) as shell_url:
+        monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, shell_url)
+        response = client.get("/_static/app_contract.js")
 
-    assert client.get("/_static/app_contract.js").status_code == 404
-    contract_path.write_text("export function connectToShell() {}\n")
-    response = client.get("/_static/app_contract.js")
     assert response.status_code == 200 and response.mimetype == "text/javascript"
+    assert b"connectToShell" in response.data
 
 
 def test_the_workspace_theme_is_served_from_the_pages_own_origin(
