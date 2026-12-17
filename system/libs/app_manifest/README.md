@@ -618,8 +618,9 @@ missing). A user package's lines come after
 worker's checkout leaves a user package's venv empty, and that fills it from
 the package's own lock without ever rewriting the lock. An app's pages
 import the shell's built modules (`_static/app_contract.js` and
-`_static/context_menu.js`, in the shell's gitignored `static/`), so when the
-tree lacks them, as a fresh worktree does, the full root suite, every
+`_static/context_menu.js`, in the shell's gitignored `static/`) and load its
+page kit built beside them, so when the tree lacks any of them, as a fresh
+worktree does, the full root suite, every
 root-collected run of an app and every run of a user-built app (a user package
 under `system/apps`, whose browser tests get them from
 `testing.serving_built_shell_modules`) come after the build too. A tree that

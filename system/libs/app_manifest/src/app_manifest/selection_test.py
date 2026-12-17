@@ -5,6 +5,7 @@ import pytest
 
 from app_manifest.errors import SuiteSelectionError
 from app_manifest.primitives import RepoRelativePath
+from app_manifest.registry import SHELL_PAGE_KIT_PATHS
 from app_manifest.selection import ALWAYS_RUN_GUARDS
 from app_manifest.selection import ChangedPathClass
 from app_manifest.selection import CreationReach
@@ -136,6 +137,16 @@ def test_without_the_shells_built_modules_an_apps_root_collected_run_builds_the_
     selection = _select(workspace, [path])
 
     assert _command_lines(selection) == [*_FRONTEND_BUILD, *expected_runs]
+
+
+def test_with_the_modules_built_but_not_the_page_kit_an_apps_run_builds_the_frontends_first(
+    workspace: Path,
+) -> None:
+    (workspace / SHELL_PAGE_KIT_PATHS[0]).unlink()
+
+    selection = _select(workspace, ["system/apps/notes/src/notes/core.py"])
+
+    assert _command_lines(selection) == [*_FRONTEND_BUILD, _ALWAYS_RUN, "uv run --no-sync pytest system/apps/notes"]
 
 
 def test_without_the_shells_built_modules_a_run_that_reaches_no_app_builds_nothing(

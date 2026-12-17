@@ -41,6 +41,7 @@ from app_manifest.npm_workspace import NPM_ROOT_MANIFEST
 from app_manifest.primitives import RepoRelativePath
 from app_manifest.primitives import is_path_covered_by
 from app_manifest.registry import SHELL_MODULE_PATHS
+from app_manifest.registry import SHELL_PAGE_KIT_PATHS
 from app_manifest.scope import LOCKFILE
 from app_manifest.scope import LoadedManifest
 from app_manifest.scope import PassScope
@@ -277,7 +278,7 @@ class RepoLayout(FrozenModel):
         description="Each user app's record and each link to a skill one carries, with that app's directory"
     )
     has_shell_modules: bool = Field(
-        description="Whether the tree holds the shell's built modules that every app's pages import"
+        description="Whether the tree holds the shell's built modules and page kit, which every app's pages load"
     )
 
 
@@ -480,7 +481,7 @@ def load_repo_layout(repo_root: Path) -> RepoLayout:
         manifests=manifests,
         wiring_owners=_wiring_owners(repo_root, manifests),
         user_app_files=_user_app_files(repo_root, manifests),
-        has_shell_modules=all((repo_root / path).is_file() for path in SHELL_MODULE_PATHS),
+        has_shell_modules=all((repo_root / path).is_file() for path in (*SHELL_MODULE_PATHS, *SHELL_PAGE_KIT_PATHS)),
     )
 
 
@@ -1128,10 +1129,10 @@ def _browser_run_reasons(
     """The reasons of every run that may drive a browser, which needs the bundles built first:
     a run of an own-root suite with an npm package beneath it that includes its browser-marked
     tests, or one of its files named on their own (those tests skip, rather than fail, when the
-    bundles are missing). When the tree lacks the shell's built modules, as a fresh worktree
-    does, also every root-collected run of an app, every run of a user-built app (a user
-    package under ``system/apps``), and the full root suite: an app's pages import those
-    modules, so a browser test of its real right-click menu needs them built
+    bundles are missing). When the tree lacks the shell's built modules or page kit, as a fresh
+    worktree does, also every root-collected run of an app, every run of a user-built app (a
+    user package under ``system/apps``), and the full root suite: an app's pages load those
+    files, so a browser test of its real right-click menu or page kit needs them built
     (``app_manifest.testing.serving_built_shell_modules``)."""
     runs_browser = [
         request
