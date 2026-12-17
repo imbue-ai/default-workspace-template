@@ -70,7 +70,10 @@ def parking_target_of(url: str) -> ParkingTarget | None:
 
 # The page cannot load the workspace's stylesheet, so each value is a design token written with the token's default
 # as its fallback (system/libs/workspace_ui/src/tokens.css). The starting page is an empty state's shape, a line and
-# a quieter one, under the workspace's spinner; the sizes are small enough to show whole in a small window.
+# a quieter one, under the workspace's spinner; the failed one is the failure state's: one sentence, "See details",
+# and the way out as a primary button. The sizes are small enough to show whole in a small window. The button's
+# words stay in the reading face: the label face's files cannot load here, and the system face its stack ends in is
+# the browser's typewriter one.
 _PAGE_STYLE: Final[str] = (
     "body{box-sizing:border-box;min-height:100vh;margin:0;padding:16px;display:flex;flex-direction:column;\n"
     "align-items:center;justify-content:center;gap:4px;text-align:center;overflow-wrap:anywhere;\n"
@@ -86,7 +89,26 @@ _PAGE_STYLE: Final[str] = (
     "border:2px solid color-mix(in oklab,currentColor 18%,transparent);border-top-color:currentColor;\n"
     "border-radius:var(--radius-full,9999px);animation:spin 0.7s linear infinite}\n"
     "@keyframes spin{to{transform:rotate(360deg)}}\n"
-    'code{font-family:var(--font-mono,"ABC Diatype Mono","SF Mono","Cascadia Code",ui-monospace,monospace)}'
+    "details{max-width:100%;font-size:var(--text-caption,13px);line-height:var(--text-caption--line-height,18px)}\n"
+    "summary{display:inline-flex;align-items:center;gap:4px;list-style:none;cursor:pointer;user-select:none;\n"
+    "border-radius:var(--radius-sm,6px);color:var(--color-content-subtlest,#706c64)}\n"
+    "summary::-webkit-details-marker{display:none}summary:hover{color:var(--color-content-subtle,#524e46)}\n"
+    "svg{flex-shrink:0;transition:transform var(--duration-base,120ms) var(--ease-out,ease-out)}\n"
+    "details[open] svg{transform:rotate(90deg)}\n"
+    "pre{max-height:30vh;margin:4px 0 0;padding:8px;overflow:auto;text-align:left;white-space:pre-wrap;\n"
+    "border-radius:var(--radius-md,8px);background:var(--color-surface-sunken,#f4f0e6);\n"
+    'font-family:var(--font-mono,"ABC Diatype Mono","SF Mono","Cascadia Code",ui-monospace,monospace)}\n'
+    "a{box-sizing:border-box;display:inline-flex;align-items:center;height:var(--control-sm,28px);margin-top:12px;\n"
+    "padding:0 12px;border-radius:var(--radius-md,8px);text-decoration:none;white-space:nowrap;\n"
+    "background:var(--color-surface-primary-bold,#492222);color:var(--color-content-on-primary,#f7f5f5);\n"
+    "font-weight:var(--text-control--font-weight,500);font-size:var(--text-control,14px);\n"
+    "line-height:var(--text-control--line-height,17px)}"
+)
+# The chevron the workspace draws beside "See details": workspace_ui's chevron-right, at the disclosure's 12px.
+_DISCLOSURE_CHEVRON: Final[str] = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M9 6l6 6-6 6"/></svg>'
 )
 _PAGE_CONTENT_SECURITY_POLICY: Final[str] = (
     f"default-src 'none'; style-src {inline_source(_PAGE_STYLE)}; base-uri 'none'; form-action 'none'"
@@ -133,11 +155,13 @@ def parked_page_html(kind: ParkedPageKind, display_name: str, program: str) -> s
                 style=_PAGE_STYLE,
                 refresh=parked_refresh_seconds(kind),
                 title=f"{name} could not start",
+                # An empty href is this page's own address: following it is a new request, and so the next wake.
                 content=(
                     f"<h1>{name} could not start</h1>"
-                    "<p>The app's program did not stay up. Its log says why: "
-                    f"<code>supervisorctl tail {html.escape(program)} stderr</code>. "
-                    "This page tries again in a while.</p>"
+                    f"<details><summary>{_DISCLOSURE_CHEVRON}See details</summary>"
+                    "<pre>The app's program did not stay up. Its log says why:\n"
+                    f"supervisorctl tail {html.escape(program)} stderr</pre></details>"
+                    '<a href="">Try again</a>'
                 ),
             )
         case _ as unreachable:
