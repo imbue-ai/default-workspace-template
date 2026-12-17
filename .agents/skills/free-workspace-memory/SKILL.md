@@ -30,7 +30,7 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
    - **Can be stopped**: chats and workers with nothing in progress, a chat's code helpers (the
      tools it starts to understand code, which come back when it needs them),
      apps no window shows, and the browser while no window shows the Screen. Each chat and worker
-     says when it was last used. The main chat is never listed.
+     says when it was last used. The main chat is never offered.
    - **On screen now**: apps and the browser a window shows. Quitting one closes its windows,
      since a window left open would start it again; opening the app again starts it.
    - **In use**: a chat or worker mid-turn or waiting on a background task, a chat's tests and
