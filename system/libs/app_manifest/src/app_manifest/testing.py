@@ -27,11 +27,9 @@ from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord
 from app_manifest.records import RecordReference
 from app_manifest.records import write_record
-from app_manifest.registry import APP_CONTRACT_ROUTE
-from app_manifest.registry import CONTEXT_MENU_ROUTE
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
-from app_manifest.registry import SHELL_CONTEXT_MENU_PATH
 from app_manifest.registry import SHELL_MODULE_PATHS
+from app_manifest.registry import SHELL_PAGE_KIT_PATHS
 from app_manifest.selection import ALWAYS_RUN_GUARDS
 
 APP_ICON_MARKUP: Final[str] = (
@@ -354,15 +352,16 @@ def built_app_contract_source() -> str:
 # Where this file sits in a checkout, which a user-built app's environment installs app-manifest from, by path and editable.
 _PATH_IN_CHECKOUT: Final[Path] = Path("system/libs/app_manifest/src/app_manifest/testing.py")
 _THIS_FILE: Final[Path] = Path(__file__).resolve()
-_SHELL_MODULE_PATH_BY_ROUTE: Final[Mapping[str, Path]] = {
-    APP_CONTRACT_ROUTE: SHELL_APP_CONTRACT_PATH,
-    CONTEXT_MENU_ROUTE: SHELL_CONTEXT_MENU_PATH,
+_SHELL_FILE_PATH_BY_ROUTE: Final[Mapping[str, Path]] = {
+    f"/_static/{path.name}": path for path in (*SHELL_MODULE_PATHS, *SHELL_PAGE_KIT_PATHS)
 }
+_CONTENT_TYPE_BY_SUFFIX: Final[Mapping[str, str]] = {".js": "text/javascript", ".css": "text/css"}
 
 
-def _read_built_shell_modules() -> dict[str, bytes]:
-    """Each of the shell's two browser modules by its route, read from this checkout's build; fails the test, naming
-    what to do, when app-manifest is not installed from a checkout or the build is missing."""
+def _read_built_shell_files() -> dict[str, bytes]:
+    """Each of the shell's browser-side files (its two modules and the page kit) by its route, read from this
+    checkout's build; fails the test, naming what to do, when app-manifest is not installed from a checkout or the
+    build is missing."""
     if _THIS_FILE.parts[-len(_PATH_IN_CHECKOUT.parts) :] != _PATH_IN_CHECKOUT.parts:
         pytest.fail(
             f"app_manifest.testing is imported from {_THIS_FILE}, not from a checkout, so it cannot find "
@@ -372,7 +371,7 @@ def _read_built_shell_modules() -> dict[str, bytes]:
     checkout_root = _THIS_FILE.parents[len(_PATH_IN_CHECKOUT.parts) - 1]
     missing = [
         str(checkout_root / path)
-        for path in _SHELL_MODULE_PATH_BY_ROUTE.values()
+        for path in _SHELL_FILE_PATH_BY_ROUTE.values()
         if not (checkout_root / path).is_file()
     ]
     if missing:
@@ -381,25 +380,25 @@ def _read_built_shell_modules() -> dict[str, bytes]:
             f"{checkout_root} with `uv run --no-sync app-manifest ensure-frontends`, which the test gate's "
             "select-tests runs before an app's suite in a checkout that lacks it."
         )
-    return {route: (checkout_root / path).read_bytes() for route, path in _SHELL_MODULE_PATH_BY_ROUTE.items()}
+    return {route: (checkout_root / path).read_bytes() for route, path in _SHELL_FILE_PATH_BY_ROUTE.items()}
 
 
 @contextmanager
 def serving_built_shell_modules() -> Generator[str]:
-    """A stand-in for the workspace shell on a free loopback port, for a browser test of an app's real shell modules
-    such as its right-click menu: it answers a GET of ``/_static/app_contract.js`` or ``/_static/context_menu.js``
-    with this checkout's build of that module, and 404 for anything else. Yields its URL, which the test points the
-    app SDK at through the SDK's own setting:
+    """A stand-in for the workspace shell on a free loopback port, for a browser test of an app's real shell files
+    such as its right-click menu or the page kit: it answers a GET of ``/_static/<name>`` for each of the shell's
+    modules and page kit files with this checkout's build of it, and 404 for anything else. Yields its URL, which the
+    test points the app SDK at through the SDK's own setting:
     ``monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, url)``, with the name from ``imbue.app_sdk.shell_client``.
     Reads the build before serving, and fails the test there, naming the build to run, when it is missing."""
-    source_by_route = _read_built_shell_modules()
+    source_by_route = _read_built_shell_files()
 
     @Request.application
     def answer(request: Request) -> Response:
         source = source_by_route.get(request.path)
         if source is None:
             return Response("Not found", status=404)
-        return Response(source, mimetype="text/javascript")
+        return Response(source, mimetype=_CONTENT_TYPE_BY_SUFFIX[Path(request.path).suffix])
 
     server = make_server("127.0.0.1", 0, answer, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)

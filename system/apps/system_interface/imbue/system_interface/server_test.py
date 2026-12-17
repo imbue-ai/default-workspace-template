@@ -231,23 +231,43 @@ def test_the_shell_refuses_a_page_of_another_origin_and_a_header_less_request_of
     assert "X-Imbue-Identity" in unreadable.get_json()["detail"]
 
 
-@pytest.mark.parametrize("basename", ["app_contract.js", "context_menu.js"])
-def test_the_shell_serves_its_browser_side_modules_for_the_stub_pages(tmp_path: Path, basename: str) -> None:
+@pytest.mark.parametrize(
+    ("basename", "content_type"),
+    [
+        ("app_contract.js", "text/javascript"),
+        ("context_menu.js", "text/javascript"),
+        ("workspace_theme.js", "text/javascript"),
+        ("workspace_theme.css", "text/css"),
+    ],
+)
+def test_the_shell_serves_each_browser_side_file_an_app_fetches_from_it(
+    tmp_path: Path, basename: str, content_type: str
+) -> None:
     static_dir = tmp_path / "static"
     (static_dir / "_static").mkdir(parents=True)
     state = build_test_state()
     state.static_directory = static_dir
     test_client = create_application(state).test_client()
     assert test_client.get(f"/_static/{basename}").status_code == 404
-    (static_dir / "_static" / basename).write_text("export const built = true;\n")
+    (static_dir / "_static" / basename).write_text("/* built */\n")
     response = test_client.get(f"/_static/{basename}")
     assert response.status_code == 200
-    assert response.mimetype == "text/javascript"
-    assert response.headers["Access-Control-Allow-Origin"] == "*"
+    assert response.mimetype == content_type
     assert b"built" in response.data
-    # Meant for a stub page of another origin: the one kind of cross-origin request the shell admits.
-    imported = test_client.get(f"/_static/{basename}", headers=CROSS_SITE_FETCH_HEADERS)
+
+
+@pytest.mark.parametrize("basename", ["app_contract.js", "context_menu.js"])
+def test_a_stub_page_of_another_origin_imports_the_shells_modules(tmp_path: Path, basename: str) -> None:
+    static_dir = tmp_path / "static"
+    (static_dir / "_static").mkdir(parents=True)
+    (static_dir / "_static" / basename).write_text("export const built = true;\n")
+    state = build_test_state()
+    state.static_directory = static_dir
+
+    imported = create_application(state).test_client().get(f"/_static/{basename}", headers=CROSS_SITE_FETCH_HEADERS)
+
     assert imported.status_code == 200
+    assert imported.headers["Access-Control-Allow-Origin"] == "*"
 
 
 def test_a_preview_shells_page_says_so_and_carries_no_staleness_banner(tmp_path: Path) -> None:
