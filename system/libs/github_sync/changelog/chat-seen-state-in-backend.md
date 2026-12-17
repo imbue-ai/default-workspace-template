@@ -1,0 +1,1 @@
+The test that splits an app's history twice and checks that a longer history continues the first split has a 60-second time limit, like the other git subtree tests here. A loaded CI sandbox timed it out at the suite's 10 seconds.

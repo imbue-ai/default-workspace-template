@@ -142,6 +142,8 @@ def _what_git_holds(workspace: Path) -> tuple[str, str, str, str]:
     )
 
 
+# Two git subtree splits: about 1 s idle, past the suite's 10 s in a loaded CI sandbox.
+@pytest.mark.timeout(60)
 def test_a_split_is_the_same_commit_again_and_a_longer_history_continues_it(
     tmp_path: Path,
 ) -> None:
