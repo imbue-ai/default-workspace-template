@@ -29,8 +29,7 @@ from uuid import uuid4
 import pytest
 from chat_background_tasks import markers
 from chat_background_tasks.markers import TaskSource
-from chat_background_tasks.testing import runner_task
-from chat_background_tasks.testing import stand_in_runner
+from chat_background_tasks.testing import runner_task, stand_in_runner
 from imbue.mngr.errors import DuplicateAgentNameError
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 from oom_priority.ledger import append_shed_record
