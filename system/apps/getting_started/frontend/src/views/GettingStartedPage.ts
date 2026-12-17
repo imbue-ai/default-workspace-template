@@ -9,11 +9,12 @@
  * given (``shell:start-with-text``); the page names no app. A pop-over opened, an "Add to my workspace" taken (in
  * the pop-over or under a reel) and a click on the pop-over's repository link are each told to ``onAction`` with
  * the app's slug, never the text the action starts. The template catalog is read only for what a template needs,
- * which the pop-over lists.
+ * which the pop-over lists; when the catalog could not be loaded, the pop-over says so in that place, with Try again
+ * and an agent.
  */
 
 import m from "mithril";
-import type { GettingStartedActionKind } from "@imbue/workspace-ui/src/app_contract";
+import type { GettingStartedActionKind, ShellConnection } from "@imbue/workspace-ui/src/app_contract";
 import type { TemplateCatalogState } from "../models/TemplateCatalog";
 import type { ShowcaseApp, ShowcaseReel } from "./showcaseApps";
 import { SHOWCASE_APPS, SHOWCASE_REELS } from "./showcaseApps";
@@ -36,6 +37,11 @@ export interface GettingStartedPageAttrs {
   readonly catalog: TemplateCatalogState;
   /** Start a chat whose first message is ``text``. */
   readonly onStartWithText: (text: string) => void;
+  /** Fetch the template catalog again, after it could not be loaded. */
+  readonly onRetryTemplates: () => void;
+  /** The page's connection to the shell that frames it, through which "Ask an agent to fix this" asks an agent and
+   *  "Report a bug" asks for the bug report. */
+  readonly connection: Pick<ShellConnection, "hasShell" | "askAgent" | "canReportBug" | "reportBug"> | null;
   /** Told which part of the page was used, and on which app (its slug). */
   readonly onAction: (actionKind: GettingStartedActionKind, actionKey: string) => void;
   /** The apps to present; Showcase's own list unless a test passes another. */
@@ -112,6 +118,9 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
             : m(TemplatePopover, {
                 app: popoverApp,
                 requirements: requirementsForRepository(templates, popoverApp.repositoryUrl),
+                requirementsFailureDetails: attrs.catalog.kind === "failed" ? attrs.catalog.details : null,
+                onRetryRequirements: attrs.onRetryTemplates,
+                connection: attrs.connection,
                 onClose: () => {
                   popoverApp = null;
                 },
