@@ -40,9 +40,10 @@ its process group. It also drops the caller's ``MNGR_AGENT_ID`` from its own env
 process whose environment carries the agent's id, and the runner must outlive that to
 report (the chat app revives a stopped agent to take the message). The command gets the
 id back, so it is still the agent's work and ends with a stop, which the report then says.
-A Stop through the chat app, and a stop to free memory, end the runner with its command
-first, so no report starts the stopped chat again: the chat app tells the agent on its next
-message which of its commands will never report.
+A Stop through the chat app, a stop to free memory, and a lead's archive of its worker
+(``create_worker.py stop``) end the runner with its command first, so no report starts the
+stopped chat again: the chat app tells the agent on its next message which of its commands
+will never report.
 A send that fails is retried with backoff for hours, since the
 chat may be mid-handoff or its agent shed for memory until its lead restarts it; only a
 chat that no longer exists ends the retries at once. The command keeps the caller's OOM
