@@ -85,11 +85,17 @@ CHAT_FILES_NAMING_IDS = (
     ".apps/chat/recurring_chats.json",
 )
 
+# The notifications the source's notification sender had not yet delivered, relative to the
+# data root: each is addressed to the old share's inbox, which this workspace does not
+# share, and names the old workspace's chats and permission requests, so the copy leaves
+# the whole outbox behind.
+NOTIFICATION_OUTBOX_LEFT_BEHIND = "system/notification_outbox"
+
 
 def data_rsync_filter_args() -> list[str]:
     """The filter flags an rsync of the source's data root takes: one per excluded secret, one
     per piece of its agents' run state, one per chat-app file that points at its chats by id,
-    and the ones that bring only ``STATE_CARRIED`` of its machine state.
+    the undelivered notification outbox, and the ones that bring only ``STATE_CARRIED`` of its machine state.
 
     Anchored at the data root (the leading ``/``), so a user file that happens
     to share a name elsewhere in the tree still comes over.
@@ -101,6 +107,7 @@ def data_rsync_filter_args() -> list[str]:
         ),
         *(f"--exclude=/{path}" for path in _RUN_STATE_EXCLUDED),
         *(f"--exclude=/{path}" for path in CHAT_FILES_NAMING_IDS),
+        f"--exclude=/{NOTIFICATION_OUTBOX_LEFT_BEHIND}",
         *state_rsync_filter_args(STATE_DIR),
     ]
 
