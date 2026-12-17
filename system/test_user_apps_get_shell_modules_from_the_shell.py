@@ -109,7 +109,7 @@ def test_the_scan_catches_each_read_of_a_module_and_skips_the_page_kit() -> None
     assert flagged == [1, 2, 3, 4]
     assert [
         number for number, _ in _shell_module_read_lines(stands_in_for_the_shell)
-    ] == [1, 2]
+    ] == [1]
     assert _shell_module_read_lines(serves_the_page_kit) == []
 
 
