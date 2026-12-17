@@ -341,14 +341,6 @@ def build_selection_workspace(repo_root: Path) -> None:
     commit_everything(repo_root, "workspace")
 
 
-def built_app_contract_source() -> str:
-    """The shell's built app contract module, through which a page under test speaks to ``shell_stand_in_page``; skips
-    the test when the shell's frontend has not been built."""
-    if not SHELL_APP_CONTRACT_PATH.is_file():
-        pytest.skip(f"the shell's frontend is not built: no {SHELL_APP_CONTRACT_PATH} (`cd system && npm run build`)")
-    return SHELL_APP_CONTRACT_PATH.read_text()
-
-
 # Where this file sits in a checkout, which a user-built app's environment installs app-manifest from, by path and editable.
 _PATH_IN_CHECKOUT: Final[Path] = Path("system/libs/app_manifest/src/app_manifest/testing.py")
 _THIS_FILE: Final[Path] = Path(__file__).resolve()

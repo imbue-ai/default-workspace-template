@@ -122,7 +122,8 @@ The rules that follow from it:
   navigate its own window.
 - **Keep the `/_static/` routes.** The runner serves the two modules the
   script imports from the app's own origin, at `/_static/app_contract.js` and
-  `/_static/context_menu.js`, through the SDK's
+  `/_static/context_menu.js`, and the page kit beside them
+  (`themeable-apps.md`), through the SDK's
   `register_shell_module_routes(app)`, which fetches each from the running
   shell. Keep that call, and its `SHELL_MODULE_ROUTE_KEY` entry in
   `ROUTE_TABLE`. A module import is a fetch without cookies, which the
@@ -139,8 +140,8 @@ The rules that follow from it:
   in the dev group, installed editable from the checkout under
   `[tool.uv.sources]`:
   `app-manifest = { path = "../../libs/app_manifest", editable = true }`.
-  Never read the two modules from the shell's `static/` directory by path:
-  `system/test_user_apps_get_shell_modules_from_the_shell.py` fails on it.
+  Never read the modules or the page kit from the shell's `static/` directory
+  by path: `system/test_apps_get_shell_files_from_the_shell.py` fails on it.
 - **Write plain `<a href>` links** and no link handling of your own. A
   `window.open` to any of the workspace's own addresses is routed the same way
   and returns `null`.
