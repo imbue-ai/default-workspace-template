@@ -9,7 +9,8 @@ which runs from the app's directory, and a fresh worktree find nothing. The app 
 stands in for the shell through ``shell_modules.fetch_from_shell``.
 
 The user's own apps are held to this. An app installed from elsewhere is left as it came, and
-a server that is not a Python package (a wrapped tool) has no SDK to reach for.
+a server that is not a Python package (a wrapped tool) has no SDK to reach for. The rest of that
+directory, such as the page kit a themeable app serves from it, is not covered.
 """
 
 import re
@@ -21,10 +22,18 @@ from workspace_bare_scripts import user_packages
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _APPS_DIRECTORY = "system/apps/"
 _SKIPPED_DIRECTORIES = frozenset({".venv", "node_modules", "__pycache__"})
-# The registry's names for the built files, and the build directory itself.
-_SHELL_BUILD_READ = re.compile(
-    r"\bSHELL_(APP_CONTRACT_PATH|CONTEXT_MENU_PATH|MODULE_PATHS)\b|system_interface/static"
+# The registry's names for the built modules.
+_SHELL_MODULE_CONSTANT = re.compile(
+    r"\bSHELL_(APP_CONTRACT_PATH|CONTEXT_MENU_PATH|MODULE_PATHS)\b"
 )
+_SHELL_BUILD_DIRECTORY = re.compile(r"system_interface/static")
+# A module's full path in the build directory.
+_SHELL_MODULE_BUILD_PATH = re.compile(
+    r"system_interface/static\S*\b(app_contract|context_menu)\.js"
+)
+# A module named by its bare file name, as a set of the names served from the build directory
+# names it. A page's import of ``"/_static/context_menu.js"`` is no bare name.
+_SHELL_MODULE_FILE_NAME = re.compile(r"""["'](app_contract|context_menu)\.js["']""")
 _CODE_REFERENCE = ".agents/shared/references/apps/code.md"
 
 
@@ -49,15 +58,25 @@ def _python_files(directory: Path) -> list[Path]:
     return sorted(paths)
 
 
+def _shell_module_read_lines(source: str) -> list[tuple[int, str]]:
+    """The numbered lines of ``source`` that read a shell module from the shell's build: a
+    registry constant naming one, or the build directory in a file that names a module there."""
+    names_a_module = _SHELL_MODULE_FILE_NAME.search(source) is not None
+    return [
+        (number, line)
+        for number, line in enumerate(source.splitlines(), start=1)
+        if _SHELL_MODULE_CONSTANT.search(line)
+        or _SHELL_MODULE_BUILD_PATH.search(line)
+        or (names_a_module and _SHELL_BUILD_DIRECTORY.search(line))
+    ]
+
+
 def test_no_user_app_reads_the_shells_build() -> None:
     reads: list[str] = []
     for directory in _user_app_directories():
         for path in _python_files(directory):
-            for number, line in enumerate(path.read_text().splitlines(), start=1):
-                if _SHELL_BUILD_READ.search(line):
-                    reads.append(
-                        f"{path.relative_to(_REPO_ROOT)}:{number}: {line.strip()}"
-                    )
+            for number, line in _shell_module_read_lines(path.read_text()):
+                reads.append(f"{path.relative_to(_REPO_ROOT)}:{number}: {line.strip()}")
 
     assert not reads, (
         "These user-built apps read the shell's browser modules (app_contract.js, context_menu.js) "
