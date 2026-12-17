@@ -3,15 +3,13 @@ every path whose change alters what one of them runs.
 
 An app reaches its own directory; the supervisord files its program blocks are written in; the
 code those programs run from elsewhere (a console script another package declares, a file the
-command names); every Python package
-that code depends on when it runs, transitively, through ``[project] dependencies`` alone, since
-a dependency group or an extra is not installed for it to import; when that code is a member of
-the root uv workspace, the root's ``pyproject.toml`` and ``uv.lock``, which resolve the virtual
-environment it runs in; every npm package its own
-npm packages depend on; and, when one of its npm packages builds a bundle, the npm root's
-files, which every bundle's build reads. Nothing here names an app or a library: all of it is
-read off the tree, so a critical app or a library a change adds is reached from the tree it
-lands in.
+command names); every Python package that code depends on when it runs, transitively, through
+``[project] dependencies`` alone, since a dependency group or an extra is not installed for it
+to import; when that code is a member of the root uv workspace, the root's ``pyproject.toml``
+and ``uv.lock``, which resolve the virtual environment it runs in; every npm package its own npm
+packages depend on; and, when one of its npm packages builds a bundle, the npm root's files,
+which every bundle's build reads. Nothing here names an app or a library: all of it is read off
+the tree, so a critical app or a library a change adds is reached from the tree it lands in.
 """
 
 import configparser
