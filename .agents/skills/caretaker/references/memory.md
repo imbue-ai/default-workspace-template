@@ -17,8 +17,8 @@ the briefing's `problems` or `known_problems`: the same app, routine or
 service, or the disk. A note says what the user told you and when.
 
 - **It stands as the note says, or has eased:** leave it out of your message,
-  and record it `dismissed` as the next section says, so the check stays quiet
-  about it too.
+  and record it `dismissed` with the command in step 2 of the next section, so
+  the check stays quiet about it too. The note stays as it is.
 - **It is worse than when they told you** (less room left than the note says,
   a routine that now never runs at all): raise it, and say what they told you
   and what has changed since ("You told me this disk is shared with your
@@ -27,8 +27,8 @@ service, or the disk. A note says what the user told you and when.
 Never repair or change something the user told you to leave alone.
 
 On a night that only asks (the reason is `UNANSWERED_PROBLEM`) where every
-problem is one the user already explained, send the `UNANSWERED_REMINDER`
-message instead.
+problem is one the user already explained and is no worse, send the
+`UNANSWERED_REMINDER` message instead.
 
 ## When the user explains or waves off a problem
 
