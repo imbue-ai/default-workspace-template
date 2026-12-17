@@ -5,6 +5,7 @@ import gc
 import io
 import json
 import os
+import re
 import threading
 import time
 import weakref
@@ -38,6 +39,7 @@ from flask import Response
 from flask.testing import FlaskClient
 from latchkey_access.gateway import GatewayAccess
 from mngr_cli_contract.contract import assert_mngr_argv_valid
+from notification_sender.testing import RecordingOutboxClient
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import is_marked
 from onboarding_activity.markers import mark
@@ -3313,6 +3315,7 @@ def test_a_report_that_starts_someone_watching_marks_the_chat_read_in_the_app_on
             imbue_studio_gateway=GatewayAccess(
                 base_url=served.http_url, password=SecretStr("gateway-password-7731"), permissions_override=None
             ),
+            notification_outbox=RecordingOutboxClient(),
         )
         with manager._lock:
             for agent_id in ("agent-c0ffee", "agent-beef01"):
@@ -9194,6 +9197,7 @@ def _peopled_app(
         messenger=messenger,
         chat_files_root=tmp_path / "chats",
         imbue_studio_gateway=imbue_studio_gateway,
+        notification_outbox=RecordingOutboxClient(),
     )
     state = build_test_state(agent_manager=manager, shell=shell, is_secondary=is_secondary)
     manager.note_agent_list_known()
@@ -9410,7 +9414,10 @@ def test_a_mention_of_the_owner_in_a_room_is_told_to_the_imbue_studio_app_as_the
             state_of(app).shutdown()
     (received,) = gateway.received
     assert received.path == f"/minds-api-proxy/api/v1/agents/{_LOUNGE_ID}/notifications"
-    assert received.body == {
+    assert isinstance(received.body, dict)
+    body = dict(received.body)
+    assert re.fullmatch(r"msg-[0-9a-f]{32}", body.pop("notification_id"))
+    assert body == {
         "title": "Bob mentioned you in Lounge",
         "message": "@Josh look at this",
         "destination": {"type": "minds:focus-chat", "chatId": _LOUNGE_ID},
@@ -9440,6 +9447,7 @@ def test_the_owners_mention_notification_leaves_out_a_dictated_messages_note(tmp
             state_of(app).shutdown()
     (received,) = gateway.received
     assert received.body["message"] == "@Josh look at this"
+    assert re.fullmatch(r"msg-[0-9a-f]{32}", received.body["notification_id"])
 
 
 def test_a_mention_in_an_agent_chat_is_a_word_the_agent_reads_and_nothing_more(tmp_path: Path) -> None:

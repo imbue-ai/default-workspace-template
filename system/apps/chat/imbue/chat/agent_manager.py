@@ -26,6 +26,9 @@ from uuid import uuid4
 from chat_background_tasks.markers import TaskSource
 from latchkey_access.gateway import GatewayAccess
 from loguru import logger as _loguru_logger
+from notification_sender.outbox_client import DEFAULT_SOCKET_PATH
+from notification_sender.outbox_client import OutboxClientInterface
+from notification_sender.outbox_client import SocketOutboxClient
 from onboarding_activity.markers import Marker
 from oom_priority.bands import set_oom_score_adj
 from oom_priority.registry import live_pids_by_agent_id
@@ -1198,6 +1201,18 @@ def _filed_permission_request_id(event: Mapping[str, Any]) -> str | None:
     return request_id if isinstance(request_id, str) else None
 
 
+class _PermissionRequestsFolded(FrozenModel):
+    """What one batch of events did to an agent's pending permission requests."""
+
+    is_pending_changed: bool = Field(description="Whether the set of pending requests changed")
+    filed_pending_ids: tuple[str, ...] = Field(
+        description="The requests the batch filed that are still pending after it, in the order filed"
+    )
+    settled_ids: tuple[str, ...] = Field(
+        description="Every request the batch settles, pending before it or not, in the order settled"
+    )
+
+
 @pure
 def _is_person_agent_chat(agent: AgentStateItem) -> bool:
     """Whether a listed chat on ``agent`` is one a person talks to an agent in: no agent started it, and it is
@@ -2261,6 +2276,7 @@ class AgentManager:
         autocompactor: ChatAutoCompactor | None = None,
         is_secondary: bool = False,
         imbue_studio_gateway: GatewayAccess | None = None,
+        notification_outbox: OutboxClientInterface | None = None,
         background_tasks: BackgroundTaskReader | None = None,
         recurring_chats_store: RecurringChatsStore | None = None,
         agent_lister: Callable[[], Sequence[AgentInfo]] = discover_agents,
@@ -2294,8 +2310,11 @@ class AgentManager:
         refuses every switch (a handoff or a rebind) and every usage-limit retry, since its chat
         records are a scratch copy.
         ``imbue_studio_gateway`` is how the Imbue Studio app is reached to mark a chat read when the user
-        starts watching it; the default reaches nobody. ``background_tasks`` reads each chat's
-        background-task markers; the default reads none, so no chat is ever busy on a task.
+        starts watching it; the default reaches nobody, and then nothing goes to the inbox either.
+        ``notification_outbox`` is where the inbox copies go; the default is the notification outbox service, with
+        its drop box under the working directory, so a test that sets a gateway passes a recording one.
+        ``background_tasks`` reads each chat's background-task markers; the default reads none, so no chat is ever
+        busy on a task.
         ``recurring_chats_store`` holds the recurring chats' pointer file; the default holds it in memory only,
         so a real server passes one backed by the chat app's data directory. A file this build cannot read
         refuses every call of ``new_recurrence`` and is never written; ordinary chats are unaffected.
@@ -2448,7 +2467,14 @@ class AgentManager:
         manager._resent_sends_by_chat = {}
         manager._presence = PresenceTracker()
         manager._imbue_studio_notifications = ImbueStudioNotificationsClient(
-            gateway=imbue_studio_gateway, resolve_agent_id=manager.current_agent_id_of_chat
+            gateway=imbue_studio_gateway,
+            resolve_agent_id=manager.current_agent_id_of_chat,
+            resolve_chat_name=lambda chat_id: (
+                "" if (snapshot := manager.get_chat_snapshot(chat_id)) is None else snapshot.title
+            ),
+            outbox=SocketOutboxClient(DEFAULT_SOCKET_PATH, Path.cwd())
+            if notification_outbox is None
+            else notification_outbox,
         )
         manager._sign_in_failure_notices = SignInFailureNotices()
         # Built last: its ``list_chat_ids`` / ``resolve_process_started_at`` callbacks
@@ -3680,11 +3706,12 @@ class AgentManager:
 
     def record_presence(self, chat_id: ChatId, report: PresenceReport) -> None:
         """Record one chat page's presence report: has the chats re-tagged when it changed whether the chat is
-        open or showing or carried a person's input, and marks the chat read in the Imbue Studio app when the report
-        is what made someone watch it."""
+        open or showing or carried a person's input, and marks the chat read in the Imbue Studio app and the inbox,
+        as of now, when the report is what made someone watch it."""
+        looked_at = datetime.now(timezone.utc)
         transition = self._oom_prioritizer.record_presence(chat_id, report)
         if transition.is_newly_watched:
-            self._imbue_studio_notifications.mark_chat_read(chat_id)
+            self._imbue_studio_notifications.mark_chat_read(chat_id, looked_at)
 
     def notify_owner_mentioned(self, mentioned_in: ChatId, title: str, message: str) -> None:
         """Tell the Imbue Studio app's feed the owner was mentioned in ``mentioned_in`` (the multiplayer spec,
@@ -10257,9 +10284,18 @@ class AgentManager:
             agent_state = self._agents.get(agent_id)
             if agent_state is not None:
                 _assert_special_kinds_declared(agent_state.harness, events)
-            is_permission_state_changed = self._fold_pending_permissions_locked(agent_id, events)
+            folded = self._fold_pending_permissions_locked(agent_id, events)
+            is_permission_state_changed = folded.is_pending_changed
             tracker = self._activity_tracker_by_agent.get(agent_id)
             is_activity_changed = tracker is not None and tracker.observe(own_events)
+        # The inbox hears of every filing and resolution read, the seed's included: the outbox drops what it has
+        # already sent.
+        if folded.filed_pending_ids:
+            self._imbue_studio_notifications.file_permission_requests(
+                self.chat_id_of_agent(agent_id), folded.filed_pending_ids
+            )
+        if folded.settled_ids:
+            self._imbue_studio_notifications.settle_permission_requests(folded.settled_ids)
         # A filed request or its verdict flips the chat's ``attention`` status whether or not the
         # activity state moved, and the rail's status dot is drawn from these snapshots alone; the
         # recompute's own broadcast is skipped then so the batch announces itself once.
@@ -10303,25 +10339,37 @@ class AgentManager:
             return
         self._is_permission_request_marker_set = set_onboarding_marker(Marker.PERMISSION_REQUEST_FILED)
 
-    def _fold_pending_permissions_locked(self, agent_id: str, events: list[dict[str, Any]]) -> bool:
-        """Fold a batch of events into the agent's pending permission requests; True when the set changed.
+    def _fold_pending_permissions_locked(
+        self, agent_id: str, events: list[dict[str, Any]]
+    ) -> _PermissionRequestsFolded:
+        """Fold a batch of events into the agent's pending permission requests: whether the set changed, the
+        requests filed in the batch and still pending, and the ones it settles, for the inbox.
 
         A tool result carrying the gateway's echoed ``permission_request`` object files a
         request (the same field the card renders from); a user message classified as a
-        ``permission_resolution`` for that request id settles it. Must be called with the
-        lock held.
+        ``permission_resolution`` for that request id settles it. Only agents tracked for
+        activity are folded, so a remote agent files and settles nothing. Must be called with
+        the lock held.
         """
         pending = self._pending_permission_ids_by_agent.setdefault(agent_id, set())
         before = set(pending)
+        filed_ids: dict[str, None] = {}
+        settled_ids: dict[str, None] = {}
         for event in events:
             filed_request_id = _filed_permission_request_id(event)
             if filed_request_id is not None:
                 pending.add(filed_request_id)
+                filed_ids[filed_request_id] = None
             if event.get("display") == DisplayKind.PERMISSION_RESOLUTION.value:
                 resolved_id = event.get("request_id")
                 if isinstance(resolved_id, str):
                     pending.discard(resolved_id)
-        return pending != before
+                    settled_ids[resolved_id] = None
+        return _PermissionRequestsFolded(
+            is_pending_changed=pending != before,
+            filed_pending_ids=tuple(request_id for request_id in filed_ids if request_id in pending),
+            settled_ids=tuple(settled_ids),
+        )
 
     def reset_activity_state(self, agent_id: str) -> None:
         """Force ``agent_id`` back to IDLE after an interrupt/restart.
