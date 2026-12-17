@@ -531,7 +531,9 @@ def test_every_declared_wiring_program_has_a_supervisord_block() -> None:
             )
 
 
-def test_the_wiring_of_an_installed_app_is_not_held_to_this_tree(tmp_path: Path) -> None:
+def test_the_wiring_of_an_installed_app_is_not_held_to_this_tree(
+    tmp_path: Path,
+) -> None:
     wired = '[wiring]\nprograms = ["indexer-of-its-publisher"]\n'
     manifest_paths = {
         name: write_app_manifest(
@@ -861,8 +863,8 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         ],
     }
     # The stop-when-no-windows spec, section 4.2: Files, Getting Started, the Onboarding checklist, Routines,
-    # System Monitor, and the Style Guide stop once no window shows them; the Screen never stops for emptiness
-    # (the Screen spec, D3);
+    # Memory, System Monitor, and the Style Guide stop once no window shows them; the Screen never stops for
+    # emptiness (the Screen spec, D3);
     # and the critical ones (which the manifest refuses the field on) never stop.
     assert {
         name: manifest.stop_when_no_windows for name, manifest in by_name.items()
@@ -876,14 +878,21 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         "getting-started": True,
         "onboarding-checklist": True,
         "routines": True,
+        "memory": True,
         "system-monitor": True,
         "style-guide": True,
     }
     # The composer's dictation (the workspace-voice-input spec in the mngr repository) is the one built-in that
     # listens, so the chat's frames alone are handed the microphone.
-    assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {"chat"}
+    assert {name for name, manifest in by_name.items() if manifest.uses_microphone} == {
+        "chat"
+    }
     # The onboarding checklist is the one built-in drawn as a small panel.
-    assert {name: manifest.window for name, manifest in by_name.items() if manifest.window != WindowSettings()} == {
+    assert {
+        name: manifest.window
+        for name, manifest in by_name.items()
+        if manifest.window != WindowSettings()
+    } == {
         "onboarding-checklist": WindowSettings(
             title_bar=TitleBarStyle.COMPACT,
             can_maximize=False,
@@ -912,6 +921,7 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         "getting-started": "system",
         "onboarding-checklist": "system",
         "routines": "system",
+        "memory": "system",
         "system-monitor": "system",
         "style-guide": "system",
     }
@@ -973,6 +983,19 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         (handler.type, handler.show) for handler in by_name["routines"].message_handlers
     ] == [("minds:show-routine", "/{routine_id}")]
     assert by_name["routines"].preview.env["ROUTINES_APP_PREVIEW"] == "1"
+    # Memory: one window over the agents' memories, focused like Routines; the chat's memory cards link a note's
+    # page by its address, so it registers no message type. Its preview runs read-only over the live memories.
+    assert by_name["memory"].critical is False
+    assert by_name["memory"].program == "memory"
+    assert by_name["memory"].priority == "memory"
+    assert by_name["memory"].launch_paths == ()
+    assert [
+        (shortcut.launch, shortcut.mode)
+        for shortcut in by_name["memory"].default_shortcuts
+    ] == [("open", "focus")]
+    assert by_name["memory"].message_handlers == ()
+    assert by_name["memory"].preview.env["MEMORY_APP_PREVIEW"] == "1"
+    assert by_name["memory"].preview.copies == {}
     # One order for the built-ins: the desktop seeds its shortcuts in it and the launcher lists its apps in it.
     assert sorted(
         (manifest.launcher_rank, manifest.name)
@@ -986,6 +1009,7 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         (30, "screen"),
         (40, "terminal"),
         (45, "routines"),
+        (47, "memory"),
         (50, "system-monitor"),
     ]
     # The seeded shortcut modes of the Screen spec D2 and window-bound-resources.md section 3.1.
