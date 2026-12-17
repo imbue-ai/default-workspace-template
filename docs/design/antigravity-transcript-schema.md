@@ -25,14 +25,21 @@ step payload
 ### [5] metadata — CortexStepMetadata
 
 ```
-  [1]  created_at   google.protobuf.Timestamp { [1] seconds, [2] nanos }
+  [1]  created_at   google.protobuf.Timestamp { [1] seconds, [2] nanos }   step opened
   [3]  source       varint  (2 MODEL, 3 USER_IMPLICIT, 4 USER_EXPLICIT, 5 SYSTEM, 6 SYSTEM_SDK)
   [4]  tool_call    ChatToolCall { [1] call id, [2] name, [3] args (JSON string) }
+  [7]  finished_generating_at   Timestamp   a tool call issued, set before it runs
+  [8]  completed_at             Timestamp   step settled; a planner reply finished
   [30] caption_short   DECLARED BUT ABSENT -- 0 of 41 rows
   [31] caption_long    DECLARED BUT ABSENT -- 0 of 41 rows
 ```
 
 The captions are **not** here despite the field numbers existing. They live in the body.
+
+The timestamps are microsecond-precise. A planner step's `created_at` is when the model request
+went out, seconds before the reply; its `completed_at` matched agy's own DONE stream event within
+26 ms on agy 1.5.30. The parser stamps each event with the time of what it reports (see
+`session_parser.py`).
 
 ### [140] body
 
