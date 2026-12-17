@@ -1,0 +1,1 @@
+The desktop contracts describe the chat app's per-person seen record, `GET /api/chats/unseen`, `POST /api/chats/<chat-id>/seen`, the `unseen_updated` push, and the attending rule behind `watched_by` and notification reads.

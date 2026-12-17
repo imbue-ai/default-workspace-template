@@ -19,6 +19,7 @@ from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceState
 from imbue.chat.presence import PresenceTracker
 from imbue.chat.primitives import ChatId
+from imbue.chat.testing import OWNER_VIEWER
 from imbue.mngr.utils.polling import poll_until
 
 _HOUR = 3600.0
@@ -89,6 +90,7 @@ class _Harness:
                 is_input=is_input,
                 sequence=self.reports_sent,
             ),
+            OWNER_VIEWER,
         )
 
     def _resolve_pids_by_chat_id(self, chat_ids: Sequence[ChatId]) -> dict[ChatId, list[int]]:
@@ -471,6 +473,7 @@ def test_a_prioritizer_with_no_writer_accepts_every_report_and_touches_no_proces
         PresenceReport(
             instance_id="page-1", client_id="client-1", state=PresenceState.VISIBLE, is_focused=False, sequence=1
         ),
+        OWNER_VIEWER,
     )
     prioritizer.record_message(chat_id)
     prioritizer.record_running_chats([chat_id])

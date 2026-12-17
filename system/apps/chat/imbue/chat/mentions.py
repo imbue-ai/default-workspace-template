@@ -3,7 +3,8 @@ the mentions each person has not looked at yet.
 
 A mention acts only in a room. A mentioned person is marked: the chat app appends ``{"chat_id", "message_id",
 "sender"}`` to ``data/.apps/chat/mentions/<key>.jsonl``, ``GET /api/mentions/pending`` answers the requester their
-own, so the chat list's row wears an ``@`` badge until they have looked, and a page of theirs watching the chat
+own, so the chat list's row wears an ``@`` badge until they have looked, and their seeing the chat (``seen.py``: their
+key or pointer press in a page of theirs showing it, their pick of it in the list, their opening of its notification)
 clears that chat's entries (the owner's under both of the owner's keys), as does the chat's destruction for
 everyone's; the owner is told through the Imbue Studio app's feed as well. The workspace's agent
 (``@agent``) or an agent chat by its title is sent the room's message, prefixed with who said it and where, through

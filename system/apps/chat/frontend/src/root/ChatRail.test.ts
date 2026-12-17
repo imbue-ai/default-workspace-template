@@ -166,6 +166,20 @@ describe("ChatRail status marks", () => {
     expect(rail.querySelector('[data-chat-id="agent-wait"]')?.getAttribute("data-status")).toBe("background");
   });
 
+  it("marks done an idle chat whose finished turn the viewer has not seen, and never a busy one", () => {
+    const rail = mount([
+      chatRowFixture("agent-done", { hasUnseenTurn: true }),
+      chatRowFixture("agent-again", { status: "working", hasUnseenTurn: true }),
+      chatRowFixture("agent-seen"),
+    ]);
+
+    const rowOf = (chatId: string): Element => rail.querySelector(`[data-chat-id="${chatId}"]`)!;
+    expect(rowOf("agent-done").classList.contains("chat-rail-row--done")).toBe(true);
+    expect(rowOf("agent-again").classList.contains("chat-rail-row--done")).toBe(false);
+    expect(dotClassOf("agent-again")).toContain("chat-rail-dot--pulse");
+    expect(rowOf("agent-seen").classList.contains("chat-rail-row--done")).toBe(false);
+  });
+
   it("leaves idle and stopped chats an empty slot, and dims only the stopped row", () => {
     const rail = mount([chatRowFixture("agent-idle"), chatRowFixture("agent-stopped", { status: "stopped" })]);
 

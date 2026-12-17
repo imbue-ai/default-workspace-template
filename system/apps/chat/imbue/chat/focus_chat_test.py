@@ -1,6 +1,7 @@
 """``POST /api/focus-chat``: the chat app turns the Imbue Studio app's ask to show a chat into one ``show`` of its injected
 shell, and answers with what the shell did."""
 
+import time
 from typing import Any
 
 import pytest
@@ -18,6 +19,7 @@ from imbue.chat.agent_manager import AgentManager
 from imbue.chat.primitives import ChatId
 from imbue.chat.server import create_application
 from imbue.chat.shell_client import chat_show_args
+from imbue.chat.testing import OWNER_VIEWER
 from imbue.chat.testing import build_test_state
 from imbue.chat.testing import seed_agent_state
 from imbue.chat.testing import seed_failed_chat
@@ -54,6 +56,26 @@ def test_a_focus_chat_shows_the_chat_root_on_the_chat_counting_its_own_page_and_
             is_asked_by_person=True,
         )
     ]
+
+
+@pytest.mark.parametrize("shown", [ShowOutcome.NAVIGATED, None], ids=["shown", "shell_refused"])
+def test_opening_a_chats_notification_is_the_owner_seeing_it_once_the_chat_is_on_screen(
+    shown: ShowOutcome | None,
+) -> None:
+    """The person asked for the chat by opening its notification, so its finished turn is seen without a further
+    click in it; a show the shell did not carry out put nothing in front of them, and sees nothing."""
+    shell = (
+        FakeShell(shown=ShowOutcome.NAVIGATED)
+        if shown is not None
+        else FakeShell(error=ShellUnreachableError("Could not reach the shell"))
+    )
+    manager = AgentManager.build(WebSocketBroadcaster())
+    manager._reply_stamps.record(ChatId(_CHAT_ID), time.time() + 60.0)
+    assert manager.unseen_chat_ids(OWNER_VIEWER) == (ChatId(_CHAT_ID),)
+
+    _focus_chat(shell, _forwarded(), agent_manager=manager)
+
+    assert manager.unseen_chat_ids(OWNER_VIEWER) == (() if shown is not None else (ChatId(_CHAT_ID),))
 
 
 @pytest.mark.parametrize("body_chat_id", [{}, {"chatId": None}], ids=["absent", "null"])

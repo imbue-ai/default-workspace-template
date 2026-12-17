@@ -34,7 +34,6 @@ import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverToolt
 import { isHandledByInputMethod } from "@imbue/workspace-ui/src/keybindings";
 import { anchorForPoint } from "@imbue/workspace-ui/src/menu-position";
 import { kebabGlyph, peopleGlyph, plusGlyph } from "../glyphs";
-import { isUnread } from "./chatUnread";
 import { dropPendingDelete, showPendingDelete } from "./pendingDeletes";
 import { acceptPendingRename, dropPendingRename, showPendingRename } from "./pendingRenames";
 import { askRootConfirm } from "./rootConfirm";
@@ -87,7 +86,7 @@ export interface ChatRailAttrs {
 }
 
 /** The status each dot stands for: working is the pulsing dot; background (no turn, but a pending task will start
- *  one) is a dashed ring that turns slowly; done (a finished turn the user has not looked at, see ``chatUnread``)
+ *  one) is a dashed ring that turns slowly; done (a finished turn the viewer has not seen, ``models/Unseen.ts``)
  *  is a green check; attention is amber; error and interrupted (the agent stopped mid-turn) are red. Idle and
  *  stopped leave the slot empty. */
 const DOT_CLASS_BY_STATUS: Readonly<Record<string, string>> = {
@@ -99,7 +98,7 @@ const DOT_CLASS_BY_STATUS: Readonly<Record<string, string>> = {
 };
 
 function displayStatus(row: ChatRow): string {
-  return row.status === "idle" && isUnread(row.chatId) ? "done" : row.status;
+  return row.status === "idle" && row.hasUnseenTurn ? "done" : row.status;
 }
 
 // Renames, deletes, and the row menu

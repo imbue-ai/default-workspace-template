@@ -65,6 +65,7 @@ from pydantic import Field
 from pydantic import PrivateAttr
 from workspace_layout.client import DisconnectedShell
 from workspace_layout.interfaces import ShellLayoutInterface
+from workspace_layout.primitives import OWNER_PARTICIPANT_KEY
 
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import mint_account_dir
@@ -120,6 +121,7 @@ from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.roster_client import RosterClient
 from imbue.chat.secret_requests import SecretRequestStore
+from imbue.chat.seen import Viewer
 from imbue.chat.server import create_application
 from imbue.chat.server import publish_switch
 from imbue.chat.shell_client import build_chat_shell_client
@@ -497,6 +499,9 @@ def prepare_isolated_mngr_host_dir(host_dir: Path) -> None:
     )
     (profile_dir / "tmux_onboarding_shown").write_text("")
 
+
+# The workspace owner's pages, as a request with no identity header reads (``identity.py``).
+OWNER_VIEWER: Final[Viewer] = Viewer(key=OWNER_PARTICIPANT_KEY, read_keys=(OWNER_PARTICIPANT_KEY,), is_owner=True)
 
 _REAL_AGENT_CREATE_TIMEOUT_SECONDS: Final[float] = 300.0
 

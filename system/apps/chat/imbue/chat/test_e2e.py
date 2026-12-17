@@ -100,6 +100,7 @@ from imbue.chat.testing import FIXTURE_AGENT_ID
 from imbue.chat.testing import FIXTURE_SESSION_ID
 from imbue.chat.testing import HookedSendMngrMessenger
 from imbue.chat.testing import InlineExecutor
+from imbue.chat.testing import OWNER_VIEWER
 from imbue.chat.testing import RecordingMngrMessenger
 from imbue.chat.testing import RunningWorkspace
 from imbue.chat.testing import SessionWritingMngrMessenger
@@ -472,40 +473,54 @@ def test_a_chat_waiting_on_background_tasks_shows_the_wait_in_the_list_and_the_s
 
 
 def _run_a_turn_of_the_fixture_chat(server: RunningWorkspace, page: Page) -> None:
-    """Put the fixture chat through one turn, as its list row sees it: working, then idle again."""
+    """Put the fixture chat through one turn, read off its ``active`` marker as the chat app reads any agent's: its
+    list row working, then not, once the chat app has seen the turn end."""
     manager = server.chat_state.agent_manager
-    agent = manager.get_agent_by_id(FIXTURE_AGENT_ID)
-    assert agent is not None
+    state_dir = Path(os.environ["MNGR_HOST_DIR"]) / "agents" / FIXTURE_AGENT_ID
+    state_dir.mkdir(parents=True, exist_ok=True)
+    manager._ensure_activity_tracking(FIXTURE_AGENT_ID)
     row = _chat_root(page).locator(f'.chat-rail-row[data-chat-id="{FIXTURE_AGENT_ID}"]')
-    for activity_state, status in ((ActivityState.THINKING, "working"), (ActivityState.IDLE, None)):
-        seed_agent_state(
-            manager, FIXTURE_AGENT_ID, name=agent.name, labels=agent.labels, activity_state=activity_state
-        )
-        manager._broadcast_chats_updated()
-        if status is not None:
-            expect(row).to_have_attribute("data-status", status, timeout=15000)
-        else:
-            expect(row).not_to_have_attribute("data-status", "working", timeout=15000)
+    (state_dir / "active").touch()
+    manager._recompute_activity_state(FIXTURE_AGENT_ID, broadcast_on_change=True)
+    expect(row).to_have_attribute("data-status", "working", timeout=15000)
+    (state_dir / "active").unlink()
+    manager._recompute_activity_state(FIXTURE_AGENT_ID, broadcast_on_change=True)
+    expect(row).not_to_have_attribute("data-status", "working", timeout=15000)
 
 
-@pytest.mark.timeout(90, func_only=False)
-def test_a_chat_that_finishes_on_screen_with_nobody_touching_it_keeps_its_done_mark_until_a_click_in_it(
+@pytest.mark.timeout(120, func_only=False)
+def test_a_turn_that_finishes_with_nobody_touching_the_chat_is_done_on_every_device_until_a_click_in_it(
     e2e_server: RunningWorkspace, page: Page
 ) -> None:
     """A link put the chat on screen, and nobody has clicked or typed in it: a turn that finishes there leaves the
-    list's done mark, which a click in the chat takes off. A turn the person was there for, right after a click in
-    the chat, finishes with no mark."""
+    list's done mark. Another device that opens the chat list only after the turn finished shows the mark too, since
+    the chat app keeps what each person has seen, and a click in the chat on the first takes it off on both. A turn
+    the person was there for, right after a click in the chat, finishes with no mark."""
     _open_fixture_chat(page, e2e_server)
-    row = _chat_root(page).locator(f'.chat-rail-row[data-chat-id="{FIXTURE_AGENT_ID}"]')
+    row_selector = f'.chat-rail-row[data-chat-id="{FIXTURE_AGENT_ID}"]'
+    row = _chat_root(page).locator(row_selector)
     expect(row).to_have_attribute("data-status", "idle", timeout=15000)
 
     _run_a_turn_of_the_fixture_chat(e2e_server, page)
     expect(row).to_have_attribute("data-status", "done", timeout=15000)
 
-    _chat(page).locator(".message-list").first.click()
-    expect(row).to_have_attribute("data-status", "idle", timeout=15000)
+    browser = page.context.browser
+    assert browser is not None
+    other_device = browser.new_context()
+    try:
+        other_page = other_device.new_page()
+        _open_fixture_chat_root(other_page, e2e_server)
+        other_row = _chat_root(other_page).locator(row_selector)
+        expect(other_row).to_have_attribute("data-status", "done", timeout=15000)
+
+        _chat(page).locator(".message-list").first.click()
+        expect(row).to_have_attribute("data-status", "idle", timeout=15000)
+        expect(other_row).to_have_attribute("data-status", "idle", timeout=15000)
+    finally:
+        other_device.close()
 
     _run_a_turn_of_the_fixture_chat(e2e_server, page)
+    assert e2e_server.chat_state.agent_manager.unseen_chat_ids(OWNER_VIEWER) == ()
     expect(row).to_have_attribute("data-status", "idle")
 
 

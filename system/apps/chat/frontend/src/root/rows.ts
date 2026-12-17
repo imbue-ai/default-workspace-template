@@ -31,6 +31,8 @@ export interface ChatRow {
   isMain: boolean;
   /** True while the viewer has a mention in the chat they have not looked at. */
   hasMention: boolean;
+  /** True while the chat's latest finished turn is one the viewer has not seen (``models/Unseen.ts``). */
+  hasUnseenTurn: boolean;
   /** Who has written in the chat, each once, in order of first message: the row shows their pictures when there
    *  are two or more (the multiplayer spec, section 5.4). */
   participants: readonly string[];
@@ -64,6 +66,7 @@ export function rowsFromSnapshots(
   provisional: readonly ProvisionalChat[],
   mainChatId: string | null,
   mentionedChatIds: ReadonlySet<string> = new Set(),
+  unseenChatIds: ReadonlySet<string> = new Set(),
 ): ChatRow[] {
   const known = new Set(chats.map((chat) => chat.chat_id));
   const rows: ChatRow[] = chats.map((chat) => ({
@@ -76,6 +79,7 @@ export function rowsFromSnapshots(
     lastActiveMs: chat.last_active_at === null ? null : chat.last_active_at * 1000,
     isMain: chat.chat_id === mainChatId,
     hasMention: mentionedChatIds.has(chat.chat_id),
+    hasUnseenTurn: unseenChatIds.has(chat.chat_id),
     participants: chat.participants ?? [],
     isAgentProcessDead: isAgentProcessDead(chat.active_agent.state),
   }));
@@ -91,6 +95,7 @@ export function rowsFromSnapshots(
       lastActiveMs: null,
       isMain: chat.chat_id === mainChatId,
       hasMention: false,
+      hasUnseenTurn: false,
       participants: [],
       isAgentProcessDead: false,
     });

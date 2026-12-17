@@ -274,6 +274,7 @@ type WsEvent =
       is_tour_asked_by_first_conversation?: boolean;
     }
   | { type: "mentions_updated" }
+  | { type: "unseen_updated" }
   | ({ type: "provisional_chat_created" } & ProvisionalChat)
   | {
       type: "provisional_chat_completed";
@@ -350,6 +351,7 @@ const registrationWaiters = new Map<string, { resolve: () => void; reject: (erro
 const launchesInFlight = new Set<string>();
 let chatsUpdatedListeners: ChatsUpdatedListener[] = [];
 let mentionsUpdatedListeners: (() => void)[] = [];
+const unseenUpdatedListeners: (() => void)[] = [];
 const heldSendFailedListeners: HeldSendFailedListener[] = [];
 let suggestionsUpdatedListeners: SuggestionsUpdatedListener[] = [];
 let chatActivityListeners: ChatActivityListener[] = [];
@@ -373,12 +375,13 @@ function connect(): void {
     connected = true;
     console.info("[chat-ws] connected");
     reconnectBackoff.reset();
-    // A change to the account list, to the settings, or to someone's pending mentions, while the socket was down
-    // was pushed to no one.
+    // A change to the account list, to the settings, to someone's pending mentions, or to what someone has not
+    // seen, while the socket was down was pushed to no one.
     if (hasConnectedBefore) {
       rereadAccounts();
       rereadChatSettings();
       notifyMentionsUpdated();
+      notifyUnseenUpdated();
     }
     hasConnectedBefore = true;
     // The app replays what it holds (its provisional chats, then its chat list) on every
@@ -428,6 +431,13 @@ function notifyMentionsUpdated(): void {
   }
 }
 
+/** Tell the pages a turn finished or someone saw a chat, so each reads its own unseen chats again. */
+function notifyUnseenUpdated(): void {
+  for (const listener of unseenUpdatedListeners) {
+    listener();
+  }
+}
+
 /** Read the account list again because it changed outside this page (a sign-in or a removal in another chat or
  *  window), so a chat whose account was removed shows it at once; a failed read keeps the list read before. */
 function rereadAccounts(): void {
@@ -450,6 +460,9 @@ function handleEvent(event: WsEvent): void {
       break;
     case "mentions_updated":
       notifyMentionsUpdated();
+      break;
+    case "unseen_updated":
+      notifyUnseenUpdated();
       break;
     case "held_send_failed":
       for (const listener of heldSendFailedListeners) {
@@ -665,6 +678,11 @@ export function addMentionsUpdatedListener(listener: () => void): void {
 
 export function removeMentionsUpdatedListener(listener: () => void): void {
   mentionsUpdatedListeners = mentionsUpdatedListeners.filter((entry) => entry !== listener);
+}
+
+/** Notified when a turn finished or someone saw a chat, so a page reads its own unseen chats again. */
+export function addUnseenUpdatedListener(listener: () => void): void {
+  unseenUpdatedListeners.push(listener);
 }
 
 export function addHeldSendFailedListener(listener: HeldSendFailedListener): void {

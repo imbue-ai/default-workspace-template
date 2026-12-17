@@ -64,6 +64,8 @@ from imbue.chat.roster_client import RosterClient
 from imbue.chat.secret_requests import DEFAULT_SECRETS_DIRECTORY
 from imbue.chat.secret_requests import SECRET_REQUESTS_DIRNAME
 from imbue.chat.secret_requests import SecretRequestStore
+from imbue.chat.seen import SEEN_DIRNAME
+from imbue.chat.seen import SeenStore
 from imbue.chat.server import create_application
 from imbue.chat.server import publish_switch
 from imbue.chat.server import read_chat_tail_events
@@ -162,6 +164,7 @@ def build_production_state(
         broadcaster,
         message_stamps=MessageStampStore(path=data_dir / STAMPS_FILENAME),
         reply_stamps=MessageStampStore(path=data_dir / REPLY_STAMPS_FILENAME, key=REPLY_STAMPS_KEY),
+        seen=SeenStore(root=data_dir / SEEN_DIRNAME),
         main_chat=MainChatStore(path=data_dir / MAIN_CHAT_FILENAME),
         # The main chat never sleeps; a secondary's chats are a preview's, so it wakes nothing.
         keeps_main_chat_awake=not is_secondary,

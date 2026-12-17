@@ -78,6 +78,7 @@ from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceTracker
 from imbue.chat.presence import PresenceTransition
 from imbue.chat.primitives import ChatId
+from imbue.chat.seen import Viewer
 
 # How often the sweep re-evaluates staleness. The ramp is measured in hours, so
 # minute-granularity is ample, and a pass costs a read of the whole pid registry.
@@ -195,8 +196,9 @@ class ChatOomPrioritizer:
             for chat_id, messaged_at in last_message_at_by_chat_id.items():
                 self._stamp_message_locked(chat_id, messaged_at)
 
-    def record_presence(self, chat_id: ChatId, report: PresenceReport) -> PresenceTransition:
-        """Apply one page instance's presence report about one chat, re-tag if it changed anything, and say what.
+    def record_presence(self, chat_id: ChatId, report: PresenceReport, viewer: Viewer) -> PresenceTransition:
+        """Apply one page instance's presence report about one chat (a page of ``viewer``'s), re-tag if it changed
+        anything, and say what.
 
         The report replaces that instance's standing one unless it is numbered at or
         below it (self-healing: the page's heartbeat corrects any missed one). Non-chat
@@ -210,7 +212,7 @@ class ChatOomPrioritizer:
         would write is already written, and a page that vanished unannounced stops counting by
         expiry, which the sweep notices.
         """
-        transition = self._presence.record(chat_id, report)
+        transition = self._presence.record(chat_id, report, viewer)
         if report.is_input:
             now = self._clock()
             with self._lock:

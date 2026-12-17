@@ -32,6 +32,7 @@ from oom_priority.registry import live_pids_by_agent_id
 from pydantic import Field
 from workspace_layout.client import DisconnectedShell
 from workspace_layout.primitives import FirstChatSuggestionId
+from workspace_layout.primitives import OWNER_PARTICIPANT_KEY
 from workspace_layout.primitives import ParticipantKey
 
 from imbue.chat.account_labels import ACCOUNT_LABEL_KEY
@@ -303,6 +304,7 @@ from imbue.chat.naming import is_name_conflict
 from imbue.chat.onboarding_markers import set_onboarding_marker
 from imbue.chat.oom_prioritizer import ChatOomPrioritizer
 from imbue.chat.presence import PresenceReport
+from imbue.chat.presence import PresenceState
 from imbue.chat.presence import PresenceTracker
 from imbue.chat.primitives import AgentKind
 from imbue.chat.primitives import ChatId
@@ -329,6 +331,8 @@ from imbue.chat.recurring_chats import RecurringChatsFile
 from imbue.chat.recurring_chats import RecurringChatsStore
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.chat.recurring_chats import UnreadableRecurringChatsError
+from imbue.chat.seen import SeenStore
+from imbue.chat.seen import Viewer
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_TITLE
 from imbue.chat.sign_in_notices import SignInFailureNotices
@@ -2122,6 +2126,8 @@ class AgentManager:
     # When each chat's agent last finished a turn, kept on disk; with the message stamps, when the chat was last
     # active, which the chat list orders on and shows.
     _reply_stamps: MessageStampStore
+    # Which finished turns each person has seen (``seen.py``): the chat list's done marks, per person.
+    _seen: SeenStore
     # Which chat is the workspace's main chat (``main_chat.py``), kept on disk so a restart keeps it.
     _main_chat: MainChatStore
     # Whether the main chat's agent is started again whenever it is found stopped (the live chat app's).
@@ -2139,7 +2145,7 @@ class AgentManager:
     # Every chat page's presence reports: what the OOM prioritizer reads open and visible from, and
     # who is watching a chat (a page shown and focused), which the notify path asks.
     _presence: PresenceTracker
-    # Tells the Imbue Studio app a chat was read when it becomes attended (a person's input in it). Reaches the
+    # Tells the Imbue Studio app a chat was read when the owner sees it (``note_chat_seen``). Reaches the
     # app only when ``build`` was given the gateway; the default drops every call.
     _imbue_studio_notifications: ImbueStudioNotificationsClient
     # The chats whose current sign-in failure the app's feed was already told of.
@@ -2251,6 +2257,7 @@ class AgentManager:
         mngr_binary: str = _DEFAULT_MNGR_BINARY,
         message_stamps: MessageStampStore | None = None,
         reply_stamps: MessageStampStore | None = None,
+        seen: SeenStore | None = None,
         main_chat: MainChatStore | None = None,
         keeps_main_chat_awake: bool = False,
         auto_open: AutoOpenReactor | None = None,
@@ -2275,7 +2282,8 @@ class AgentManager:
         mngr executable used for the agent-creation, rename, stop, and destroy
         commands. ``message_stamps`` remembers when each chat was
         last messaged; the default keeps that in memory only, so a real server
-        passes one backed by the chat app's data directory, as it does ``main_chat``, which
+        passes one backed by the chat app's data directory, as it does ``seen`` (what each person has seen of each
+        chat, ``seen.py``) and ``main_chat``, which
         holds the workspace's main chat (``main_chat.py``). ``keeps_main_chat_awake`` starts the main chat's agent
         again whenever it is found stopped; the live chat app sets it, and a test that does not ask for it never
         runs ``mngr start``. ``auto_open``
@@ -2293,8 +2301,8 @@ class AgentManager:
         run of armed usage-limit retries, all of which belong to the live chat alone, and
         refuses every switch (a handoff or a rebind) and every usage-limit retry, since its chat
         records are a scratch copy.
-        ``imbue_studio_gateway`` is how the Imbue Studio app is reached to mark a chat read when the user
-        starts watching it; the default reaches nobody. ``background_tasks`` reads each chat's
+        ``imbue_studio_gateway`` is how the Imbue Studio app is reached to mark a chat read when the owner
+        sees it; the default reaches nobody. ``background_tasks`` reads each chat's
         background-task markers; the default reads none, so no chat is ever busy on a task.
         ``recurring_chats_store`` holds the recurring chats' pointer file; the default holds it in memory only,
         so a real server passes one backed by the chat app's data directory. A file this build cannot read
@@ -2405,6 +2413,10 @@ class AgentManager:
         manager._compaction_finished_at_by_agent = {}
         manager._message_stamps = message_stamps if message_stamps is not None else MessageStampStore(path=None)
         manager._reply_stamps = reply_stamps if reply_stamps is not None else MessageStampStore(path=None)
+        manager._seen = seen if seen is not None else SeenStore(root=None)
+        # The owner is known from the start, so a turn that finishes before their page first asks is still theirs to
+        # see; a visitor's record starts the first time they reach the chat app.
+        manager._seen.know(OWNER_PARTICIPANT_KEY)
         manager._main_chat = main_chat if main_chat is not None else MainChatStore(path=None)
         manager._keeps_main_chat_awake = keeps_main_chat_awake
         manager._main_chat_wake_started_at = {}
@@ -3678,13 +3690,30 @@ class AgentManager:
                 queued.content.strip() == text.strip() for queued in agent.queued_messages
             )
 
-    def record_presence(self, chat_id: ChatId, report: PresenceReport) -> None:
-        """Record one chat page's presence report: has the chats re-tagged when it changed whether the chat is
-        open or showing or carried a person's input, and marks the chat read in the Imbue Studio app when the report
-        is a person's first touch of the chat in a while (a chat merely on screen may have nobody at it)."""
-        transition = self._oom_prioritizer.record_presence(chat_id, report)
-        if transition.is_newly_attended:
+    def record_presence(self, chat_id: ChatId, report: PresenceReport, viewer: Viewer) -> None:
+        """Record one chat page's presence report, from a page of ``viewer``'s: has the chats re-tagged when it changed
+        whether the chat is open or showing or carried a person's input, and takes a person's input in a visible page
+        as their seeing the chat (a chat merely on screen may have nobody at it); the Imbue Studio app is told the
+        owner read it on their first touch of it in a while."""
+        transition = self._oom_prioritizer.record_presence(chat_id, report, viewer)
+        self._seen.know(viewer.key)
+        if report.is_input and report.state is PresenceState.VISIBLE:
+            self.note_chat_seen(chat_id, viewer, is_read_told=transition.is_newly_attended)
+
+    def note_chat_seen(self, chat_id: ChatId, viewer: Viewer, is_read_told: bool) -> None:
+        """``viewer`` has seen the chat as it stands (their input in it, their pick of it in the list, their opening of
+        its notification): its finished turn is no longer one they have not seen, and every page reads its marks
+        again when that changed. With ``is_read_told``, the Imbue Studio app is told the owner read the chat."""
+        if self._seen.note_seen(viewer, chat_id, self._reply_stamps.read().get(chat_id)):
+            self._broadcaster.broadcast_unseen_updated()
+        if is_read_told and viewer.is_owner:
             self._imbue_studio_notifications.mark_chat_read(chat_id)
+
+    def unseen_chat_ids(self, viewer: Viewer) -> tuple[ChatId, ...]:
+        """The chats whose latest finished turn ``viewer`` has not seen; a person new to the chat app starts with
+        none."""
+        self._seen.know(viewer.key)
+        return self._seen.unseen_chat_ids(viewer, self._reply_stamps.read())
 
     def notify_owner_mentioned(self, mentioned_in: ChatId, title: str, message: str) -> None:
         """Tell the Imbue Studio app's feed the owner was mentioned in ``mentioned_in`` (the multiplayer spec,
@@ -3694,13 +3723,13 @@ class AgentManager:
 
     def report_sign_in_failures(self, chat_id: ChatId, events: list[dict[str, Any]]) -> None:
         """Tell the Imbue Studio app's feed when a live batch of ``chat_id``'s events starts a run of replies
-        refused for want of a signed-in AI account; once per run, and recorded read there for anyone already
-        watching the chat, who sees the sign-in action in the reply itself."""
+        refused for want of a signed-in AI account; once per run, and recorded read there for anyone in the chat
+        now, who sees the sign-in action in the reply itself."""
         if not self._sign_in_failure_notices.record_live_events(chat_id, events):
             return
         _loguru_logger.info("Chat {} could not reply: its AI account is signed out; notifying the owner", chat_id)
         self._imbue_studio_notifications.notify_sign_in_needed(
-            chat_id, SIGN_IN_NEEDED_TITLE, SIGN_IN_NEEDED_MESSAGE, tuple(self.chat_watchers(chat_id))
+            chat_id, SIGN_IN_NEEDED_TITLE, SIGN_IN_NEEDED_MESSAGE, tuple(self.chat_attending_watchers(chat_id))
         )
 
     def read_streamed_reply(self, agent_id: str) -> StreamedReply | None:
@@ -3715,6 +3744,11 @@ class AgentManager:
     def chat_watchers(self, chat_id: ChatId) -> list[str]:
         """The page instances watching the chat now (shown and focused, recently reported)."""
         return self._presence.watchers(chat_id)
+
+    def chat_attending_watchers(self, chat_id: ChatId) -> list[str]:
+        """The watching instances whose person also pressed a key or the pointer in them lately: someone is in the
+        chat, not just a page on screen, so a notification of it can be recorded read."""
+        return self._presence.attending_watchers(chat_id)
 
     def current_agent_id_of_chat(self, chat_id: ChatId) -> str | None:
         """The tracked agent the chat runs on now; None for an id that names no chat, or a chat with no agent yet."""
@@ -8676,6 +8710,7 @@ class AgentManager:
         self._oom_prioritizer.forget_chat(chat_id)
         self._message_stamps.forget(chat_id)
         self._reply_stamps.forget(chat_id)
+        self._seen.forget_chat(chat_id)
         self._auto_open.forget(chat_id)
         self._suggestions.forget(chat_id)
         with self._lock:
@@ -10205,7 +10240,11 @@ class AgentManager:
             with self._lock:
                 ended_chat_id = self._chat_id_of_agent_if_active_locked(agent_id)
             if ended_chat_id is not None:
-                self._reply_stamps.record(ended_chat_id)
+                replied_at = time.time()
+                self._reply_stamps.record(ended_chat_id, replied_at)
+                # Whoever is in the chat as the turn ends sees it end.
+                for viewer in self._presence.attending_viewers(ended_chat_id):
+                    self._seen.note_seen(viewer, ended_chat_id, replied_at)
                 self._recompute_background_tasks(ended_chat_id, broadcast_on_change=False)
         # The turn a finished task's notice started: its markers go now, in the broadcast that
         # shows the turn.
@@ -10226,6 +10265,8 @@ class AgentManager:
 
         if broadcast_on_change:
             self._broadcast_chats_updated()
+        if ended_chat_id is not None:
+            self._broadcaster.broadcast_unseen_updated()
         if ended_chat_id is not None and self._turn_end_listener is not None:
             self._turn_end_listener(ended_chat_id)
 

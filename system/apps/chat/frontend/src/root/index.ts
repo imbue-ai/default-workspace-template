@@ -81,7 +81,6 @@ import { ChatHeader } from "./ChatHeader";
 import { ChatRail, endRenameOfUnlisted } from "./ChatRail";
 import type { ChatRailAttrs } from "./ChatRail";
 import { SendPicker } from "./SendPicker";
-import { initChatUnread, noteStatuses, noteTouched } from "./chatUnread";
 import { initRailWidth } from "./railWidth";
 import { startNewChat } from "./newChat";
 import { requestTailEvents } from "../models/Response";
@@ -93,6 +92,7 @@ import { TranscriptPrefetch } from "./transcriptPrefetch";
 import { startInnerFrameRelay } from "./relay";
 import type { InnerFrameRelay } from "./relay";
 import { getMentionedChatIds, watchPendingMentions } from "../models/Mentions";
+import { getUnseenChatIds, noteChatPicked, watchUnseenChats } from "../models/Unseen";
 import { ensureParticipants } from "../models/Participants";
 import { hasPendingDelete, settlePendingDeletes, withoutPendingDeletes } from "./pendingDeletes";
 import { settleAcceptedRenames, titleWithPendingRename, withPendingTitles } from "./pendingRenames";
@@ -181,10 +181,10 @@ let isOpeningChatForEmptyList = false;
 const emptyListChatBackoff = new ReconnectBackoff();
 
 /** Every row's source: the chats (rooms among them), the chats not yet agents, the main chat, and the viewer's
- *  mentions, each row carrying a rename's pending title. */
+ *  mentions and unseen turns, each row carrying a rename's pending title. */
 function allRows(): ChatRow[] {
   return withPendingTitles(
-    rowsFromSnapshots(getChats(), getProvisionalChats(), getMainChatId(), getMentionedChatIds()),
+    rowsFromSnapshots(getChats(), getProvisionalChats(), getMainChatId(), getMentionedChatIds(), getUnseenChatIds()),
   );
 }
 
@@ -212,7 +212,7 @@ function slotFillFor(chatId: string | null): SlotFill {
 
 /** Show ``chatId``: the URL, the frame, and the shell's location follow. Asked to show nothing, the root shows the
  *  main chat instead (else the most recent), or with no chats and an account signed in one awaiting its first send
- *  (``slotFill``). Showing a chat leaves its unread mark: a person's touch takes it off (``chatUnread.ts``). */
+ *  (``slotFill``). Showing a chat leaves its done mark: the person seeing it takes it off (``models/Unseen.ts``). */
 function select(chatId: string | null): void {
   const fill = slotFillFor(chatId);
   const shown = fill.kind === "select" ? fill.chatId : chatId;
@@ -514,7 +514,6 @@ function dismissPick(): void {
 function onChatsUpdated(): void {
   settleAcceptedRenames();
   const rows = allRows();
-  noteStatuses(new Map(rows.map((row) => [row.chatId, row.status])), isRootShown ? selectedChatId : null);
   // A chat that has been active is no longer new; a deleted chat's frame goes with it.
   for (const chatId of startedHere) {
     if (rows.some((row) => row.chatId === chatId && row.lastActiveMs !== null)) startedHere.delete(chatId);
@@ -638,16 +637,10 @@ const ChatRoot: m.Component = {
   },
 };
 
-/** The person picked a chat in the list: it is on screen because they asked for it. */
+/** The person picked a chat in the list: it is on screen because they asked for it, so they have seen it. */
 function pickByPerson(chatId: string | null): void {
   select(chatId);
-  if (chatId !== null) noteTouched(chatId);
-}
-
-/** A click or key press while the root shows a chat, in the root's own chrome or in the chat's page. */
-function noteTouchOf(chatId: string | null): void {
-  if (chatId === null || !isRootShown || chatId !== selectedChatId) return;
-  if (noteTouched(chatId)) m.redraw();
+  if (chatId !== null) noteChatPicked(chatId);
 }
 
 function railAttrs(rows: readonly ChatRow[], isCompact: boolean): ChatRailAttrs {
@@ -760,7 +753,6 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
 }
 
 function bootstrap(): void {
-  initChatUnread();
   initRailWidth();
   // The first run's provider page held the keyboard over the desktop; as it comes down, the chat under it takes it.
   onFirstRunProviderStepDoneElsewhere(() => pool?.focusShown());
@@ -769,8 +761,10 @@ function bootstrap(): void {
   // An empty list starts a chat only once an account is signed in.
   void accountsLoaded.then(fillSlot);
   addChatsUpdatedListener(onChatsUpdated);
-  // The rows' ``@`` marks: the viewer's unseen mentions, re-read on every push that changes them.
+  // The rows' ``@`` marks and done marks: the viewer's unseen mentions and unseen turns, re-read on every push that
+  // changes them.
   void watchPendingMentions().then(() => m.redraw());
+  void watchUnseenChats();
   // The rows' participant pictures name and draw their authors off the roster, which this entry loads for itself:
   // the models are singletons per entry, so the chat page's load does nothing for the root. Read again when
   // someone's mentions change, which is the one push that follows a sender joining.
@@ -802,11 +796,7 @@ function bootstrap(): void {
     showNewChatCoachMark: () => void showNewChatCoachMark(revealChatList),
     openMicrophone: (constraints) => rootDictation.openMicrophone(constraints),
     createSpeechDetector: (options, page) => rootDictation.createSpeechDetector(options, page),
-    noteTouched: noteTouchOf,
   };
-  for (const type of ["pointerdown", "keydown"]) {
-    window.addEventListener(type, () => noteTouchOf(selectedChatId), { capture: true, passive: true });
-  }
   selectedChatId = selectionFromSearch(window.location.search);
   isDrawerOpen = selectedChatId === null;
   pendingToken = intakeTokenFromSearch(window.location.search);
