@@ -10,11 +10,11 @@ can tell a gauge that stopped updating from one with nothing new to say).
 
 The disk warns on the space left, not the share used: 10% of a large disk is plenty and 10% of a small one is
 not. Its level and when the disk is short of space are ``disk_headroom.warning_level``'s, which the Caretaker's
-nightly check judges by too. It also warns when the disk is on course to fill within minutes, whatever is left. Memory and CPU warn on a
-share in use. CPU warns by default, but only on sustained load: its mean over the last five minutes, judged
-once the sampler has a full five minutes, since a build or a test run at full use for a minute is normal. A
-warning clears only once its resource is comfortably back past its level, so a value hovering at the level does
-not raise it again and again.
+nightly check judges by too. It also warns when the disk is on course to fill within minutes, whatever is left.
+Memory and CPU warn on a share in use. CPU warns by default, but only on sustained load: its mean over the last
+five minutes, judged once the sampler has a full five minutes, since a build or a test run at full use for a minute
+is normal. A warning clears only once its resource is comfortably back past its level, so a value hovering at the
+level does not raise it again and again.
 
 A raised warning reaches three places. The tray shows it: a disk or memory warning as a pill in words, a CPU
 warning as the CPU bar, drawn in the warning colour. The user gets one Imbue Studio notification per disk or memory
