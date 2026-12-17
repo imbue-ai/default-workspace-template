@@ -136,7 +136,7 @@ The rules that follow from it:
   suite. It needs `app-manifest[testing]` in the dev group, installed editable
   from the checkout under `[tool.uv.sources]`:
   `app-manifest = { path = "../../libs/app_manifest", editable = true }`.
-  Never read the shell's `static/` directory by path:
+  Never read the two modules from the shell's `static/` directory by path:
   `system/test_user_apps_get_shell_modules_from_the_shell.py` fails on it.
 - **Write plain `<a href>` links** and no link handling of your own. A
   `window.open` to any of the workspace's own addresses is routed the same way
