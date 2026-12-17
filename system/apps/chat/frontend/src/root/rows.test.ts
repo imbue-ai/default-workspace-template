@@ -189,18 +189,21 @@ describe("rowsFromSnapshots with rooms", () => {
   const room = (id: string, title: string, awaiting: string[] = [], lastActiveAt: number | null = null) =>
     chatSnapshotFixture(id, { kind: "room", title, awaiting_chat_ids: awaiting, last_active_at: lastActiveAt });
 
-  it("lists a room as a row of its kind, with the mention mark the viewer's unseen mentions give", () => {
+  it("lists a room as a row of its kind, with the marks the viewer's unseen mentions and turns give", () => {
     const rows = rowsFromSnapshots(
       [chatSnapshotFixture("agent-a", { title: "Plan" }), room("agent-lounge", "Lounge", [], 1_700_000_000)],
       [provisional("agent-b", "awaiting_first_send")],
       null,
       new Set(["agent-lounge"]),
+      new Set(["agent-a", "agent-b"]),
     );
 
-    expect(rows.map((row) => [row.chatId, row.kind, row.title, row.lastActiveMs, row.hasMention])).toEqual([
-      ["agent-a", "agent", "Plan", null, false],
-      ["agent-lounge", "room", "Lounge", 1_700_000_000_000, true],
-      ["agent-b", "provisional", "New chat", null, false],
+    expect(
+      rows.map((row) => [row.chatId, row.kind, row.title, row.lastActiveMs, row.hasMention, row.hasUnseenTurn]),
+    ).toEqual([
+      ["agent-a", "agent", "Plan", null, false, true],
+      ["agent-lounge", "room", "Lounge", 1_700_000_000_000, true, false],
+      ["agent-b", "provisional", "New chat", null, false, false],
     ]);
   });
 

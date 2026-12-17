@@ -1,0 +1,1 @@
+A message the shell relays to an app's handler route now carries the `X-Imbue-Identity` of the page that relayed it, so the app knows who sent it. A visitor's click on a tray bubble that opens a chat counts as the visitor seeing it, not the owner. An app's own guards apply to relayed messages as to the page's own requests. A relay whose identity header does not parse is refused.

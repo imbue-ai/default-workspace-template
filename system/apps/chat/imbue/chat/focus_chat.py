@@ -37,6 +37,8 @@ from imbue.chat.auto_open import CHAT_ROOT_PAGE
 from imbue.chat.auto_open import chat_root_path
 from imbue.chat.primitives import AGENT_ID_PATTERN
 from imbue.chat.primitives import ChatId
+from imbue.chat.seen_endpoints import note_seen_by
+from imbue.chat.seen_endpoints import requester_viewer
 from imbue.chat.shell_client import chat_show_args
 from imbue.chat.state import get_state
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -127,6 +129,9 @@ def focus_chat_endpoint() -> Response:
         logger.warning("Could not show {} to client {}: {}", shown_what, focus_request.client_id, e)
         return error_response(str(e), HTTP_BAD_GATEWAY)
     logger.info("Showed {} to client {} ({})", shown_what, focus_request.client_id, answer.shown)
+    # The person asked for the chat (its notification, a tray bubble, the agent card): they have seen it.
+    if focus_request.chat_id is not None:
+        note_seen_by(requester_viewer(), ChatId(focus_request.chat_id), is_read_told=True)
     return model_response(FocusChatResponse(shown=answer.shown, window_id=str(answer.window_id)))
 
 

@@ -74,6 +74,12 @@ def mentions_updated_message() -> dict[str, Any]:
     return {"type": "mentions_updated"}
 
 
+def unseen_updated_message() -> dict[str, Any]:
+    """The ``unseen_updated`` message: a turn finished or someone saw a chat, so every page reads its own unseen
+    chats again (``seen.py``)."""
+    return {"type": "unseen_updated"}
+
+
 def _drain_queue(client_queue: queue.Queue[str | None]) -> None:
     """Remove all pending items from ``client_queue`` so it ends up empty."""
     is_drained = False
@@ -174,6 +180,10 @@ class WebSocketBroadcaster(MutableModel):
     def broadcast_mentions_updated(self) -> None:
         """Broadcast a mentions_updated event: a person's pending mentions changed."""
         self.broadcast(mentions_updated_message())
+
+    def broadcast_unseen_updated(self) -> None:
+        """Broadcast an unseen_updated event: what someone has not seen of the chats may have changed."""
+        self.broadcast(unseen_updated_message())
 
     def broadcast_accounts_updated(self) -> None:
         """Broadcast an accounts_updated event: the account list changed, so every page reads it again."""

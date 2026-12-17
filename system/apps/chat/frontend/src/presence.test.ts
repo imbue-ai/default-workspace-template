@@ -153,6 +153,28 @@ describe("presence reporting", () => {
     ]);
   });
 
+  it("reports the first input after the page comes back into view, however soon after the last one", async () => {
+    const presence = await loadPresence();
+    presence.startPresenceReporting("agent-1", "client-1", "visible");
+    presence.reportInput();
+    presence.reportPresence("hidden");
+    presence.reportPresence("visible");
+    vi.advanceTimersByTime(1_000);
+    presence.reportInput();
+    presence.reportInput();
+    presence.reportPresence("visible");
+    presence.reportInput();
+
+    expect(requests().map((request) => [request.body.state, request.body.is_input])).toEqual([
+      ["visible", false],
+      ["visible", true],
+      ["hidden", false],
+      ["visible", false],
+      ["visible", true],
+      ["visible", false],
+    ]);
+  });
+
   it("reports no input once the page reported closed", async () => {
     const presence = await loadPresence();
     presence.startPresenceReporting("agent-1", "client-1", "visible");

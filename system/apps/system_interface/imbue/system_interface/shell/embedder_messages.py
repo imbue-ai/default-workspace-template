@@ -27,6 +27,7 @@ from workspace_layout.primitives import ShowOutcome
 from workspace_layout.primitives import WindowId
 from workspace_layout.primitives import WindowPath
 
+from imbue.app_sdk.identity import IDENTITY_HEADER
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from imbue.system_interface.shell.api_models import MessageDeliveryView
@@ -79,6 +80,10 @@ class ForwardedMessage(FrozenModel):
     app: AppName = Field(description="The app whose row registered the message's type")
     url: str = Field(description="The app's registered URL plus the handler's path")
     body: dict[str, Any] = Field(description="The message: its type, the client, and its payload's fields")
+    identity_header: str | None = Field(
+        description="The ``X-Imbue-Identity`` the relaying page's request carried, passed on so the app knows who "
+        "sent the message; None for a request that carried none (the owner, from inside the workspace)"
+    )
 
 
 class ShownPage(FrozenModel):
@@ -116,11 +121,19 @@ class MessageDelivery(FrozenModel):
 
 
 @pure
-def forwarded_messages(rows: Sequence[RegistryRow], request: EmbedderMessageRelayRequest) -> list[ForwardedMessage]:
-    """The post each ``path`` handler registered for the message's type is owed, in registry order."""
+def forwarded_messages(
+    rows: Sequence[RegistryRow], request: EmbedderMessageRelayRequest, identity_header: str | None
+) -> list[ForwardedMessage]:
+    """The post each ``path`` handler registered for the message's type is owed, in registry order, carrying the
+    relaying page's ``identity_header``."""
     body = {**request.payload, "type": str(request.type), "client_id": str(request.client_id)}
     return [
-        ForwardedMessage(app=row.name, url=f"{str(row.url).rstrip('/')}{handler.path}", body=body)
+        ForwardedMessage(
+            app=row.name,
+            url=f"{str(row.url).rstrip('/')}{handler.path}",
+            body=body,
+            identity_header=identity_header,
+        )
         for row in rows
         for handler in row.message_handlers
         if handler.type == request.type and handler.path is not None
@@ -174,7 +187,12 @@ def deliver_forwarded_message(forwarded: ForwardedMessage) -> MessageDelivery:
     raised, so one app's failure does not cost the others their message."""
     started_at = time.monotonic()
     try:
-        response = httpx.post(forwarded.url, json=forwarded.body, timeout=MESSAGE_DELIVERY_TIMEOUT_SECONDS)
+        response = httpx.post(
+            forwarded.url,
+            json=forwarded.body,
+            headers={} if forwarded.identity_header is None else {IDENTITY_HEADER: forwarded.identity_header},
+            timeout=MESSAGE_DELIVERY_TIMEOUT_SECONDS,
+        )
     except httpx.HTTPError as e:
         logger.warning("Could not post {} to {} at {}: {}", forwarded.body["type"], forwarded.app, forwarded.url, e)
         return MessageDelivery(app=forwarded.app, status=None, detail=f"could not be reached: {e}", is_delivered=False)

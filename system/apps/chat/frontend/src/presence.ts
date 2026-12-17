@@ -2,14 +2,16 @@
  * The chat page's presence reports (see `presence.py`): `hidden` once the shell has handed
  * the page its handshake, `visible` on `shell:shown`, `hidden` on `shell:hidden`, `closed` on
  * `pagehide`, whether the document has focus on every window `focus` and `blur`, that a person
- * pressed a key or the pointer in the page (at most once per `INPUT_REPORT_INTERVAL_MS`, as the
- * page's input report to the shell), and a heartbeat of all of it every thirty seconds, so a
- * page that vanished without its `pagehide` stops counting on its own. Every report names this
- * page load's instance id, so two pages of the chat in one client never overwrite each other's
- * report, and its place in the order this page sent them, since the chat app can receive two
- * reports sent a moment apart in either order. Only the chat's own page reports, never a
- * subagent view. The OOM prioritizer reads the aggregate and counts the input as use of the
- * chat, and the notify path asks which pages are watching (shown and focused).
+ * pressed a key or the pointer in the page or scrolled it, or pressed one in the chat root around
+ * it (at most once per `INPUT_REPORT_INTERVAL_MS`, as the page's input report to the shell, save
+ * that the first after the page comes back into view always goes), and a heartbeat of all of it
+ * every thirty seconds, so a page that vanished without its `pagehide` stops counting on its own.
+ * Every report names this page load's instance id, so two pages of the chat in one client never
+ * overwrite each other's report, and its place in the order this page sent them, since the chat
+ * app can receive two reports sent a moment apart in either order. Only the chat's own page
+ * reports, never a subagent view. The OOM prioritizer reads the aggregate and counts the input as
+ * use of the chat, and the notify path asks which pages are watching (shown and focused) with a
+ * person's input in them lately.
  */
 
 import { INPUT_REPORT_INTERVAL_MS } from "@imbue/workspace-ui/src/app_contract";
@@ -66,8 +68,10 @@ export function startPresenceReporting(chatId: string, clientId: string, initial
   if (heartbeat === null) heartbeat = setInterval(postCurrent, HEARTBEAT_MS);
 }
 
-/** Report a change of state; a no-op until reporting has started. */
+/** Report a change of state; a no-op until reporting has started. A page coming back into view reports the person's
+ *  next input whenever it comes: it may be their first sight of a turn that ended while the page was out of view. */
 export function reportPresence(state: PresenceState): void {
+  if (state === "visible" && currentState !== "visible") lastInputReportedAt = Number.NEGATIVE_INFINITY;
   currentState = state;
   if (reportingChatId === null || reportingClientId === null) return;
   post(reportingChatId, reportingClientId, state);
@@ -78,8 +82,9 @@ export function reportFocusChange(): void {
   postCurrent();
 }
 
-/** Report that a person pressed a key or the pointer in the page; a no-op until reporting has started, after
- *  closed, and within `INPUT_REPORT_INTERVAL_MS` of the last such report. */
+/** Report that a person pressed a key or the pointer in the page or scrolled it, or pressed one in the chat root
+ *  around it; a no-op until reporting has started, after closed, and within `INPUT_REPORT_INTERVAL_MS` of the last
+ *  such report while the page stayed in view. */
 export function reportInput(): void {
   if (reportingChatId === null || reportingClientId === null || currentState === "closed") return;
   const now = Date.now();

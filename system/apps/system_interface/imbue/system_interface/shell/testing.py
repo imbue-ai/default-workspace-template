@@ -458,12 +458,20 @@ def recording_app(received: list[dict[str, Any]]) -> Flask:
     return app
 
 
-def message_handling_app(received: list[dict[str, Any]], path: str, status: int) -> Flask:
-    """An app that appends every JSON body posted to ``path`` to ``received`` and answers ``status``."""
+def message_handling_app(
+    received: list[dict[str, Any]],
+    path: str,
+    status: int,
+    received_identities: list[str | None] | None = None,
+) -> Flask:
+    """An app that appends every JSON body posted to ``path`` to ``received`` (and its ``X-Imbue-Identity`` header to
+    ``received_identities``, when given) and answers ``status``."""
     app = Flask("message-handling")
 
     def take() -> tuple[str, int]:
         received.append(request.get_json(force=True))
+        if received_identities is not None:
+            received_identities.append(request.headers.get(IDENTITY_HEADER))
         return "{}", status
 
     app.add_url_rule(path, view_func=take, methods=["POST"], endpoint="take")

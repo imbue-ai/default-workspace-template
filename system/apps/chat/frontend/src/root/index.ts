@@ -81,7 +81,6 @@ import { ChatHeader } from "./ChatHeader";
 import { ChatRail, endRenameOfUnlisted } from "./ChatRail";
 import type { ChatRailAttrs } from "./ChatRail";
 import { SendPicker } from "./SendPicker";
-import { initChatUnread, markRead, noteStatuses } from "./chatUnread";
 import { initRailWidth } from "./railWidth";
 import { startNewChat } from "./newChat";
 import { requestTailEvents } from "../models/Response";
@@ -93,6 +92,7 @@ import { TranscriptPrefetch } from "./transcriptPrefetch";
 import { startInnerFrameRelay } from "./relay";
 import type { InnerFrameRelay } from "./relay";
 import { getMentionedChatIds, watchPendingMentions } from "../models/Mentions";
+import { getUnseenChatIds, watchUnseenChats } from "../models/Unseen";
 import { ensureParticipants } from "../models/Participants";
 import { hasPendingDelete, settlePendingDeletes, withoutPendingDeletes } from "./pendingDeletes";
 import { settleAcceptedRenames, titleWithPendingRename, withPendingTitles } from "./pendingRenames";
@@ -181,10 +181,10 @@ let isOpeningChatForEmptyList = false;
 const emptyListChatBackoff = new ReconnectBackoff();
 
 /** Every row's source: the chats (rooms among them), the chats not yet agents, the main chat, and the viewer's
- *  mentions, each row carrying a rename's pending title. */
+ *  mentions and unseen turns, each row carrying a rename's pending title. */
 function allRows(): ChatRow[] {
   return withPendingTitles(
-    rowsFromSnapshots(getChats(), getProvisionalChats(), getMainChatId(), getMentionedChatIds()),
+    rowsFromSnapshots(getChats(), getProvisionalChats(), getMainChatId(), getMentionedChatIds(), getUnseenChatIds()),
   );
 }
 
@@ -210,9 +210,9 @@ function slotFillFor(chatId: string | null): SlotFill {
   });
 }
 
-/** Show ``chatId``: the URL, the frame, the shell's location, and the unread mark follow. Asked to show nothing, the
- *  root shows the main chat instead (else the most recent), or with no chats and an account signed in one awaiting
- *  its first send (``slotFill``). */
+/** Show ``chatId``: the URL, the frame, and the shell's location follow. Asked to show nothing, the root shows the
+ *  main chat instead (else the most recent), or with no chats and an account signed in one awaiting its first send
+ *  (``slotFill``). Showing a chat leaves its done mark: the person seeing it takes it off (``models/Unseen.ts``). */
 function select(chatId: string | null): void {
   const fill = slotFillFor(chatId);
   const shown = fill.kind === "select" ? fill.chatId : chatId;
@@ -220,7 +220,6 @@ function select(chatId: string | null): void {
   isDrawerOpen = shown === null;
   history.replaceState(null, "", `${getBasePath()}${rootPathFor(shown)}`);
   pool?.show(shown);
-  if (shown !== null && isRootShown) markRead(shown);
   reportLocation();
   m.redraw();
   if (fill.kind === "open_new") openChatForEmptyList();
@@ -466,11 +465,16 @@ const firstSendChooser = makeRootFirstSendChooser({
   makeRoom: (chatId) => void makeRoom(chatId),
 });
 
+/** Whether the root is on screen with none of its dialogs up. */
+function isRootInView(): boolean {
+  return isRootShown && pendingPick === null && !isRootConfirmUp() && !isProviderChooserOpen();
+}
+
 // The one-time hint at the Lounge's row, held back while the root is hidden or one of its dialogs is up.
 const loungeRowHint = makeLoungeRowHint({
   loungeChatId: () => withoutPendingDeletes(allRows()).find(isLounge)?.chatId ?? null,
   shownChatId: () => selectedChatId,
-  isRootInView: () => isRootShown && pendingPick === null && !isRootConfirmUp() && !isProviderChooserOpen(),
+  isRootInView,
 });
 
 /** After every draw of the root: the chooser it owes, the chrome's report once one of its choosers is drawn with
@@ -515,7 +519,6 @@ function dismissPick(): void {
 function onChatsUpdated(): void {
   settleAcceptedRenames();
   const rows = allRows();
-  noteStatuses(new Map(rows.map((row) => [row.chatId, row.status])), isRootShown ? selectedChatId : null);
   // A chat that has been active is no longer new; a deleted chat's frame goes with it.
   for (const chatId of startedHere) {
     if (rows.some((row) => row.chatId === chatId && row.lastActiveMs !== null)) startedHere.delete(chatId);
@@ -685,7 +688,6 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
     onShown: () => {
       isRootShown = true;
       pool?.setRootShown(true);
-      if (selectedChatId !== null) markRead(selectedChatId);
       fillSlot();
       m.redraw();
       newChatPointerAsk.noteShown();
@@ -750,7 +752,6 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
 }
 
 function bootstrap(): void {
-  initChatUnread();
   initRailWidth();
   // The first run's provider page held the keyboard over the desktop; as it comes down, the chat under it takes it.
   onFirstRunProviderStepDoneElsewhere(() => pool?.focusShown());
@@ -759,8 +760,10 @@ function bootstrap(): void {
   // An empty list starts a chat only once an account is signed in.
   void accountsLoaded.then(fillSlot);
   addChatsUpdatedListener(onChatsUpdated);
-  // The rows' ``@`` marks: the viewer's unseen mentions, re-read on every push that changes them.
+  // The rows' ``@`` marks and done marks: the viewer's unseen mentions and unseen turns, re-read on every push that
+  // changes them.
   void watchPendingMentions().then(() => m.redraw());
+  void watchUnseenChats();
   // The rows' participant pictures name and draw their authors off the roster, which this entry loads for itself:
   // the models are singletons per entry, so the chat page's load does nothing for the root. Read again when
   // someone's mentions change, which is the one push that follows a sender joining.
@@ -793,6 +796,18 @@ function bootstrap(): void {
     openMicrophone: (constraints) => rootDictation.openMicrophone(constraints),
     createSpeechDetector: (options, page) => rootDictation.createSpeechDetector(options, page),
   };
+  // A press in the root's own chrome (the chat list beside the chat, its header) is a person at the window the shown
+  // chat is on; a press inside the chat's page is that page's own to report. A press in what covers the chat (the phone
+  // layout's open drawer, a dialog) is not one at the chat.
+  for (const type of ["pointerdown", "keydown"]) {
+    window.addEventListener(
+      type,
+      () => {
+        if (isRootInView() && !(compactQuery.matches && isDrawerOpen)) pool?.noteInputInShown();
+      },
+      { capture: true, passive: true },
+    );
+  }
   selectedChatId = selectionFromSearch(window.location.search);
   isDrawerOpen = selectedChatId === null;
   pendingToken = intakeTokenFromSearch(window.location.search);

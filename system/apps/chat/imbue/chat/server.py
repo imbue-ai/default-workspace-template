@@ -79,6 +79,7 @@ from imbue.chat import latchkey_endpoints
 from imbue.chat import mentions_endpoints
 from imbue.chat import new_chat_pointer
 from imbue.chat import secret_requests_endpoints
+from imbue.chat import seen_endpoints
 from imbue.chat.account_labels import account_id_of
 from imbue.chat.accounts import AccountError
 from imbue.chat.accounts import account_exists
@@ -191,7 +192,6 @@ from imbue.chat.mention_parser import MentionTarget
 from imbue.chat.mention_parser import mentioned_people
 from imbue.chat.mentions import BackgroundMentionDeliverer
 from imbue.chat.mentions import MentionHandler
-from imbue.chat.mentions_endpoints import requester_mention_keys
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
 from imbue.chat.models import AgentFilesInterruptResponse
@@ -304,6 +304,8 @@ from imbue.chat.request_helpers import require_program_in_the_workspace
 from imbue.chat.secret_requests import ChatLookup
 from imbue.chat.secret_requests import NoticeDeliveryError
 from imbue.chat.secret_requests import SecretRequestChatBridge
+from imbue.chat.seen_endpoints import note_seen_by
+from imbue.chat.seen_endpoints import requester_viewer
 from imbue.chat.send_ledger import RepeatedSendOutcomeUnknownError
 from imbue.chat.send_ledger import SendStillUnderWayError
 from imbue.chat.state import ChatAppState
@@ -3732,11 +3734,13 @@ def _presence_endpoint(chat_id: str) -> Response:
         return _chat_not_found_response(chat_id)
     report = parse_request_body(PresenceReport)
     state = get_state()
-    state.agent_manager.record_presence(ChatId(chat_id), report)
-    # A page of theirs looking at the chat is the person having seen what mentioned them (section 7.4).
-    if report.state is PresenceState.VISIBLE and report.is_focused:
-        if state.mentions.clear_for(requester_mention_keys(), ChatId(chat_id)):
-            state.broadcaster.broadcast_mentions_updated()
+    viewer = requester_viewer()
+    transition = state.agent_manager.record_presence(ChatId(chat_id), report, viewer)
+    # Their input in a page of theirs showing the chat is the person seeing it (``seen.py``); a page merely on screen
+    # may have nobody at it. The Imbue Studio app hears of it on their first input in a while, or on one that shows
+    # them a turn or mention they had not seen.
+    if report.state is PresenceState.VISIBLE and report.is_input:
+        note_seen_by(viewer, ChatId(chat_id), is_read_told=transition.is_newly_attended)
     return model_response(OkResponse())
 
 
@@ -3853,14 +3857,17 @@ def _recurrence_refusal_response(refusal: RecurrenceRefused) -> Response:
 
 
 def _watchers_endpoint(chat_id: str) -> Response:
-    """The page instances watching this chat now, for the notify script inside the workspace (loopback only)."""
+    """The page instances someone is in this chat through now (watching it, with their input lately), for the notify
+    script inside the workspace (loopback only)."""
     refusal = require_loopback()
     if refusal is not None:
         return refusal
     if not AGENT_ID_PATTERN.fullmatch(chat_id):
         return _chat_not_found_response(chat_id)
     agent_manager: AgentManager = get_state().agent_manager
-    return model_response(ChatWatchersResponse(watched_by=tuple(agent_manager.chat_watchers(ChatId(chat_id)))))
+    return model_response(
+        ChatWatchersResponse(watched_by=tuple(agent_manager.chat_attending_watchers(ChatId(chat_id))))
+    )
 
 
 def _notification_endpoint(chat_id: str) -> Response:
@@ -4340,6 +4347,7 @@ ROUTE_TABLE: Final[RouteTable] = merge_route_tables(
     secret_requests_endpoints.ROUTE_TABLE,
     cloud_connections_endpoints.ROUTE_TABLE,
     mentions_endpoints.ROUTE_TABLE,
+    seen_endpoints.ROUTE_TABLE,
     THEME_STATIC_ROUTE_TABLE,
 )
 
@@ -4511,6 +4519,7 @@ def create_application(state: ChatAppState) -> Flask:
         on_pending_changed=state.broadcaster.broadcast_mentions_updated,
     )
     mentions_endpoints.register_routes(application)
+    seen_endpoints.register_routes(application)
 
     application.add_url_rule("/<path:path>", view_func=_serve_file_or_document, methods=["GET"])
 

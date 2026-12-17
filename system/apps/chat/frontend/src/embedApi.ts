@@ -36,6 +36,9 @@ export interface ChatPageEmbedApi {
    *  goes to the page itself, since focusing the composer there raises a keyboard nobody asked for. The root
    *  calls it when it switches to a page it already held, so the chat the user picked counts as focused. */
   focus(): void;
+  /** A person pressed a key or the pointer in the root around this page while the root shows it: they are at the
+   *  window this chat is on, which the page reports as its own input (``presence.ts``). */
+  noteInput(): void;
 }
 
 /** What the chat root exposes on its window for the chat pages it frames, which call in the same way. */

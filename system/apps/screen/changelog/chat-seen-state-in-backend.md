@@ -1,0 +1,1 @@
+A visitor's click on a local link in a shared workspace now reaches the Screen as the visitor's, so its open-url route refuses it as it refuses any visitor request to its owner-only routes. Before, the shell's relay carried no identity and the Screen read the click as the owner's.

@@ -463,7 +463,8 @@ page received it (a chrome message of one of the contract's own types through
 `embed.ts`'s observer, any other, such as a notification's `destination`,
 through `relay.ts`). A solo page hands on its apps' messages but never the
 chrome's, which the main window's page already relays. A `path` handler has the
-message posted to the route it named; a `show` handler has the shell build the
+message posted to the route it named, with the relaying page's
+`X-Imbue-Identity` passed on so the app knows who sent it; a `show` handler has the shell build the
 page its template names from the message's fields and show it through the op
 route's `show` below, in-process; when the handler sets `reload_when_raised`
 and the show raised a window already at that page, the shell then refreshes

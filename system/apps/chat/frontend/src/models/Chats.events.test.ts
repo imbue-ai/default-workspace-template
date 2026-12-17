@@ -405,17 +405,23 @@ describe("the account list over the socket", () => {
     expect(providers.loadAccounts).toHaveBeenCalledOnce();
   });
 
-  it("tells the mentions listeners of a reconnect as of a push, since a push while it was down reached no one", () => {
-    const listener = vi.fn();
-    manager.addMentionsUpdatedListener(listener);
-    open();
-    expect(listener).not.toHaveBeenCalled();
+  it.each([
+    ["mentions", "addMentionsUpdatedListener", "mentions_updated"],
+    ["unseen", "addUnseenUpdatedListener", "unseen_updated"],
+  ] as const)(
+    "tells the %s listeners of a reconnect as of a push, since a push while it was down reached no one",
+    (_kind, addListener, pushedType) => {
+      const listener = vi.fn();
+      manager[addListener](listener);
+      open();
+      expect(listener).not.toHaveBeenCalled();
 
-    push({ type: "mentions_updated" });
-    open();
+      push({ type: pushedType });
+      open();
 
-    expect(listener).toHaveBeenCalledTimes(2);
-  });
+      expect(listener).toHaveBeenCalledTimes(2);
+    },
+  );
 });
 
 describe("the settings over the socket", () => {

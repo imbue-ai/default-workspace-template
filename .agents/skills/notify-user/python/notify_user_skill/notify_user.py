@@ -12,10 +12,11 @@ the agent on the workspace's desktop for everyone not looking at this chat,
 whether or not the Imbue Studio app takes it; when the chat app cannot be told
 in two seconds, a warning goes to stderr and nothing else changes.
 
-Before posting it asks the chat app which pages are watching this chat (shown
-and focused, ``GET /api/chats/<chat id>/watchers``) and sends their instance
-ids as ``watched_by``, so the app can show nothing to a user who is already
-reading the chat. When that question cannot be answered in two seconds the
+Before posting it asks the chat app which pages someone is in this chat through
+(shown, focused, and with their click, key press or scroll in the last 90 seconds,
+``GET /api/chats/<chat id>/watchers``) and sends their instance ids as
+``watched_by``, so the app can show nothing to a user who is already reading
+the chat. When that question cannot be answered in two seconds the
 notification goes out without the field, with a warning on stderr.
 
 Exit codes:
@@ -178,7 +179,8 @@ def show_on_desktop(
 
 
 def watchers_of_chat(http: HttpClient, environ: dict[str, str]) -> list[str]:
-    """The instance ids of the pages watching this chat; raises WatchersUnknownError naming why they are unknown."""
+    """The instance ids of the pages someone is in this chat through; raises WatchersUnknownError naming why they
+    are unknown."""
     chat_id = _chat_id(environ)
     if not chat_id:
         raise WatchersUnknownError(f"{ENV_CHAT_ID} is not set")

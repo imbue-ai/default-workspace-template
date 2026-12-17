@@ -183,6 +183,13 @@ export class InnerFramePool {
     return true;
   }
 
+  /** Tell the shown chat's page a person pressed a key or the pointer in the root around it
+   *  (``ChatPageEmbedApi.noteInput``). */
+  noteInputInShown(): void {
+    if (this.shownChatId === null) return;
+    this.api(this.shownChatId)?.noteInput();
+  }
+
   /** Hand the keyboard to the shown chat's page (``ChatPageEmbedApi.focus``); false when no loaded chat is shown. */
   focusShown(): boolean {
     if (this.shownChatId === null) return false;

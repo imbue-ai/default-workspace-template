@@ -20,9 +20,16 @@ an unexpired visible or hidden report, and *visible* while any instance's last r
 a report expires after ten minutes, so a page that vanished without its ``pagehide`` (a
 crashed tab, a lost laptop) stops counting on its own. Each report also says whether it
 changed either answer, so the prioritizer can leave a heartbeat that changed nothing alone.
-The notify path reads the *watchers*: the instances whose last report is visible and focused
-and younger than ninety seconds, three heartbeats, so a watcher that went away unannounced
-stops suppressing notifications quickly.
+A person *attends* a chat while a page of theirs whose last report is visible reported their input
+(a key or pointer press or a scroll in it, or a press in the chat root around it) within ninety
+seconds, three heartbeats. Being visible and focused is not enough to say someone is there: a
+sleeping laptop's brief wakes put a page on screen, focused, with nobody at it. Each instance
+remembers whose page it is (the request's participant), so what a person has seen (``seen.py``)
+follows their own pages. The *watchers* are the instances whose last report is visible
+and focused and younger than those ninety seconds, which the reply drafts poll for. The notify path
+reads the *attending watchers*, the watchers whose person attends the chat through them, so a page
+woken with nobody at it suppresses no notification, and a watcher that went away unannounced stops
+suppressing them quickly.
 """
 
 import threading
@@ -35,6 +42,7 @@ from pydantic import Field
 from pydantic import PrivateAttr
 
 from imbue.chat.primitives import ChatId
+from imbue.chat.seen import Viewer
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
@@ -45,7 +53,8 @@ PRESENCE_EXPIRY_SECONDS: Final[float] = 600.0
 # How often the page re-reports its current state.
 WATCH_HEARTBEAT_SECONDS: Final[float] = 30.0
 
-# A report older than this no longer makes its page a watcher.
+# A report older than this no longer makes its page a watcher, and a person's input older than this no longer has
+# them attend the chat.
 WATCHING_STALE_SECONDS: Final[float] = 90.0
 
 
@@ -70,7 +79,8 @@ class PresenceReport(FrozenModel):
     # workspaces have reloaded their chat pages: only a page loaded before its workspace updated omits the field.
     is_input: bool = Field(
         default=False,
-        description="Whether the report is of a person pressing a key or the pointer in the page",
+        description="Whether the report is of a person's input: a key or pointer press or a scroll in the page, or a "
+        "key or pointer press in the chat root around it while the root shows it",
     )
     sequence: int = Field(ge=1, description="The report's place in the order the page sent its reports")
 
@@ -78,7 +88,10 @@ class PresenceReport(FrozenModel):
 class PresenceTransition(FrozenModel):
     """What one report changed about its chat, judged under the tracker's lock."""
 
-    is_newly_watched: bool = Field(description="The chat had no watcher before the report and has one now")
+    is_newly_attended: bool = Field(
+        description="The report is its person's input in a visible page of a chat they had not touched within the "
+        "window"
+    )
     is_open_changed: bool = Field(description="The report changed whether any instance has the chat open")
     is_visible_changed: bool = Field(description="The report changed whether any instance shows the chat")
 
@@ -90,6 +103,10 @@ class _InstancePresence(FrozenModel):
     is_focused: bool = Field(description="Whether the page's document had focus")
     reported_at: float = Field(description="Wall-clock epoch seconds of the report, for expiry and staleness")
     sequence: int = Field(description="The report's sequence number, which a later report must exceed")
+    input_at: float | None = Field(
+        description="Wall-clock epoch seconds of the page's latest input report; None before its first"
+    )
+    viewer: Viewer = Field(description="The person whose page it is")
 
 
 class PresenceTracker(MutableModel):
@@ -106,30 +123,40 @@ class PresenceTracker(MutableModel):
         default=PRESENCE_EXPIRY_SECONDS, frozen=True, description="How long an unrefreshed report counts"
     )
     watching_stale_seconds: float = Field(
-        default=WATCHING_STALE_SECONDS, frozen=True, description="How long a report can make its page a watcher"
+        default=WATCHING_STALE_SECONDS,
+        frozen=True,
+        description="How long a report can make its page a watcher, and its person's input have them attend",
     )
 
     _presence_by_instance_by_chat: dict[ChatId, dict[str, _InstancePresence]] = PrivateAttr(default_factory=dict)
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
 
-    def record(self, chat_id: ChatId, report: PresenceReport) -> PresenceTransition:
-        """Replace the instance's standing report about ``chat_id`` unless it is stale, and say what changed."""
+    def record(self, chat_id: ChatId, report: PresenceReport, viewer: Viewer) -> PresenceTransition:
+        """Replace the instance's standing report about ``chat_id`` unless it is stale, and say what changed. The
+        page is ``viewer``'s, as its request said."""
         now = self.clock()
         with self._lock:
             by_instance = self._live_reports_locked(chat_id, now)
             standing = by_instance.get(report.instance_id)
             if standing is not None and report.sequence <= standing.sequence:
-                return PresenceTransition(is_newly_watched=False, is_open_changed=False, is_visible_changed=False)
+                return PresenceTransition(is_newly_attended=False, is_open_changed=False, is_visible_changed=False)
             was_open = _is_any_open(by_instance)
             was_visible = _is_any_visible(by_instance)
-            was_watched = len(self._watchers_among(by_instance, now)) > 0
+            was_attended = viewer.key in self._attending_keys_among(by_instance, now)
             by_instance[report.instance_id] = _InstancePresence(
-                state=report.state, is_focused=report.is_focused, reported_at=now, sequence=report.sequence
+                state=report.state,
+                is_focused=report.is_focused,
+                reported_at=now,
+                sequence=report.sequence,
+                input_at=now if report.is_input else (None if standing is None else standing.input_at),
+                viewer=viewer,
             )
             self._presence_by_instance_by_chat[chat_id] = by_instance
             is_visible = _is_any_visible(by_instance)
             return PresenceTransition(
-                is_newly_watched=not was_watched and len(self._watchers_among(by_instance, now)) > 0,
+                is_newly_attended=report.is_input
+                and not was_attended
+                and viewer.key in self._attending_keys_among(by_instance, now),
                 is_open_changed=was_open != _is_any_open(by_instance),
                 is_visible_changed=was_visible != is_visible,
             )
@@ -153,6 +180,25 @@ class PresenceTracker(MutableModel):
         now = self.clock()
         with self._lock:
             return self._watchers_among(self._live_reports_locked(chat_id, now), now)
+
+    def attending_watchers(self, chat_id: ChatId) -> list[str]:
+        """The watchers whose page also carried its person's input within the staleness bound."""
+        now = self.clock()
+        with self._lock:
+            by_instance = self._live_reports_locked(chat_id, now)
+            return [
+                instance_id
+                for instance_id in self._watchers_among(by_instance, now)
+                if self._is_attended(by_instance[instance_id], now)
+            ]
+
+    def attending_viewers(self, chat_id: ChatId) -> tuple[Viewer, ...]:
+        """The people attending the chat now, each once."""
+        now = self.clock()
+        with self._lock:
+            by_instance = self._live_reports_locked(chat_id, now)
+            attending = [report.viewer for report in by_instance.values() if self._is_attended(report, now)]
+        return tuple({viewer.key: viewer for viewer in attending}.values())
 
     def open_chat_ids(self) -> set[ChatId]:
         with self._lock:
@@ -178,6 +224,16 @@ class PresenceTracker(MutableModel):
         if not by_instance:
             del self._presence_by_instance_by_chat[chat_id]
         return by_instance
+
+    def _is_attended(self, report: _InstancePresence, now: float) -> bool:
+        return (
+            report.state is PresenceState.VISIBLE
+            and report.input_at is not None
+            and now - report.input_at < self.watching_stale_seconds
+        )
+
+    def _attending_keys_among(self, by_instance: dict[str, _InstancePresence], now: float) -> set[str]:
+        return {str(report.viewer.key) for report in by_instance.values() if self._is_attended(report, now)}
 
     def _watchers_among(self, by_instance: dict[str, _InstancePresence], now: float) -> list[str]:
         return sorted(

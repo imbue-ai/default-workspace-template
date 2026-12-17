@@ -198,9 +198,13 @@ observe`, its own supervised service) writes, and serves:
   the app lists or holds provisionally counts as already showing it, no window is moved, and with none the
   pinned window comes up at `/`. The shell picks the window, never moving one that still holds an app's or
   agent's earlier show nobody has touched (desktop contracts.md section 4.4a). The show says the person asked
-  for it (`is_asked_by_person`), so the window it lands in is not held in turn. It
+  for it (`is_asked_by_person`), so the window it lands in is not held in turn, and once the chat is on
+  screen the person who asked has seen it, the shell passing on who that was ("Presence and seeing"). It
   answers the shell's `shown` and window id; `400` for a chat or client id of the wrong shape, `403` in a
   secondary chat, and `502` when the shell cannot be reached, refuses, or answers something else.
+- `GET /api/chats/unseen` and `POST /api/chats/<chat-id>/seen`: the requester's chats with a finished turn
+  they have not seen, and their pick of a chat in the list, which is their seeing it ("Presence and
+  seeing"); `400` for a chat id of the wrong shape.
 - `POST /api/show-new-chat-pointer`: what the shell posts for `onboarding:show-new-chat-pointer`, which
   another app's page sends to have the user pointed at the chat list's New chat button (the onboarding
   checklist's first entry). It takes the `client_id` the shell adds and asks the shell's `show` op
@@ -280,7 +284,9 @@ focus-chat route share. A chat's status (`ChatStatus` in
 `primitives.py`: working, background, idle, attention, stopped, interrupted, or
 error) comes from its active agent's activity state, a pending permission
 request, the lifecycle, and the chat's pending background tasks, and rides the
-`chats_updated` snapshots the chat root's list draws its status dots from. The
+`chats_updated` snapshots the chat root's list draws its status dots from (an idle
+chat whose finished turn the viewer has not seen is drawn done, "Presence and
+seeing"). The
 first that holds wins: interrupted (the agent's process died mid-turn and no
 message has reached it since), stopped, attention, working, background, idle; a
 chat switching agents is working, or error once the switch failed.
@@ -2128,8 +2134,8 @@ tells the Imbue Studio app's feed (`sign_in_notices.py`,
 `imbue_studio_notifications.py`). A chat's refusals form a run, from its first
 live reply flagged `is_auth_error` to its next reply that is not, and only the
 run's first refusal is posted: one notification as the chat's own agent, so a
-click opens the chat, carrying the chat's watchers as `watched_by`, so a reader
-already in the chat gets no toast. The backlog a watcher reads when it starts is
+click opens the chat, carrying the chat's attending watchers as `watched_by`, so a
+reader already in the chat gets no toast. The backlog a watcher reads when it starts is
 history and is never announced.
 
 Only the workspace's owner can deliver a relayed callback: the callback route
@@ -2435,22 +2441,46 @@ The frontend lives in `frontend/` and builds into `imbue/chat/static/`; see
 `system/apps/README.md` for the shared frontend library and the npm
 workspace every frontend belongs to.
 
-## Presence and watching
+## Presence and seeing
 
 Each chat page reports its presence to `POST /api/chats/<chat-id>/presence`
 (`presence.py`; the contract is `docs/system/blueprint/desktop-interface/contracts.md`
 section 7, "Chat presence"): whether it is shown, whether its document has focus,
-and, at most every 20 seconds, that a person pressed a key or the pointer in it,
-keyed by an instance id the page mints once per load, so two pages of one chat never
-overwrite each other, and numbered in the order the page sent them, so a report that
-arrives after a later one from its page is dropped. A page is *watching* its chat
-while its last report is shown, focused, and under 90 seconds old;
-`GET /api/chats/<chat-id>/watchers` (loopback only) lists the watching instances, and
-the notify-user skill's script sends that list on with its notification so the Imbue
-Studio app shows nothing to a user already reading the chat. When a report turns a
-chat from unwatched to watched, the app is told the chat was read
-(`imbue_studio_notifications.py`, through the latchkey gateway as the chat's current
-agent, off the request thread).
+and, at most every 20 seconds (and always the first after the page is shown again),
+that a person pressed a key or the pointer in it or scrolled it, or pressed one in
+the chat root around it while the root shows it, keyed by an instance id the page
+mints once per load, so two pages of one chat never overwrite each other, and
+numbered in the order the page sent them, so a report that arrives after a later one
+from its page is dropped. Each instance also keeps whose
+page it is (the request's identity, below). A person *attends* a chat while a page
+of theirs that is shown carried their input (any of those) in the last 90 seconds.
+Being shown and focused is not attending: a sleeping laptop's brief wakes show a
+page, focused, with nobody at it. A page is *watching* its chat while its last report
+is shown, focused, and under 90 seconds old, which the reply drafts poll for;
+`GET /api/chats/<chat-id>/watchers` (loopback only) lists the watching instances
+whose person also attends through them, and the notify-user skill's script sends
+that list on with its notification so the Imbue Studio app shows nothing to a user
+already in the chat.
+
+What each person has seen is the chat app's to keep (`seen.py`), so their pages and
+devices agree and a turn that finished while none was open is still theirs to see.
+A person has seen a chat's latest finished turn once their input reaches a shown page
+of it after the turn ended, they pick it in the chat list
+(`POST /api/chats/<chat-id>/seen`), or open its notification (`/api/focus-chat`);
+a turn that ends while they attend the chat is seen as it ends. Each person's record
+is `data/.apps/chat/seen/<participant key>.json`, with the time the chat app first
+knew them: a turn that finished before then is not theirs to have missed. The owner
+is known from the chat app's start, and their seeing is read under both of their
+keys, as their mentions are. `GET /api/chats/unseen` answers the requester's chats
+whose latest finished turn they have not seen, which the chat list marks done (a
+green check, on a chat that is idle), and `unseen_updated` on `/api/ws` says a turn
+finished or someone saw a chat, so every page reads its own again. The owner seeing
+a chat, by their first input in it in a while (a press or a scroll), an input that
+shows them a turn or mention they had not seen, their pick of it, or their opening of
+its notification, also tells the Imbue Studio app the chat
+was read (`imbue_studio_notifications.py`, through the latchkey gateway as the chat's
+current agent, off the request thread); a visitor's seeing reads nothing there, since
+the app's notifications are the owner's.
 
 ## Who said what
 
@@ -2563,7 +2593,8 @@ the shell assigned them, `@agent` for the workspace's agent, and every chat's ti
 A mention acts only in a room (`mentions.py`, section 7.4): a mentioned person's
 pending mentions (`data/.apps/chat/mentions/<key>.jsonl`; `GET /api/mentions/pending`
 answers the requester's own, `mentions_updated` on `/api/ws` says they changed) mark
-the room's row with an `@` until a page of theirs watches it, and the owner is told
+the room's row with an `@` until they see the room (as a turn is seen, under
+"Presence and seeing"), and the owner is told
 through the Imbue Studio app's feed as the room's own agent, so the notification opens
 the room (a room the app cannot post as sends none); `@agent` or a chat's title sends
 that chat (the main chat for `@agent`) the room's message as `[from: <name> in #<room>]

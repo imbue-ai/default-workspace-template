@@ -1,0 +1,1 @@
+The test that checks a split is the same commit again and that a longer history continues it has a 60-second time limit, like the other git subtree tests here, and is marked flaky so CI retries it: a loaded CI sandbox timed it out at the suite's 10 seconds.

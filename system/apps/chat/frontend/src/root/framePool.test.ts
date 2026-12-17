@@ -61,6 +61,7 @@ function loadPage(chatId: string): { [K in keyof ChatPageEmbedApi | "posted"]: R
     attachFiles: vi.fn(),
     setCompact: vi.fn(),
     focus: vi.fn(),
+    noteInput: vi.fn(),
   };
   const frame = frameOf(chatId);
   const contentWindow = frame.contentWindow;
@@ -165,6 +166,21 @@ describe("InnerFramePool", () => {
     pool.show(null);
     expect(pool.focusShown()).toBe(false);
     expect(pageA.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands a press in the root to the shown chat's page alone, and to nothing when no chat is shown", () => {
+    pool.show("agent-a");
+    const pageA = loadPage("agent-a");
+    pool.show("agent-b");
+    const pageB = loadPage("agent-b");
+
+    pool.noteInputInShown();
+    expect(pageB.noteInput).toHaveBeenCalledTimes(1);
+    expect(pageA.noteInput).not.toHaveBeenCalled();
+
+    pool.show(null);
+    pool.noteInputInShown();
+    expect(pageB.noteInput).toHaveBeenCalledTimes(1);
   });
 
   it("attaches handed-over files to the shown chat, and takes none when no chat is shown and loaded", () => {

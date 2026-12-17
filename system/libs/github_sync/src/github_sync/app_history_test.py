@@ -142,6 +142,10 @@ def _what_git_holds(workspace: Path) -> tuple[str, str, str, str]:
     )
 
 
+# Splits, each in a clone of its own: under 2 s idle, past the suite's 10 s in a
+# loaded CI sandbox.
+@pytest.mark.flaky
+@pytest.mark.timeout(60)
 def test_a_split_is_the_same_commit_again_and_a_longer_history_continues_it(
     tmp_path: Path,
 ) -> None:

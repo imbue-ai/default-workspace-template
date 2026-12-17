@@ -18,6 +18,8 @@ const verbs = vi.hoisted(() => ({
   destroyChat: vi.fn(async (_chatId: string) => undefined),
 }));
 vi.mock("./verbs", async (importActual) => ({ ...(await importActual<typeof import("./verbs")>()), ...verbs }));
+const unseen = vi.hoisted(() => ({ noteChatPicked: vi.fn((_chatId: string) => undefined) }));
+vi.mock("../models/Unseen", () => unseen);
 
 import m from "mithril";
 import { HttpError } from "@imbue/workspace-ui/src/models/http";
@@ -164,6 +166,48 @@ describe("ChatRail status marks", () => {
     expect(dotClassOf("agent-turn")).not.toContain("chat-rail-dot--dashed");
     expect(dotClassOf("agent-idle")).not.toMatch(/chat-rail-dot--(dashed|pulse)/);
     expect(rail.querySelector('[data-chat-id="agent-wait"]')?.getAttribute("data-status")).toBe("background");
+  });
+
+  it("marks done an idle chat whose finished turn the viewer has not seen, and never a busy one", () => {
+    const rail = mount([
+      chatRowFixture("agent-done", { hasUnseenTurn: true }),
+      chatRowFixture("agent-again", { status: "working", hasUnseenTurn: true }),
+      chatRowFixture("agent-seen"),
+    ]);
+
+    const rowOf = (chatId: string): Element => rail.querySelector(`[data-chat-id="${chatId}"]`)!;
+    expect(rowOf("agent-done").classList.contains("chat-rail-row--done")).toBe(true);
+    expect(rowOf("agent-again").classList.contains("chat-rail-row--done")).toBe(false);
+    expect(dotClassOf("agent-again")).toContain("chat-rail-dot--pulse");
+    expect(rowOf("agent-seen").classList.contains("chat-rail-row--done")).toBe(false);
+  });
+
+  it("shows a clicked row's chat and tells the chat app the person saw it", () => {
+    unseen.noteChatPicked.mockClear();
+    const onPick = vi.fn<(chatId: string | null) => void>();
+    const rail = mount([chatRowFixture("agent-shown"), chatRowFixture("agent-done", { hasUnseenTurn: true })], {
+      selectedChatId: "agent-shown",
+      onPick,
+    });
+
+    rail.querySelector<HTMLElement>('[data-chat-id="agent-done"]')!.click();
+
+    expect(onPick).toHaveBeenCalledWith("agent-done");
+    expect(unseen.noteChatPicked).toHaveBeenCalledWith("agent-done");
+  });
+
+  it("takes the chat on screen as seen when its own row is clicked, leaving it on screen", () => {
+    unseen.noteChatPicked.mockClear();
+    const onPick = vi.fn<(chatId: string | null) => void>();
+    const rail = mount([chatRowFixture("agent-shown", { hasUnseenTurn: true })], {
+      selectedChatId: "agent-shown",
+      onPick,
+    });
+
+    rail.querySelector<HTMLElement>('[data-chat-id="agent-shown"]')!.click();
+
+    expect(onPick).not.toHaveBeenCalled();
+    expect(unseen.noteChatPicked).toHaveBeenCalledWith("agent-shown");
   });
 
   it("leaves idle and stopped chats an empty slot, and dims only the stopped row", () => {
@@ -441,6 +485,7 @@ describe("ChatRail delete", () => {
 
   it("takes a confirmed chat off the list before the chat app answers, and moves off it when it is on screen", () => {
     verbs.destroyChat.mockReturnValueOnce(new Promise<undefined>(() => undefined));
+    unseen.noteChatPicked.mockClear();
     const onPick = vi.fn<(chatId: string | null) => void>();
 
     deleteFromMenu(chatRailAttrsFixture({ rows: [first, second], selectedChatId: first.chatId, onPick }), first);
@@ -448,6 +493,8 @@ describe("ChatRail delete", () => {
     expect(withoutPendingDeletes([first, second])).toEqual([second]);
     expect(onPick).toHaveBeenCalledWith(second.chatId);
     expect(verbs.destroyChat).toHaveBeenCalledWith(first.chatId);
+    // The root moved to the next chat; the person did not pick it, so it is not seen.
+    expect(unseen.noteChatPicked).not.toHaveBeenCalled();
   });
 
   it("stays on the chat on screen when another one is deleted", () => {

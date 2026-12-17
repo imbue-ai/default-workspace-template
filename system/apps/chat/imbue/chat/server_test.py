@@ -200,6 +200,7 @@ from imbue.chat.testing import DiskFullStream
 from imbue.chat.testing import EventsReader
 from imbue.chat.testing import InlineExecutor
 from imbue.chat.testing import ONE_PIXEL_PNG
+from imbue.chat.testing import OWNER_VIEWER
 from imbue.chat.testing import RecordingGateway
 from imbue.chat.testing import RecordingMngrMessenger
 from imbue.chat.testing import VanishedAgentMngrMessenger
@@ -1180,20 +1181,26 @@ def test_reply_drafts_read_only_a_chat_a_page_streams_and_shows_focused(tmp_path
     chat_id = ChatId("looked-at-agent")
     try:
         state.get_or_create_watcher(agent_info)
-        state.agent_manager.record_presence(chat_id, _presence(1, PresenceState.VISIBLE, is_focused=True))
+        state.agent_manager.record_presence(
+            chat_id, _presence(1, PresenceState.VISIBLE, is_focused=True), OWNER_VIEWER
+        )
         # Shown and focused, but no page streams it.
         assert state.list_watched_agents() == []
 
         stream = state.event_queues.register(str(chat_id))
         assert [agent_id for _, agent_id, _ in state.list_watched_agents()] == ["looked-at-agent"]
 
-        state.agent_manager.record_presence(chat_id, _presence(2, PresenceState.VISIBLE, is_focused=False))
+        state.agent_manager.record_presence(
+            chat_id, _presence(2, PresenceState.VISIBLE, is_focused=False), OWNER_VIEWER
+        )
         assert state.list_watched_agents() == []
 
-        state.agent_manager.record_presence(chat_id, _presence(3, PresenceState.HIDDEN, is_focused=True))
+        state.agent_manager.record_presence(chat_id, _presence(3, PresenceState.HIDDEN, is_focused=True), OWNER_VIEWER)
         assert state.list_watched_agents() == []
 
-        state.agent_manager.record_presence(chat_id, _presence(4, PresenceState.VISIBLE, is_focused=True))
+        state.agent_manager.record_presence(
+            chat_id, _presence(4, PresenceState.VISIBLE, is_focused=True), OWNER_VIEWER
+        )
         state.event_queues.unregister(str(chat_id), stream)
         assert state.list_watched_agents() == []
     finally:
@@ -3184,13 +3191,14 @@ def _manager_with_capturing_prioritizer(writes: list[tuple[int, int]], pids: dic
 
 
 def _presence_body(
-    state: str, instance_id: str = "page-1", is_focused: bool = False, sequence: int = 1
+    state: str, instance_id: str = "page-1", is_focused: bool = False, sequence: int = 1, is_input: bool = False
 ) -> dict[str, Any]:
     return {
         "instance_id": instance_id,
         "client_id": "client-1",
         "state": state,
         "is_focused": is_focused,
+        "is_input": is_input,
         "sequence": sequence,
     }
 
@@ -3274,13 +3282,21 @@ def test_presence_endpoint_refuses_a_report_that_names_no_page_instance() -> Non
     assert writes == []
 
 
-def test_watchers_route_lists_the_pages_shown_and_focused_and_no_other() -> None:
+def test_watchers_route_lists_the_pages_someone_is_in_the_chat_through_and_no_other() -> None:
+    """Only a page shown, focused, and carrying its person's key or pointer press lately counts: one merely shown and
+    focused may have nobody at it (a sleeping laptop's brief wakes), so it suppresses no notification."""
     client = _client_with_tracked_chat([], "agent-c0ffee", 4242)
-    client.post("/api/chats/agent-c0ffee/presence", json=_presence_body("visible", "page-shown-blurred"))
+    client.post(
+        "/api/chats/agent-c0ffee/presence", json=_presence_body("visible", "page-shown-blurred", is_input=True)
+    )
     client.post("/api/chats/agent-c0ffee/presence", json=_presence_body("hidden", "page-hidden", is_focused=True))
+    client.post("/api/chats/agent-c0ffee/presence", json=_presence_body("visible", "page-unattended", is_focused=True))
     assert client.get("/api/chats/agent-c0ffee/watchers").get_json() == {"watched_by": []}
 
-    client.post("/api/chats/agent-c0ffee/presence", json=_presence_body("visible", "page-watching", is_focused=True))
+    client.post(
+        "/api/chats/agent-c0ffee/presence",
+        json=_presence_body("visible", "page-watching", is_focused=True, is_input=True),
+    )
     response = client.get("/api/chats/agent-c0ffee/watchers")
 
     assert response.status_code == 200
@@ -3302,7 +3318,12 @@ def test_watchers_route_refuses_an_id_that_is_not_an_agent_id() -> None:
     assert client.get("/api/chats/not-an-agent/watchers").status_code == 404
 
 
-def test_a_report_that_starts_someone_watching_marks_the_chat_read_in_the_app_once() -> None:
+def test_the_owners_first_touch_of_a_chat_marks_it_read_in_the_app_once_and_a_watched_page_alone_never_does() -> None:
+    """A page on screen and focused may have nobody at it (a sleeping laptop's brief wakes), so only a key or pointer
+    press in a visible page marks the chat read, and only the first in a while: the presses that follow it do not.
+    The app's notifications are the owner's, so a visitor's press reads nothing there, and the owner picking a chat
+    in the list reads it as their press would. A press that shows the owner a turn that finished while their page
+    was put away reads the chat too, though they came back too soon for it to be their first in a while."""
     gateway = RecordingGateway(status=200)
     with serve_app(gateway.application) as served:
         manager = AgentManager.build(
@@ -3312,7 +3333,7 @@ def test_a_report_that_starts_someone_watching_marks_the_chat_read_in_the_app_on
             ),
         )
         with manager._lock:
-            for agent_id in ("agent-c0ffee", "agent-beef01"):
+            for agent_id in ("agent-c0ffee", "agent-beef01", "agent-cafe02", "agent-cafe03", "agent-cafe04"):
                 manager._agents[agent_id] = AgentStateItem(
                     id=agent_id, name=agent_id, state="RUNNING", labels={"user_created": "true"}, work_dir=None
                 )
@@ -3325,18 +3346,56 @@ def test_a_report_that_starts_someone_watching_marks_the_chat_read_in_the_app_on
             )
             client.post(
                 "/api/chats/agent-c0ffee/presence",
-                json=_presence_body("visible", "page-1", is_focused=True, sequence=3),
+                json=_presence_body("visible", "page-1", is_focused=True, sequence=3, is_input=True),
             )
-            client.post("/api/chats/agent-c0ffee/presence", json=_presence_body("visible", "page-2", is_focused=True))
-            # The calls run one at a time in order, so once this second chat's lands nothing is left for the first.
+            client.post(
+                "/api/chats/agent-c0ffee/presence",
+                json=_presence_body("visible", "page-1", is_focused=True, sequence=4, is_input=True),
+            )
+            client.post(
+                "/api/chats/agent-c0ffee/presence",
+                json=_presence_body("visible", "page-2", is_focused=True, is_input=True),
+            )
             client.post("/api/chats/agent-beef01/presence", json=_presence_body("visible", "page-3", is_focused=True))
-            wait_for(lambda: len(gateway.received) >= 2, timeout=15.0, error_message="the read calls never arrived")
+            client.post(
+                "/api/chats/agent-beef01/presence",
+                json=_presence_body("visible", "page-5", is_focused=True, is_input=True),
+                headers=_identity_header(_VISITOR),
+            )
+            client.post(
+                "/api/chats/agent-cafe02/presence",
+                json=_presence_body("visible", "page-4", is_focused=True, is_input=True),
+            )
+            client.post(
+                "/api/chats/agent-cafe04/presence",
+                json=_presence_body("visible", "page-6", is_focused=True, sequence=1, is_input=True),
+            )
+            client.post("/api/chats/agent-cafe04/presence", json=_presence_body("hidden", "page-6", sequence=2))
+            manager._reply_stamps.record(ChatId("agent-cafe04"), time.time() + 60.0)
+            client.post(
+                "/api/chats/agent-cafe04/presence",
+                json=_presence_body("visible", "page-6", is_focused=True, sequence=3),
+            )
+            client.post(
+                "/api/chats/agent-cafe04/presence",
+                json=_presence_body("visible", "page-6", is_focused=True, sequence=4, is_input=True),
+            )
+            # The calls run one at a time in order, so once this last chat's lands nothing is left for the others.
+            assert client.post("/api/chats/agent-cafe03/seen").status_code == 200
+            wait_for(
+                lambda: bool(gateway.received) and "/agent-cafe03/" in gateway.received[-1].path,
+                timeout=15.0,
+                error_message="the read calls never arrived",
+            )
         finally:
             manager._imbue_studio_notifications.shutdown()
 
     assert [received.path for received in gateway.received] == [
         "/minds-api-proxy/api/v1/agents/agent-c0ffee/notifications/read",
-        "/minds-api-proxy/api/v1/agents/agent-beef01/notifications/read",
+        "/minds-api-proxy/api/v1/agents/agent-cafe02/notifications/read",
+        "/minds-api-proxy/api/v1/agents/agent-cafe04/notifications/read",
+        "/minds-api-proxy/api/v1/agents/agent-cafe04/notifications/read",
+        "/minds-api-proxy/api/v1/agents/agent-cafe03/notifications/read",
     ]
 
 
@@ -9196,7 +9255,11 @@ def test_a_mention_of_the_agent_from_a_room_reaches_the_main_chat_prefixed_until
     )
 
 
-def test_a_mention_of_a_person_in_a_room_is_pending_until_a_page_of_theirs_watches_it(tmp_path: Path) -> None:
+def test_a_mention_of_a_person_in_a_room_is_pending_until_they_touch_a_page_of_theirs_showing_it(
+    tmp_path: Path,
+) -> None:
+    """A page of theirs shown and focused may have nobody at it, so it leaves the mention; their key or pointer press
+    in it clears it."""
     app = _peopled_app(tmp_path, RecordingMngrMessenger())
     client = app.test_client()
 
@@ -9214,6 +9277,12 @@ def test_a_mention_of_a_person_in_a_room_is_pending_until_a_page_of_theirs_watch
         json=_presence_body("visible", "page-josh", is_focused=True),
         headers=_identity_header(_JOSH),
     )
+    assert client.get("/api/mentions/pending", headers=_identity_header(_JOSH)).get_json()["mentions"] == pending
+    client.post(
+        f"/api/chats/{_LOUNGE_ID}/presence",
+        json=_presence_body("visible", "page-josh", is_focused=True, sequence=2, is_input=True),
+        headers=_identity_header(_JOSH),
+    )
     assert client.get("/api/mentions/pending", headers=_identity_header(_JOSH)).get_json()["mentions"] == []
 
 
@@ -9222,7 +9291,7 @@ def test_an_owner_page_under_the_owner_key_reads_and_clears_a_mention_recorded_u
 ) -> None:
     """A mention is recorded under the roster's key for the owner (``user:<id>`` on a shared workspace) while an
     owner page whose header carries no user id asks under ``owner`` (the multiplayer spec, S12): both of the
-    owner's keys are read, and looking at the chat clears under both."""
+    owner's keys are read, and touching the chat clears under both."""
     app = _peopled_app(tmp_path, RecordingMngrMessenger())
     client = app.test_client()
     state = state_of(app)
@@ -9237,11 +9306,69 @@ def test_an_owner_page_under_the_owner_key_reads_and_clears_a_mention_recorded_u
     assert client.get("/api/mentions/pending", headers=_identity_header(_VISITOR)).get_json()["mentions"] == []
     client.post(
         f"/api/chats/{_LOUNGE_ID}/presence",
-        json=_presence_body("visible", "page-owner", is_focused=True),
+        json=_presence_body("visible", "page-owner", is_focused=True, is_input=True),
         headers=anonymous_owner,
     )
     assert client.get("/api/mentions/pending", headers=anonymous_owner).get_json()["mentions"] == []
     assert client.get("/api/mentions/pending", headers=_identity_header(_JOSH)).get_json()["mentions"] == []
+
+
+def _unseen_chat_ids(client: FlaskClient, headers: dict[str, str]) -> list[str]:
+    return client.get("/api/chats/unseen", headers=headers).get_json()["chat_ids"]
+
+
+def test_a_finished_turn_is_unseen_by_each_person_until_they_see_it_and_a_page_on_screen_is_not_seeing(
+    tmp_path: Path,
+) -> None:
+    """Done marks are each person's: a turn that finished is unseen by the owner and by a visitor who had reached the
+    chat app before it, until each sees it. Their page shown and focused is not seeing it; their key or pointer press
+    in it is, under both of the owner's keys, and so is picking the chat in the list. One person seeing it leaves it
+    unseen by the other."""
+    app = _peopled_app(tmp_path, RecordingMngrMessenger())
+    client = app.test_client()
+    owner = _identity_header(_JOSH)
+    anonymous_owner = {IDENTITY_HEADER: '{"owner": true}'}
+    visitor = _identity_header(_VISITOR)
+    assert _unseen_chat_ids(client, visitor) == []
+    state_of(app).agent_manager._reply_stamps.record(ChatId(_LOUNGE_ID), time.time() + 60.0)
+
+    assert _unseen_chat_ids(client, owner) == [_LOUNGE_ID]
+    assert _unseen_chat_ids(client, visitor) == [_LOUNGE_ID]
+    client.post(
+        f"/api/chats/{_LOUNGE_ID}/presence",
+        json=_presence_body("visible", "page-owner", is_focused=True),
+        headers=owner,
+    )
+    assert _unseen_chat_ids(client, owner) == [_LOUNGE_ID]
+
+    client.post(
+        f"/api/chats/{_LOUNGE_ID}/presence",
+        json=_presence_body("visible", "page-owner", is_focused=True, sequence=2, is_input=True),
+        headers=owner,
+    )
+    assert _unseen_chat_ids(client, owner) == []
+    assert _unseen_chat_ids(client, anonymous_owner) == []
+    assert _unseen_chat_ids(client, visitor) == [_LOUNGE_ID]
+
+    assert client.post(f"/api/chats/{_LOUNGE_ID}/seen", headers=visitor).status_code == 200
+    assert _unseen_chat_ids(client, visitor) == []
+
+
+def test_a_turn_that_finished_before_a_person_first_reached_the_chat_app_is_not_theirs_to_have_missed(
+    tmp_path: Path,
+) -> None:
+    """A person new to the workspace starts with no done marks for what finished before they came; a turn that
+    finishes after is theirs to see."""
+    app = _peopled_app(tmp_path, RecordingMngrMessenger())
+    client = app.test_client()
+    visitor = _identity_header(_VISITOR)
+    reply_stamps = state_of(app).agent_manager._reply_stamps
+    reply_stamps.record(ChatId(_LOUNGE_ID), time.time() - 1.0)
+
+    assert _unseen_chat_ids(client, visitor) == []
+
+    reply_stamps.record(ChatId(_LOUNGE_ID), time.time() + 60.0)
+    assert _unseen_chat_ids(client, visitor) == [_LOUNGE_ID]
 
 
 def test_destroying_a_room_drops_its_mentions_from_everyones_file(tmp_path: Path) -> None:

@@ -241,6 +241,7 @@ from imbue.chat.recurring_chats import RecurringChatsFile
 from imbue.chat.recurring_chats import RecurringChatsStore
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.chat.secret_requests import SecretRequestStore
+from imbue.chat.seen import SeenStore
 from imbue.chat.server import create_application
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.state import ChatAppState
@@ -249,9 +250,11 @@ from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
 from imbue.chat.testing import CONTINUE_CHAT_TEMPLATE_PATH
 from imbue.chat.testing import EventsReader
+from imbue.chat.testing import OWNER_VIEWER
 from imbue.chat.testing import RecordingGateway
 from imbue.chat.testing import RecordingMngrMessenger
 from imbue.chat.testing import ScriptedMngr
+from imbue.chat.testing import VISITOR_VIEWER
 from imbue.chat.testing import block_onboarding_markers
 from imbue.chat.testing import build_temporary_secret_request_store
 from imbue.chat.testing import build_test_state
@@ -6196,7 +6199,7 @@ def test_agent_removed_event_drops_pending_permissions_and_presence(
     agent_manager._handle_observe_event(make_agent_state_event(agent))
     with agent_manager._lock:
         agent_manager._pending_permission_ids_by_agent[str_id] = {"evt-1"}
-    agent_manager.record_presence(ChatId(str_id), _visible_report())
+    agent_manager.record_presence(ChatId(str_id), _visible_report(), OWNER_VIEWER)
     assert agent_manager.has_pending_permission(ChatId(str_id))
     assert agent_manager._oom_prioritizer._presence.is_open(ChatId(str_id))
 
@@ -7073,6 +7076,73 @@ def test_a_finished_turn_stamps_the_chat_as_last_active_even_when_no_page_watche
 
         manager.remove_agent("agent-1")
         assert MessageStampStore(path=reply_stamps_path, key=REPLY_STAMPS_KEY).read() == {}
+    finally:
+        manager.stop()
+
+
+def _presence_of(
+    state: PresenceState, sequence: int, is_input: bool = False, instance_id: str = "page-1"
+) -> PresenceReport:
+    return PresenceReport(
+        instance_id=instance_id,
+        client_id="client-1",
+        state=state,
+        is_focused=state is PresenceState.VISIBLE,
+        is_input=is_input,
+        sequence=sequence,
+    )
+
+
+def _run_one_turn(manager: AgentManager, state_dir: Path) -> None:
+    """A turn of agent-1 as its ``active`` marker shows it: started, then ended."""
+    (state_dir / "active").touch()
+    manager._recompute_activity_state("agent-1", broadcast_on_change=False)
+    (state_dir / "active").unlink()
+    manager._recompute_activity_state("agent-1", broadcast_on_change=False)
+
+
+def test_a_turn_ending_while_its_person_is_in_the_chat_is_seen_and_one_ending_with_nobody_there_waits_for_them(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A turn that ends while the owner pressed a key in a visible page of the chat lately is seen as it ends. One
+    that ends with their page in the background, or with only a visitor in the chat, is unseen by them until they
+    see it. What they have seen is kept on disk, and goes with the chat."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    seen_root = tmp_path / "seen"
+    manager = AgentManager.build(broadcaster, seen=SeenStore(root=seen_root, clock=lambda: 0.0))
+    chat_id = ChatId("agent-1")
+    state_dir = tmp_path / "agents" / "agent-1"
+    state_dir.mkdir(parents=True)
+    try:
+        seed_agent_state(manager, "agent-1", name="Chat-1", state="WAITING")
+        manager._ensure_activity_tracking("agent-1")
+        manager.record_presence(chat_id, _presence_of(PresenceState.VISIBLE, 1, is_input=True), OWNER_VIEWER)
+        _run_one_turn(manager, state_dir)
+        assert manager.unseen_chat_ids(OWNER_VIEWER) == ()
+
+        manager.record_presence(chat_id, _presence_of(PresenceState.HIDDEN, 2), OWNER_VIEWER)
+        manager.record_presence(
+            chat_id, _presence_of(PresenceState.VISIBLE, 1, is_input=True, instance_id="page-9"), VISITOR_VIEWER
+        )
+        _run_one_turn(manager, state_dir)
+        assert manager.unseen_chat_ids(OWNER_VIEWER) == (chat_id,)
+        assert manager.unseen_chat_ids(VISITOR_VIEWER) == ()
+
+        manager.record_presence(chat_id, _presence_of(PresenceState.VISIBLE, 3, is_input=True), OWNER_VIEWER)
+        manager.note_chat_seen(chat_id, OWNER_VIEWER, is_read_told=False)
+        assert manager.unseen_chat_ids(OWNER_VIEWER) == ()
+
+        (snapshot,) = manager.get_chat_snapshots()
+        replied = snapshot.last_active_at
+        assert replied is not None
+        reread = SeenStore(root=seen_root, clock=lambda: 0.0)
+        assert reread.unseen_chat_ids(OWNER_VIEWER, {chat_id: replied}) == ()
+        assert reread.unseen_chat_ids(OWNER_VIEWER, {chat_id: replied + 1.0}) == (chat_id,)
+
+        manager.remove_agent("agent-1")
+        assert SeenStore(root=seen_root, clock=lambda: 0.0).unseen_chat_ids(OWNER_VIEWER, {chat_id: replied}) == (
+            chat_id,
+        )
     finally:
         manager.stop()
 
@@ -8729,7 +8799,7 @@ def test_an_archived_members_removal_leaves_its_chats_records_and_transcripts_st
     evicted: list[str] = []
     manager.set_watcher_eviction_callback(evicted.append)
     try:
-        manager.record_presence(ChatId(first), _visible_report())
+        manager.record_presence(ChatId(first), _visible_report(), OWNER_VIEWER)
         manager.remove_agent(first)
         # The chat's per-chat state (its presence, here) belongs to the chat, not the member.
         assert manager._oom_prioritizer._presence.is_open(ChatId(first))
@@ -8975,7 +9045,7 @@ def test_removing_an_archived_member_through_the_observe_stream_keeps_the_chat(
 ) -> None:
     manager, _store, first, second = _recorded_chat(broadcaster)
     try:
-        manager.record_presence(ChatId(first), _visible_report())
+        manager.record_presence(ChatId(first), _visible_report(), OWNER_VIEWER)
         manager._handle_observe_event(make_agent_state_event(_agent_details("Chat-1", agent_id=MngrAgentId(second))))
         first_details = _agent_details(
             f"archived-1-Chat-1-{first}", agent_id=MngrAgentId(first), state=AgentLifecycleState.STOPPED
@@ -12074,8 +12144,8 @@ def test_a_room_is_never_starred_or_fallen_to_as_the_main_chat(
 
 
 def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_its_watchers() -> None:
-    """The first refused reply posts one notification as the chat's own agent, carrying the pages watching the chat;
-    the run's later refusals post nothing, and a refusal after a reply that went through posts again."""
+    """The first refused reply posts one notification as the chat's own agent, carrying the pages someone is in the
+    chat through; the run's later refusals post nothing, and a refusal after a reply that went through posts again."""
     gateway = RecordingGateway(status=200)
     chat_id = ChatId("agent-5e1f00")
     refused = [{"type": "assistant_message", "content": "Please run /login", "is_auth_error": True}]
@@ -12095,8 +12165,10 @@ def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_
                     client_id="client-1",
                     state=PresenceState.VISIBLE,
                     is_focused=True,
+                    is_input=True,
                     sequence=1,
                 ),
+                OWNER_VIEWER,
             )
             manager.report_sign_in_failures(chat_id, refused)
             manager.report_sign_in_failures(chat_id, refused)
@@ -15445,6 +15517,7 @@ def test_reply_drafts_read_a_next_agent_only_once_the_chats_transcript_holds_it(
         PresenceReport(
             instance_id="page-1", client_id="client-1", state=PresenceState.VISIBLE, is_focused=True, sequence=1
         ),
+        OWNER_VIEWER,
     )
     archive = f"rename {chat.chat_id} archived-1-"
     mngr.hold("archive", archive)
