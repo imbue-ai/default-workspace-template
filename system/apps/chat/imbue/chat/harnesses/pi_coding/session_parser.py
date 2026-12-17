@@ -47,11 +47,15 @@ from imbue.chat.harnesses.tool_output import error_snippet
 from imbue.chat.harnesses.tool_output import is_pure_tk_lifecycle_command
 from imbue.chat.harnesses.tool_output import is_tk_lifecycle_anywhere
 from imbue.chat.harnesses.tool_output import stamp_echoed_requests
+from imbue.chat.harnesses.tool_output import stamp_memory_files
 from imbue.chat.harnesses.tool_output import tk_stamp
 
 # pi's own message for the ChatGPT backend's `usage_limit_reached` (pi-ai 0.87.1), thrown in place of the
 # provider's body.
 _CHATGPT_USAGE_LIMIT_RE: Final[re.Pattern[str]] = re.compile(r"hit your chatgpt usage limit", re.IGNORECASE)
+
+# pi's tools that only read files: reading a memory does not name it for the memory recorder.
+_READ_ONLY_TOOL_NAMES: Final[frozenset[str]] = frozenset({"read", "grep", "find", "ls"})
 
 # "common" here means the normalized/common event *form*, not the on-disk common-transcript
 # file (which we do NOT read). Nothing in the pipeline branches on this string.
@@ -107,6 +111,8 @@ def _labelled_tool_call(block: dict[str, Any]) -> dict[str, Any]:
     # itself, so that one command is stamped resident.
     if command is not None and is_tk_lifecycle_anywhere(command):
         tool_call["tk_command"] = command
+    if tool_name not in _READ_ONLY_TOOL_NAMES:
+        stamp_memory_files(tool_call, raw_input)
     return tool_call
 
 

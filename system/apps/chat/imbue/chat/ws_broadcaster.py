@@ -188,6 +188,12 @@ class WebSocketBroadcaster(MutableModel):
         so a page showing the chat reads them again."""
         self.broadcast({"type": "suggestions_updated", "chat_id": chat_id})
 
+    def broadcast_memory_changes_updated(self) -> None:
+        """Broadcast a memory_changes_updated event: an agent's memory change was recorded, or the notes changed, so
+        every page reads the memory changes of the chats it shows again. It names no chat, since one edit can touch
+        the cards of several."""
+        self.broadcast({"type": "memory_changes_updated"})
+
     def broadcast_provisional_chat_completed(
         self,
         chat_id: ChatId,

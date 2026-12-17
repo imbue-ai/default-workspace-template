@@ -16,6 +16,7 @@ from imbue.chat.harnesses.tool_output import find_secret_request
 from imbue.chat.harnesses.tool_output import is_pure_tk_lifecycle_command
 from imbue.chat.harnesses.tool_output import is_secret_request_call
 from imbue.chat.harnesses.tool_output import is_tk_lifecycle_anywhere
+from imbue.chat.harnesses.tool_output import memory_files_named
 from imbue.chat.harnesses.tool_output import stamp_echoed_requests
 
 # the two tk rules, and the asymmetry between them
@@ -124,3 +125,36 @@ def test_the_two_echoed_shapes_are_told_apart_and_stamped_side_by_side() -> None
     untouched: dict[str, object] = {}
     stamp_echoed_requests(untouched, "plain output with a {brace} and no request")
     assert untouched == {}
+
+
+# the memory files a tool call names
+
+
+def test_a_memory_file_named_by_its_full_path_is_stamped() -> None:
+    raw_input = json.dumps({"file_path": "/home/user/workspace/data/memories/tea.md", "content": "Likes tea"})
+    assert memory_files_named(raw_input) == ("tea.md",)
+
+
+def test_the_bare_names_after_a_cd_into_the_memory_folder_are_stamped_in_order() -> None:
+    raw_input = json.dumps({"command": "cd data/memories && cat > tea.md && echo x >> MEMORY.md"})
+    assert memory_files_named(raw_input) == ("tea.md", "MEMORY.md")
+
+
+def test_a_codex_patch_adding_a_memory_file_is_stamped() -> None:
+    raw_input = "*** Begin Patch\n*** Add File: data/memories/tea.md\n+Likes tea\n*** End Patch"
+    assert memory_files_named(raw_input) == ("tea.md",)
+
+
+def test_a_markdown_file_outside_the_memory_folder_is_not_stamped() -> None:
+    assert memory_files_named(json.dumps({"command": "cat docs/tea.md"})) == ()
+    assert memory_files_named(json.dumps({"file_path": "data/memories/notes/tea.md"})) == ()
+
+
+def test_the_notes_a_saved_note_mentions_in_its_text_are_not_stamped() -> None:
+    raw_input = json.dumps({"file_path": "data/memories/tea.md", "content": "Likes tea; see other.md"})
+    assert memory_files_named(raw_input) == ("tea.md",)
+
+
+def test_a_cd_in_one_argument_names_nothing_in_another() -> None:
+    raw_input = json.dumps({"command": "cd data/memories && cat > tea.md", "description": "Save other.md"})
+    assert memory_files_named(raw_input) == ("tea.md",)

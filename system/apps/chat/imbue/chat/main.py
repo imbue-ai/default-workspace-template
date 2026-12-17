@@ -11,6 +11,8 @@ from types import FrameType
 from typing import Final
 
 import httpx
+from agent_memory.folder import MemoryFolder
+from agent_memory.paths import paths_from_environment
 from app_manifest.primitives import AppUrl
 from app_manifest.registry import register_app
 from flask import Flask
@@ -52,6 +54,7 @@ from imbue.chat.harnesses.registry import build_one_shot_completion
 from imbue.chat.lounge import LoungeKeeper
 from imbue.chat.main_chat import MAIN_CHAT_FILENAME
 from imbue.chat.main_chat import MainChatStore
+from imbue.chat.memory_recorder import MemoryRecorder
 from imbue.chat.mentions import MENTIONS_DIRNAME
 from imbue.chat.mentions import MentionStore
 from imbue.chat.message_stamps import MessageStampStore
@@ -241,6 +244,8 @@ def build_production_state(
         connector_choice=ConnectorChoiceStore(path=data_dir / CONNECTOR_CHOICE_FILENAME),
         tray_feed=tray_feed,
         lounge=lounge,
+        # The workspace's own memory folder, which a secondary chat only reads: verification writes nothing there.
+        memory_folder=MemoryFolder(paths=paths_from_environment(), is_read_only=is_secondary),
     )
     # Eviction wiring: the state drops what an agent holds resident -- the transcript,
     # watch thread, and inotify watches -- when the manager sees it destroyed (the whole
@@ -259,10 +264,29 @@ def build_production_state(
     agent_manager.set_switch_publisher(
         lambda chat_id, retiring_seq, append_successor: publish_switch(state, chat_id, retiring_seq, append_successor)
     )
-    # A secondary's chats are the live chat's, which works out their suggestions.
+    # A secondary's chats are the live chat's, which works out their suggestions and records their memory changes.
     if not is_secondary:
         install_suggestion_generator(state, build_one_shot_completion, DaemonThreadExecutor())
+        install_memory_recorder(state)
     return state
+
+
+def install_memory_recorder(state: ChatAppState) -> None:
+    """Give the app what records each change an agent makes to the memory notes in the chat that made it; ``main``
+    starts it.
+
+    It is built once the state exists because it reads the current turn of each chat mid-turn through the state's
+    watchers, and watches the folder through the state's observer.
+    """
+    agent_manager = state.agent_manager
+    state.memory_recorder = MemoryRecorder(
+        folder=state.memory_folder,
+        list_agents=agent_manager.get_agents,
+        chat_of_agent=agent_manager.chat_id_of_agent,
+        read_tail_events=lambda chat_id, limit: read_chat_tail_events(state, chat_id, limit),
+        broadcast_memory_changes_updated=state.broadcaster.broadcast_memory_changes_updated,
+        watch_observer=state.watch_observer,
+    )
 
 
 def install_suggestion_generator(
@@ -408,6 +432,8 @@ def main() -> None:
             atexit.register(is_stopping.set)
             start_opening_welcome_chat_owed_from_first_boot(state.agent_manager, Path.cwd(), is_stopping)
         state.start_reply_draft_publisher()
+        if state.memory_recorder is not None:
+            state.memory_recorder.start()
         if state.lounge is not None:
             state.lounge.start(state.roster)
         if state.tray_feed is not None:

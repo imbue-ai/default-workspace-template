@@ -17,6 +17,7 @@ import { fetchOrNotAnswered, postJson, readResponseFailure } from "@imbue/worksp
 import type { RequestKind } from "@imbue/workspace-ui/src/models/failure";
 import { loadAccounts } from "./Providers";
 import { rereadChatSettings } from "./ChatSettings";
+import { rereadMemoryChanges } from "./MemoryChanges";
 
 /** The tool call a chat's agent is running (the backend's ``RunningToolCall``): the latest call of its current turn
  *  with no result yet, in its own conversation. */
@@ -286,6 +287,9 @@ type WsEvent =
   | { type: "accounts_updated" }
   | { type: "settings_updated" }
   | { type: "suggestions_updated"; chat_id: string }
+  // An agent's memory change was recorded, or the notes changed; it names no chat, since one edit can touch cards in
+  // several.
+  | { type: "memory_changes_updated" }
   | { type: "held_send_failed"; chat_id: string; message_id: string; detail: string; kind: string };
 
 /** Notified when a message the chat app held while its agent came up never reached the agent: the chat, the message's
@@ -373,12 +377,12 @@ function connect(): void {
     connected = true;
     console.info("[chat-ws] connected");
     reconnectBackoff.reset();
-    // A change to the account list, to the settings, or to someone's pending mentions, while the socket was down
-    // was pushed to no one.
+    // A change made while the socket was down was pushed to no one.
     if (hasConnectedBefore) {
       rereadAccounts();
       rereadChatSettings();
       notifyMentionsUpdated();
+      rereadMemoryChanges();
     }
     hasConnectedBefore = true;
     // The app replays what it holds (its provisional chats, then its chat list) on every
@@ -447,6 +451,9 @@ function handleEvent(event: WsEvent): void {
       break;
     case "suggestions_updated":
       for (const listener of suggestionsUpdatedListeners) listener(event.chat_id);
+      break;
+    case "memory_changes_updated":
+      rereadMemoryChanges();
       break;
     case "mentions_updated":
       notifyMentionsUpdated();

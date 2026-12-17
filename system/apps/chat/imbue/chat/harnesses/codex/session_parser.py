@@ -86,6 +86,7 @@ from imbue.chat.harnesses.tool_output import error_snippet
 from imbue.chat.harnesses.tool_output import is_pure_tk_lifecycle_command
 from imbue.chat.harnesses.tool_output import is_tk_lifecycle_anywhere
 from imbue.chat.harnesses.tool_output import stamp_echoed_requests
+from imbue.chat.harnesses.tool_output import stamp_memory_files
 from imbue.chat.harnesses.tool_output import tk_stamp
 from imbue.imbue_common.mutable_model import MutableModel
 
@@ -359,6 +360,7 @@ def _labelled_tool_call(call_id: str, tool_name: str, raw_input: str) -> dict[st
     tk_commands = [command for command in shell_commands(tool_name, raw_input) if is_tk_lifecycle_anywhere(command)]
     if tk_commands:
         tool_call["tk_command"] = "\n".join(tk_commands)
+    stamp_memory_files(tool_call, raw_input)
     return tool_call
 
 

@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from agent_memory.folder import MemoryFolder
 from flask import Flask
 from flask import current_app
 from loguru import logger
@@ -41,6 +42,7 @@ from imbue.chat.harnesses.room.transcript import is_workspace_agent_turn
 from imbue.chat.harnesses.session_watcher import AgentSessionWatcher
 from imbue.chat.harnesses.session_watcher import TranscriptLoader
 from imbue.chat.lounge import LoungeKeeper
+from imbue.chat.memory_recorder import MemoryRecorder
 from imbue.chat.mention_parser import mentioned_people
 from imbue.chat.mentions import MentionHandler
 from imbue.chat.mentions import MentionStore
@@ -163,6 +165,15 @@ class ChatAppState(MutableModel):
     lounge: LoungeKeeper | None = Field(
         default=None,
         description="Makes the Lounge when it is needed; None for a secondary chat, which creates nothing",
+    )
+    memory_folder: MemoryFolder = Field(
+        description="The agents' memory notes and the record of their changes, which the memory cards show and edit; "
+        "read-only in a secondary chat, which changes nothing"
+    )
+    memory_recorder: MemoryRecorder | None = Field(
+        default=None,
+        description="Records each change an agent makes to the memory notes in the chat that made it; None where "
+        "nothing is recorded (a secondary chat, whose chats are the live chat's)",
     )
     watchers: dict[str, AgentSessionWatcher] = {}
     watch_observer: SharedWatchObserver = Field(
@@ -575,6 +586,8 @@ class ChatAppState(MutableModel):
             self.chat_namer.stop()
         if self.suggestion_generator is not None:
             self.suggestion_generator.stop()
+        if self.memory_recorder is not None:
+            self.memory_recorder.stop()
         if self._reply_draft_publisher is not None:
             self._reply_draft_publisher.stop()
         if self.lounge is not None:

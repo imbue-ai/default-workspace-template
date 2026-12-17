@@ -130,7 +130,7 @@ class ConversationEnd(FrozenModel):
 
 
 @pure
-def _is_turn_of_the_conversation(user_message: Mapping[str, Any]) -> bool:
+def is_turn_of_the_conversation(user_message: Mapping[str, Any]) -> bool:
     """Whether a user message opens a new stretch of the transcript as the page draws it, so a reply before it is
     no longer the chat's last word."""
     return user_message.get("display") not in _UNSEEN_USER_MESSAGE_DISPLAYS
@@ -202,7 +202,7 @@ def read_conversation_end(events: Sequence[Mapping[str, Any]]) -> ConversationEn
                     earlier_turns=conversation_turns(events[:index]),
                 )
             case "user_message":
-                if _is_turn_of_the_conversation(event):
+                if is_turn_of_the_conversation(event):
                     return None
             case _:
                 pass

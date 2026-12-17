@@ -55,6 +55,8 @@ import pexpect
 import pytest
 import simple_websocket
 import tomlkit
+from agent_memory.folder import MemoryFolder
+from agent_memory.paths import paths_under_repo_root
 from app_manifest.testing import write_app_manifest
 from chat_background_tasks import markers
 from chat_background_tasks.markers import TaskSource
@@ -1500,6 +1502,7 @@ def build_test_state(
     chat_namer: ChatNamer | None = None,
     authors: AuthorStore | None = None,
     mentions: MentionStore | None = None,
+    memory_folder: MemoryFolder | None = None,
 ) -> ChatAppState:
     """Build a `ChatAppState` for tests, injecting fakes where provided.
 
@@ -1547,6 +1550,13 @@ def build_test_state(
         # The tray's feed goes to the shell given (a fake records it); a disconnected one drops it.
         tray_feed=tray_feed,
         lounge=lounge,
+        # Never the checkout's own data/memories: a test that reads or writes the notes injects a folder in its
+        # tmp_path. Read-only in a secondary state, as in production.
+        memory_folder=memory_folder
+        if memory_folder is not None
+        else MemoryFolder(
+            paths=paths_under_repo_root(Path(tempfile.mkdtemp(prefix="chat-memory-"))), is_read_only=is_secondary
+        ),
     )
     if tray_feed is not None:
         manager.set_chats_updated_listener(tray_feed.report_chats)
