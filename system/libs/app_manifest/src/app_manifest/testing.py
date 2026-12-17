@@ -348,9 +348,9 @@ def built_app_contract_source() -> str:
     return SHELL_APP_CONTRACT_PATH.read_text()
 
 
-# The checkout this file is in (``system/libs/app_manifest/src/app_manifest/testing.py``), which a user-built app's
-# environment installs app-manifest from, by path.
-_CHECKOUT_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
+# The checkout this file is in, which a user-built app's environment installs app-manifest from, by path and editable.
+_PATH_IN_CHECKOUT: Final[Path] = Path("system/libs/app_manifest/src/app_manifest/testing.py")
+_CHECKOUT_ROOT: Final[Path] = Path(__file__).resolve().parents[len(_PATH_IN_CHECKOUT.parts) - 1]
 _SHELL_MODULE_PATH_BY_ROUTE: Final[Mapping[str, Path]] = {
     APP_CONTRACT_ROUTE: SHELL_APP_CONTRACT_PATH,
     CONTEXT_MENU_ROUTE: SHELL_CONTEXT_MENU_PATH,
@@ -363,6 +363,12 @@ def built_shell_modules() -> Callable[[str], bytes]:
     ``monkeypatch.setattr(shell_modules, "fetch_from_shell", built_shell_modules())``. Reads the build here, in the
     test, and fails the test, naming the build to run, when it is missing: the app calls the stand-in from its
     server's thread, where a failure would only answer the page with an error."""
+    if (_CHECKOUT_ROOT / _PATH_IN_CHECKOUT).resolve() != Path(__file__).resolve():
+        pytest.fail(
+            f"app_manifest.testing is imported from {Path(__file__).resolve()}, not from a checkout, so it cannot find "
+            "the checkout's build of the shell. Install app-manifest editable from the checkout: "
+            '`app-manifest = { path = "../../libs/app_manifest", editable = true }` under [tool.uv.sources].'
+        )
     missing = [
         str(_CHECKOUT_ROOT / path)
         for path in _SHELL_MODULE_PATH_BY_ROUTE.values()
