@@ -15,8 +15,10 @@ dependencies = [
     "workspace-layout",
     # The preview frame asks the chat app whether the chat rebuilding what it shows is still busy,
     "chat-background-tasks",
-    # and is a Flask server that serves the workspace's themes, colour and fonts.
+    # and is a Flask server that serves the workspace's themes, colour and fonts,
     "flask>=3.0",
+    # and the page kit, through the app SDK.
+    "imbue-app-sdk",
     "werkzeug>=3.0",
     "workspace-themes",
 ]
