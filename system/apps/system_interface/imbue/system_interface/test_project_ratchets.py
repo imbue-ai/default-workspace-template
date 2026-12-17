@@ -97,8 +97,8 @@ def _forbidden_imports(source_file: Path, package_root: Path = _PACKAGE_ROOT) ->
     return {name for name in _imported_module_names(source_file, package_root) if _is_forbidden(name)}
 
 
-def test_the_shell_imports_neither_mngr_nor_the_chat_app() -> None:
-    """Every non-test module of the shell imports nothing under ``imbue.mngr*`` or ``imbue.chat``."""
+def test_the_shell_imports_neither_mngr_nor_the_chat_or_inbox_app() -> None:
+    """Every non-test module of the shell imports nothing under ``imbue.mngr*``, ``imbue.chat`` or ``inbox_app``."""
     offenders = sorted(
         f"{source_file.relative_to(_PACKAGE)}: {module_name}"
         for source_file in _PACKAGE.rglob("*.py")
