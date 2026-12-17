@@ -326,6 +326,23 @@ describe("bootstrap", () => {
     ]);
   });
 
+  it("says it has landed only once the deep link's launch has opened its window", async () => {
+    const store = makeStore();
+    let answerLaunch: () => void = () => undefined;
+    api.launchGate = new Promise((resolve) => {
+      answerLaunch = resolve;
+    });
+    const started = store.start({ desktopId: null, open: null, launch: { app: "notes", launch: "new" } });
+    await settle();
+    expect(store.getState().activeDesktopId).toBe("home");
+    expect(store.isLanded()).toBe(false);
+
+    answerLaunch();
+    await started;
+    expect(store.isLanded()).toBe(true);
+    expect(api.calls).toContain("openWindow:home:notes:/new:new");
+  });
+
   it("re-reports the client state when the socket reconnects, and takes the layout written while it was down", async () => {
     const store = await startedStore();
     socket.deliver().onConnected();

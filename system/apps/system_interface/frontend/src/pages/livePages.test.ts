@@ -109,6 +109,8 @@ let pagesFirstConversation: { isPending: boolean; isSaidByPage: boolean; isTourA
 let tourStarts = 0;
 /** What the layers said, each time they said it, of whether any page holds the avatar out of sight. */
 let pagesAvatarHeld: boolean[] = [];
+/** For each of those, whether a page's word since its load brought it. */
+let avatarHoldWordsSaid: boolean[] = [];
 /** The flights the pages asked the layer for, from boxes in the shell's viewport; and whether the layer takes them. */
 let avatarFlights: PageBox[] = [];
 let isAvatarFlightTaken = true;
@@ -119,7 +121,10 @@ const PAGE_OPTIONS: LivePagesOptions = {
   protocol: "http:",
   showCoachCard: (text, place) => coachCards.push([text, place]),
   notePagesAgentWorking: (isWorking) => pagesAgentWorking.push(isWorking),
-  notePagesAvatarHeld: (isHeld) => pagesAvatarHeld.push(isHeld),
+  notePagesAvatarHeld: (isHeld, isSaidByPage) => {
+    pagesAvatarHeld.push(isHeld);
+    avatarHoldWordsSaid.push(isSaidByPage);
+  },
   flyAvatar: (from) => {
     avatarFlights.push(from);
     return isAvatarFlightTaken;
@@ -359,6 +364,7 @@ beforeEach(async () => {
   pagesFirstConversation = [];
   tourStarts = 0;
   pagesAvatarHeld = [];
+  avatarHoldWordsSaid = [];
   avatarFlights = [];
   isAvatarFlightTaken = true;
   tourTargets = [];
@@ -1962,6 +1968,17 @@ describe("the contract", () => {
     messageFromPage("win-2", { type: SHELL_AVATAR_HOLD, isHeld: false });
 
     expect(pagesAvatarHeld).toEqual([false, true, true, true, false]);
+  });
+
+  it("passes on a page's first word since its load even when it holds nothing, and that word again only after a load", () => {
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: false });
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: false });
+    expect(pagesAvatarHeld).toEqual([false, false]);
+    expect(avatarHoldWordsSaid).toEqual([false, true]);
+
+    load("win-1");
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: false });
+    expect(avatarHoldWordsSaid).toEqual([false, true, true]);
   });
 
   it("drops a shell:avatar-hold that carries no boolean", () => {

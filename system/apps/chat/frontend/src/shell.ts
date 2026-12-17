@@ -106,13 +106,16 @@ export function reportAgentWorking(isWorking: boolean): void {
   getShellConnection()?.agentWorking(isWorking);
 }
 
-// What this page last told the shell of holding the workspace's avatar out of sight. No to begin with, which is what a
-// shell that has not heard from a page takes it to say.
-let isAvatarHoldReported = false;
+// What this page last told the shell of holding the workspace's avatar out of sight; null until it has said anything.
+let isAvatarHoldReported: boolean | null = null;
 
 /** Tell the shell whether this page holds the workspace's avatar out of sight, drawing the agent's character itself
- *  (the first-run welcome), when that has changed since the shell was last told. */
+ *  (the first-run welcome): the first time, whatever it says, and after that when it has changed. */
 export function reportAvatarHold(isHeld: boolean): void {
+  // A framed page counts as off screen until it is told shown, by the shell or the chat root framing it, so a first no
+  // before then could be wrong, and would show the avatar for a moment to a shell that keeps it unseen until a page's
+  // first word.
+  if (isAvatarHoldReported === null && !isHeld && !isShownKnown) return;
   if (isHeld === isAvatarHoldReported) return;
   isAvatarHoldReported = isHeld;
   getShellConnection()?.avatarHold(isHeld);
@@ -149,6 +152,9 @@ export function askAvatarFlight(box: PageBox, onAnswer: (isTaken: boolean) => vo
 // Whether the shell says this page is on screen: true until told otherwise on a top-level
 // visit, and false from the moment a framed page connects, until the shell says shown.
 let isShown = true;
+// Whether the page knows if it is on screen: at once on a top-level visit, and for a framed page once it has been told
+// shown or hidden, by the shell or the chat root framing it.
+let isShownKnown = true;
 
 /** Whether this page is on screen, as the shell or the chat root framing it last said. */
 export function isPageShown(): boolean {
@@ -241,11 +247,12 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     // A shell forgets what a page said when the page's frame loads, which can be after the page spoke, and greets
     // it then.
     if (isAgentWorkingReported) connection?.agentWorking(true);
-    if (isAvatarHoldReported) connection?.avatarHold(true);
+    if (isAvatarHoldReported !== null) connection?.avatarHold(isAvatarHoldReported);
     m.redraw();
   };
   const onShown = (): void => {
     isShown = true;
+    isShownKnown = true;
     if (isPresenceReported) reportPresence("visible");
     // Whoever joined while the page was out of view is drawn right once it is back, and so is a reply that ended
     // meanwhile, with its suggestions.
@@ -255,6 +262,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
   };
   const onHidden = (): void => {
     isShown = false;
+    isShownKnown = true;
     if (isPresenceReported) reportPresence("hidden");
     // A page out of view stops dictating and keeps its words (the workspace-voice-input spec, D5).
     stopDictationWhenHidden();
@@ -321,6 +329,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     });
   } else {
     isShown = false;
+    isShownKnown = false;
   }
   if (isPresenceReported) {
     window.addEventListener("pagehide", () => {

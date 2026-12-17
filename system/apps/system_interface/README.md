@@ -170,10 +170,14 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   what that app answers is passed back under its status. Whether the first
   run's provider page is still owed is asked the same way, of whichever
   registered app names a `first_run_provider_step_path`
-  (`shell/first_run_provider_step.py`), as the shell serves its own page to
-  the owner: the page then names that app in a meta tag and covers the
+  (`shell/first_run_provider_step.py`), once as the shell serves its own page
+  (to anyone, though not for a `HEAD` or in a preview shell): the owner's page
+  then names that app in a meta tag and covers the
   desktop with its provider page from the first drawing, where it would
-  otherwise learn that the page is owed only from a window of that app. A preview shell names
+  otherwise learn that the page is owed only from a window of that app. The
+  same answer may also say whether a page of that app may hold the avatar out
+  of sight from its first draw, which every viewer's page carries as
+  `system-interface-avatar-hold-possible-at-load` (see the avatar below). A preview shell names
   no operation and refuses every route that changes the workspace.
   `workspace_routes_api.json` beside this file is the description of these
   routes a client is checked against: a test regenerates it from the route
@@ -747,7 +751,16 @@ workspace's avatar, docked in the tray by default -- between the tray and a spot
 floating above the windows, and opens the avatar chooser. While a page says it
 draws the agent's character itself (`shell:avatar-hold {isHeld}`, kept and
 dropped per page like `shell:agent-working`), the floating avatar keeps its
-place unseen. A page's `shell:avatar-flight {box}` (the chat's
+place unseen. When the shell's page says a page may hold the avatar from its
+first draw (`system-interface-avatar-hold-possible-at-load`, from the answer at
+`first_run_provider_step_path`: in the chat's case, while a first-run welcome
+nobody has answered is among its chats), the avatar also starts unseen at the
+shell's load, until any page first says whether it holds it, so a page about to
+hold it never finds it already shown. Once the shell has landed and has this
+client's layout, it stops waiting at once when no page of the app the avatar
+stands for is open in this client (its windows minimized, pulled out or closed
+here), since none is loading to say anything; it stops after 10 seconds in any
+case (`frontend/src/model/avatarHoldAtLoad.ts`). A page's `shell:avatar-flight {box}` (the chat's
 first-run welcome ending) has the shell draw the character over the desktop
 where the page drew it and fly it into the floating avatar, which lands with a
 small squash (`frontend/src/views/AvatarFlight.ts`, `geometry/avatarFlight.ts`). The

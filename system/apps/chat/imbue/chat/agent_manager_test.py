@@ -1692,6 +1692,51 @@ def test_a_first_run_chat_that_is_not_listed_says_nothing_of_the_first_conversat
         manager.stop()
 
 
+def test_a_listed_welcome_is_unanswered_while_the_first_run_seed_has_its_tree_at_the_start(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        is_unanswered_with_no_chat = manager.is_any_listed_welcome_unanswered()
+        manager.seed_chat("Getting started", _seed_turns())
+        is_unanswered_with_an_ordinary_chat = manager.is_any_listed_welcome_unanswered()
+        welcome = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        is_unanswered_with_the_welcome_seeded = manager.is_any_listed_welcome_unanswered()
+        manager.advance_first_run_tree(welcome, START_DESCRIBE_LABEL)
+
+        assert is_unanswered_with_no_chat is False
+        assert is_unanswered_with_an_ordinary_chat is False
+        assert is_unanswered_with_the_welcome_seeded is True
+        assert manager.is_any_listed_welcome_unanswered() is False
+    finally:
+        manager.stop()
+
+
+def test_a_welcome_chat_that_is_gone_or_not_listed_leaves_no_listed_welcome_unanswered(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A deleted welcome chat, and a record that outlived its chat, say nothing, whatever their trees still say."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        deleted = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        is_unanswered_before_the_delete = manager.is_any_listed_welcome_unanswered()
+        assert manager.discard_provisional_chat(deleted.chat_id) is True
+        is_unanswered_after_the_delete = manager.is_any_listed_welcome_unanswered()
+
+        unlisted = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        is_unanswered_while_listed = manager.is_any_listed_welcome_unanswered()
+        with manager._lock:
+            del manager._provisional_chats[ChatId(unlisted.chat_id)]
+
+        assert is_unanswered_before_the_delete is True
+        assert is_unanswered_after_the_delete is False
+        assert is_unanswered_while_listed is True
+        assert manager.is_welcome_unanswered(ChatId(unlisted.chat_id)) is True
+        assert manager.is_any_listed_welcome_unanswered() is False
+    finally:
+        manager.stop()
+
+
 def test_a_waited_launch_of_a_seeded_chat_reports_the_member_agent_it_created(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

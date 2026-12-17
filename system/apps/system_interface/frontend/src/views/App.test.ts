@@ -10,7 +10,8 @@ import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { ONLY_DESKTOP_REASON } from "../model/failures";
-import type { Desktop, DesktopShortcut } from "../model/records";
+import type { DeepLinkLaunch } from "../model/deepLinks";
+import type { AppRecord, Desktop, DesktopShortcut, Placement } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
   AVATAR_FLIGHT_MS,
@@ -27,6 +28,7 @@ import { FOCUS_WATCH_INTERVAL_MS } from "../pages/livePages";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
+import { AVATAR_FIRST_WORD_WAIT_MS, AVATAR_HOLD_POSSIBLE_AT_LOAD_META_NAME } from "../model/avatarHoldAtLoad";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { FakeDesktopApi, FakeDesktopSocket, launchNotTaken, offerApps, settle } from "../testing/fakeShell";
 import { FakeTourApi } from "../testing/fakeTour";
@@ -98,7 +100,7 @@ function menuRowKeys(): string[] {
 
 /** A fresh fake shell whose home desktop holds win-1 (pulled out when ``isDetached``) and any ``laterWindowIds``
  *  stacked in front of it, a store started over it (opened to show ``soloWindowId`` alone when given), and the
- *  App mounted over the store. */
+ *  App mounted over the store. Answers what lets the store's held layout reads and held launch through. */
 async function mountApp(
   options: {
     isDetached?: boolean;
@@ -106,8 +108,16 @@ async function mountApp(
     laterWindowIds?: readonly string[];
     /** How many of the store's first theme catalog reads fail. */
     themeReadFailures?: number;
+    /** Placements the client's stored layout holds in front of win-1's, for windows that may arrive later. */
+    laterPlacements?: readonly Placement[];
+    /** Whether the store's layout reads are held open, the App mounted over a store that has yet to read one. */
+    isLayoutReadHeld?: boolean;
+    /** The apps the store's startup read answers. */
+    inventoryApps?: readonly AppRecord[];
+    /** A launch the store's deep link asks for, held open, the App mounted over a store whose landing waits on it. */
+    heldLandingLaunch?: DeepLinkLaunch;
   } = {},
-): Promise<void> {
+): Promise<() => void> {
   api = new FakeDesktopApi();
   api.themeReadFailures = options.themeReadFailures ?? 0;
   socket = new FakeDesktopSocket();
@@ -127,8 +137,17 @@ async function mountApp(
     placements: [
       placementRecord("win-1", { is_detached: options.isDetached === true }),
       ...laterWindowIds.map((windowId) => placementRecord(windowId)),
+      ...(options.laterPlacements ?? []),
     ],
   });
+  if (options.inventoryApps !== undefined) api.apps = [...options.inventoryApps];
+  const answerLayoutReads = options.isLayoutReadHeld === true ? api.holdLayoutReads() : () => undefined;
+  let answerLaunch: () => void = () => undefined;
+  if (options.heldLandingLaunch !== undefined) {
+    api.launchGate = new Promise((resolve) => {
+      answerLaunch = resolve;
+    });
+  }
   store = new DesktopStore({
     clientId: CLIENT,
     api,
@@ -144,7 +163,13 @@ async function mountApp(
       launchInSystemApp: (url) => openedOutside.push(`app:${url}`),
     },
   });
-  await store.start(NO_LINK);
+  const deepLink = { ...NO_LINK, launch: options.heldLandingLaunch ?? null };
+  if (options.isLayoutReadHeld === true || options.heldLandingLaunch !== undefined) {
+    void store.start(deepLink);
+    await settle();
+  } else {
+    await store.start(deepLink);
+  }
   socket.deliver().onAppsUpdated([appRecord("docs")]);
   tour = new TourController({
     api: new FakeTourApi({ isSeen: true }),
@@ -154,6 +179,10 @@ async function mountApp(
     redraw: () => m.redraw(),
   });
   mountView(() => m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }));
+  return () => {
+    answerLayoutReads();
+    answerLaunch();
+  };
 }
 
 beforeEach(async () => {
@@ -2221,6 +2250,206 @@ describe("the agent's character flown from a page into the floating avatar", () 
     m.redraw.sync();
     expect(flier()).toBeNull();
     expect(entry.classList).not.toContain("invisible");
+  });
+
+  describe("on a page that says whether a page may hold the avatar from its load", () => {
+    let meta: HTMLMetaElement | null = null;
+
+    /** The App mounted again over a page whose tag says ``content``, as the shell's server writes it, with buddy's
+     *  window shown in the client's stored layout (or minimized there), and the store's deep link launching
+     *  ``heldLandingLaunch`` when given; answers what lets the held layout reads and launch through. */
+    async function mountWithHoldPossibleAtLoad(
+      content: "true" | "false",
+      options: {
+        isAvatarWindowMinimized?: boolean;
+        isLayoutReadHeld?: boolean;
+        laterPlacements?: readonly Placement[];
+        heldLandingLaunch?: DeepLinkLaunch;
+      } = {},
+    ): Promise<() => void> {
+      meta = Object.assign(document.createElement("meta"), { name: AVATAR_HOLD_POSSIBLE_AT_LOAD_META_NAME, content });
+      document.head.append(meta);
+      unmountViews();
+      return mountApp({
+        laterPlacements: [
+          placementRecord("win-9", { is_minimized: options.isAvatarWindowMinimized === true }),
+          ...(options.laterPlacements ?? []),
+        ],
+        isLayoutReadHeld: options.isLayoutReadHeld,
+        // A deep link's launch runs against the apps the startup read answers.
+        inventoryApps: options.heldLandingLaunch === undefined ? undefined : [appRecord("docs"), floatingBuddy],
+        heldLandingLaunch: options.heldLandingLaunch,
+      });
+    }
+
+    function avatarEntry(): Element | null {
+      return document.querySelector('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]');
+    }
+
+    afterEach(() => {
+      meta?.remove();
+      meta = null;
+    });
+
+    it("shows the avatar from the shell's load when the page says no page may hold it", async () => {
+      await mountWithHoldPossibleAtLoad("false");
+
+      expect(floatTheCharacter().classList).not.toContain("invisible");
+    });
+
+    it("keeps the avatar out of sight from the shell's load, its window's page loading, until a page has said it holds nothing", async () => {
+      await mountWithHoldPossibleAtLoad("true");
+      const entry = floatTheCharacter();
+      expect(document.querySelector('iframe[data-live-page="win-9"]')).not.toBeNull();
+      expect(entry.classList).toContain("invisible");
+
+      fromPage({ type: SHELL_AVATAR_HOLD, isHeld: false });
+      m.redraw.sync();
+      expect(entry.classList).not.toContain("invisible");
+    });
+
+    it("keeps it out of sight on through a page that holds it from its first word", async () => {
+      await mountWithHoldPossibleAtLoad("true");
+      const entry = floatTheCharacter();
+
+      fromPage({ type: SHELL_AVATAR_HOLD, isHeld: true });
+      vi.advanceTimersByTime(AVATAR_FIRST_WORD_WAIT_MS);
+      m.redraw.sync();
+      expect(entry.classList).toContain("invisible");
+
+      fromPage({ type: SHELL_AVATAR_HOLD, isHeld: false });
+      m.redraw.sync();
+      expect(entry.classList).not.toContain("invisible");
+    });
+
+    it("shows the avatar at once when no page of its app is open here, its window minimized", async () => {
+      await mountWithHoldPossibleAtLoad("true", { isAvatarWindowMinimized: true });
+      floatTheCharacter();
+      m.redraw.sync();
+
+      expect(document.querySelector('iframe[data-live-page="win-9"]')).toBeNull();
+      expect(avatarEntry()?.classList).not.toContain("invisible");
+    });
+
+    it("keeps it out of sight until the landing's deep link has opened its window, its own window minimized", async () => {
+      const answerLaunch = await mountWithHoldPossibleAtLoad("true", {
+        isAvatarWindowMinimized: true,
+        heldLandingLaunch: { app: "buddy", launch: "new" },
+      });
+      const entry = floatTheCharacter();
+      m.redraw.sync();
+      expect(store.isLanded()).toBe(false);
+      expect(store.getState().isLayoutLoaded).toBe(true);
+      expect(document.querySelector('iframe[data-live-page="win-9"]')).toBeNull();
+      expect(entry.classList).toContain("invisible");
+
+      answerLaunch();
+      await settle();
+      m.redraw.sync();
+      expect(store.isLanded()).toBe(true);
+      const launched = store
+        .getState()
+        .desktops.flatMap((desktop) => desktop.windows)
+        .find((window) => window.app === "buddy" && window.path === "/new");
+      expect(launched).toBeDefined();
+      expect(document.querySelector(`iframe[data-live-page="${launched?.id}"]`)).not.toBeNull();
+      expect(entry.classList).toContain("invisible");
+    });
+
+    it("keeps it out of sight while another window of its app has its page here, its own window minimized", async () => {
+      await mountWithHoldPossibleAtLoad("true", {
+        isAvatarWindowMinimized: true,
+        laterPlacements: [placementRecord("win-10")],
+      });
+      socket.deliver().onAppsUpdated([appRecord("docs"), floatingBuddy]);
+      socket.deliver().onDesktopsUpdated([
+        desktopRecord("home", {
+          windows: [
+            windowRecord("win-1", "docs", "/a"),
+            windowRecord("win-9", "buddy", "/", { is_pinned: true }),
+            windowRecord("win-10", "buddy", "/?chat=welcome"),
+          ],
+        }),
+      ]);
+      socket.deliver().onAvatarSelectionChanged(IMBUE_CHARACTER_DESIGN_ID);
+      m.redraw.sync();
+      m.redraw.sync();
+
+      expect(document.querySelector('iframe[data-live-page="win-9"]')).toBeNull();
+      expect(document.querySelector('iframe[data-live-page="win-10"]')).not.toBeNull();
+      expect(avatarEntry()?.classList).toContain("invisible");
+    });
+
+    it("keeps it out of sight through a switch to a desktop whose layout is unknown", async () => {
+      // Home has no window of buddy's, so nothing floats there and the wait goes on; work's pinned window is shown
+      // in the layout this client has stored for it, which its read brings only once it answers.
+      await mountWithHoldPossibleAtLoad("true");
+      socket.deliver().onAppsUpdated([appRecord("docs"), floatingBuddy]);
+      socket
+        .deliver()
+        .onDesktopsUpdated([
+          ...api.desktops,
+          desktopRecord("work", { windows: [windowRecord("win-19", "buddy", "/", { is_pinned: true })] }),
+        ]);
+      socket.deliver().onAvatarSelectionChanged(IMBUE_CHARACTER_DESIGN_ID);
+      api.writeLayout("work", CLIENT, { updated_at: null, placements: [placementRecord("win-19")] });
+      m.redraw.sync();
+      expect(avatarEntry()).toBeNull();
+
+      const answerLayoutReads = api.holdLayoutReads();
+      const switched = store.switchDesktop("work");
+      await settle();
+      m.redraw.sync();
+      m.redraw.sync();
+      expect(store.getState().isLayoutLoaded).toBe(false);
+      expect(document.querySelector('iframe[data-live-page="win-19"]')).toBeNull();
+      expect(avatarEntry()?.classList).toContain("invisible");
+
+      answerLayoutReads();
+      await switched;
+      m.redraw.sync();
+      expect(document.querySelector('iframe[data-live-page="win-19"]')).not.toBeNull();
+      expect(avatarEntry()?.classList).toContain("invisible");
+    });
+
+    it("keeps it out of sight while the client's layout is unknown, and on once its window's page is created", async () => {
+      const answerLayoutReads = await mountWithHoldPossibleAtLoad("true", { isLayoutReadHeld: true });
+      socket.deliver().onAppsUpdated([appRecord("docs"), floatingBuddy]);
+      socket.deliver().onDesktopsUpdated([
+        desktopRecord("home", {
+          windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-9", "buddy", "/", { is_pinned: true })],
+        }),
+      ]);
+      m.redraw.sync();
+      expect(store.getState().isLayoutLoaded).toBe(false);
+      expect(document.querySelector('iframe[data-live-page="win-9"]')).toBeNull();
+
+      answerLayoutReads();
+      await settle();
+      const entry = floatTheCharacter();
+      expect(document.querySelector('iframe[data-live-page="win-9"]')).not.toBeNull();
+      expect(entry.classList).toContain("invisible");
+
+      fromPage({ type: SHELL_AVATAR_HOLD, isHeld: false });
+      m.redraw.sync();
+      expect(entry.classList).not.toContain("invisible");
+    });
+
+    it("shows the avatar once no page has said anything for the wait", async () => {
+      await mountWithHoldPossibleAtLoad("true");
+      const entry = floatTheCharacter();
+
+      vi.advanceTimersByTime(AVATAR_FIRST_WORD_WAIT_MS - 1);
+      m.redraw.sync();
+      expect(entry.classList).toContain("invisible");
+      vi.advanceTimersByTime(1);
+      m.redraw.sync();
+      expect(entry.classList).not.toContain("invisible");
+    });
+  });
+
+  it("shows the avatar from the shell's load on a page that says nothing of a hold at load", () => {
+    expect(floatTheCharacter().classList).not.toContain("invisible");
   });
 
   it("refuses a flight from a box off the screen, and with no floating character to land as", () => {

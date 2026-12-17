@@ -147,18 +147,21 @@ describe("what the root tells the shell of an agent working in its pages", () =>
   const WORKING = [{ type: "shell:agent-working", isWorking: true }, "*"];
   const STOPPED = [{ type: "shell:agent-working", isWorking: false }, "*"];
 
-  it("says an agent is working from a page's start to its end, in its own words and only on a change", () => {
+  it("says a page's first word, then an agent working from its start to its end, in its own words and only on a change", () => {
     const { parent, pageA, stranger, says } = rootWithTwoPages();
 
-    says(pageA, false);
     says(stranger, true);
     expect(parent.postMessage).not.toHaveBeenCalled();
 
+    says(pageA, false);
+    says(pageA, false);
+    expect(parent.postMessage.mock.calls).toEqual([STOPPED]);
+
     says(pageA, true);
     says(pageA, true);
     says(pageA, false);
 
-    expect(parent.postMessage.mock.calls).toEqual([WORKING, STOPPED]);
+    expect(parent.postMessage.mock.calls).toEqual([STOPPED, WORKING, STOPPED]);
   });
 
   it("keeps saying so when one page finishes while another still has an agent working", () => {
@@ -186,7 +189,7 @@ describe("what the root tells the shell of an agent working in its pages", () =>
     expect(parent.postMessage.mock.calls).toEqual([WORKING, STOPPED]);
   });
 
-  it("says so again to a shell that greets the root while an agent works, and not otherwise", () => {
+  it("says its last word again to a shell that greets the root, and nothing before a page has spoken", () => {
     const { parent, pageA, relay, says } = rootWithTwoPages();
 
     relay.repeatToShell();
@@ -200,7 +203,7 @@ describe("what the root tells the shell of an agent working in its pages", () =>
 
     says(pageA, false);
     relay.repeatToShell();
-    expect(parent.postMessage.mock.calls).toEqual([WORKING, WORKING, STOPPED]);
+    expect(parent.postMessage.mock.calls).toEqual([WORKING, WORKING, STOPPED, STOPPED]);
   });
 
   it("drops a page's word that carries no boolean, forwarding nothing", () => {

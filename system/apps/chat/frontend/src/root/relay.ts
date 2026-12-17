@@ -141,8 +141,8 @@ export function rootOpenDecision(data: unknown): RootOpenDecision {
 export interface InnerFrameRelay {
   /** The page in ``inner`` is gone, or is a fresh page now (its frame loaded): what it said goes with it. */
   forgetPage(inner: MessageEventSource): void;
-  /** The shell greeted the root, having forgotten what the root said: whatever a page still says yes to is told
-   *  again. */
+  /** The shell greeted the root, having forgotten what the root said: what the root last told for its pages is
+   *  told again. */
   repeatToShell(): void;
 }
 
@@ -229,7 +229,10 @@ export function startInnerFrameRelay(
       for (const report of kept) report.pages.forget(inner);
     },
     repeatToShell: () => {
-      for (const report of kept) if (report.pages.isAnyYes()) report.tellShell(true);
+      for (const report of kept) {
+        const told = report.pages.told();
+        if (told !== null) report.tellShell(told);
+      }
     },
   };
 }

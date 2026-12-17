@@ -1066,7 +1066,11 @@ The message moves the chat's tree as one the user sent would, so a slash command
 start. The shell covers the desktop with the provider page while it is owed. It hears that from the chat
 root (`shell:first-run-provider-step`), and before any window of this app has loaded it asks the path the
 manifest names as `first_run_provider_step_path` (`GET /api/first-run/provider-step`, which answers
-`{"is_pending"}`) as it serves its own page, so the cover is up from that page's first drawing. The
+`{"is_pending", "is_avatar_hold_possible_at_load"}`) as it serves its own page, so the cover is up from
+that page's first drawing. The second field is whether a first-run welcome nobody has answered
+(`AgentManager.is_any_listed_welcome_unanswered`) is among the chats this app lists, so a page of it
+may hold the floating avatar from its first draw; the shell keeps the avatar out of sight from its
+load until a page has said whether it does. The
 provider page (`frontend/src/views/FirstRunProvidersPage.ts`) is the last page of Imbue Studio's first run, so it
 stands on that run's off-white ground in Courage whatever the workspace's colour or theme (`.first-run-page` in `style.css`
 sets the page's surface and text tokens to them). It offers the lanes as
@@ -1311,7 +1315,14 @@ exactly as a later page draws it. From the first time the chat is drawn on scree
 still to play (before the transcript has loaded, and while the welcome waits for the provider page)
 until the shell takes its character to fly or the welcome is over, the page holds the floating
 avatar out of sight (`shell:avatar-hold`), and a flight keeps it out of sight until the character
-lands as it, so the avatar is never seen in its corner before the character flies into it. The
+lands as it, so the avatar is never seen in its corner before the character flies into it. A chat's
+page (not a subagent view, which draws no welcome and says nothing of the hold) tells the shell its
+first word on the hold, a no included, and repeats its last word when a shell greets it: while a
+first-run welcome nobody has answered is among the chats this app lists, the provider step's answer
+says a page may hold the avatar from its first draw (above), and a desktop loaded then keeps the
+avatar out of sight until a page has said one. A framed page holds back a first no until it has been
+told whether it is shown (by the shell, or by the chat root framing it), since until then it cannot
+know whether its welcome is on screen. The
 character is the shared library's (`@imbue/workspace-ui/src/character/`), in the desktop character's
 colour (`--desk-avatar-color`, which the standard theme sets in the shell alone, to the workspace
 colour's primary, so a chat page falls back to `--color-surface-primary-bold`), drawn in the box the
@@ -1615,7 +1626,9 @@ failed, has no reply on its way, so no turn is under way in it until a message i
 shell hears every page the chat root frames as the root, so the root does not pass the message
 on: it keeps each page's last word (`frontend/src/root/pageReports.ts`) and tells the
 shell `isWorking: true` while any page it holds says so and `false` once none does, when that
-changes and again when the shell greets the root while one does. A page whose frame is
+changes, and again, whatever it last told, when the shell greets the root. It keeps and tells the
+pages' `shell:avatar-hold` the same way, its first word as soon as a page has said anything, a no
+included (a page's first word on working is always a yes). A page whose frame is
 evicted, removed, or loads again takes its word with it, so a chat that finishes while another
 still works does not read as stopped, and one deleted mid-turn leaves nothing behind. The
 shell counts the message as the agent's work, since the avatar's status is prompt only for a

@@ -7710,11 +7710,28 @@ class AgentManager:
         """Whether the chat is the welcome chat, the seeded chat a first-run workspace opened on
         (``first_boot_welcome.py``), with nothing yet answered to its welcome: its tree still at the start."""
         with self._lock:
-            record = self._chat_record_by_id.get(chat_id)
-            if record is None or not record.is_seeded:
+            return self._is_welcome_unanswered_locked(chat_id)
+
+    def is_any_listed_welcome_unanswered(self) -> bool:
+        """Whether a welcome chat with nothing yet answered to its welcome (``is_welcome_unanswered``) is among the
+        chats this app lists, so a page of it may still play the welcome and hold the workspace's avatar out of
+        sight from its first draw. A first-run chat that is gone says nothing, whatever its record still says."""
+        with self._lock:
+            unanswered_ids = {
+                chat_id for chat_id in self._chat_record_by_id if self._is_welcome_unanswered_locked(chat_id)
+            }
+            if not unanswered_ids:
                 return False
-            tree = self._first_run_tree_locked(chat_id)
-            return tree is not None and tree.step is FirstRunTreeStep.START
+            listed_ids = set(self._provisional_chats)
+            listed_ids.update(chat.chat_id for _agent, chat in self._listed_chats_locked())
+            return not unanswered_ids.isdisjoint(listed_ids)
+
+    def _is_welcome_unanswered_locked(self, chat_id: ChatId) -> bool:
+        record = self._chat_record_by_id.get(chat_id)
+        if record is None or not record.is_seeded:
+            return False
+        tree = self._first_run_tree_locked(chat_id)
+        return tree is not None and tree.step is FirstRunTreeStep.START
 
     def _first_run_tree_locked(self, chat_id: ChatId) -> FirstRunTree | None:
         chat_dir = self._chat_files_root / chat_id

@@ -294,6 +294,21 @@ describe("InnerFramePool", () => {
     expect(pageA.shown).not.toHaveBeenCalled();
   });
 
+  it("tells the shown page nothing on its load until the shell has said whether the root is shown", () => {
+    pool.show("agent-a");
+    pool.show("agent-b");
+    const pageA = loadPage("agent-a");
+    const pageB = loadPage("agent-b");
+    // A chat the root does not show is hidden whatever the shell says of the root.
+    expect(pageA.hidden).toHaveBeenCalledTimes(1);
+    expect(pageB.hidden).not.toHaveBeenCalled();
+    expect(pageB.shown).not.toHaveBeenCalled();
+
+    pool.setRootShown(true);
+    expect(pageB.shown).toHaveBeenCalledTimes(1);
+    expect(pageA.shown).not.toHaveBeenCalled();
+  });
+
   it("tells every page the root's layout, before it is shown on load and again whenever it changes", () => {
     pool.setRootShown(true);
     pool.setCompact(true);

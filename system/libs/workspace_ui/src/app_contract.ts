@@ -175,7 +175,9 @@ export const SHELL_AGENT_WORKING = "shell:agent-working";
 /** App to shell: whether the page holds the workspace's avatar out of sight (``{isHeld}``), because it draws the
  *  agent's character itself (the chat's first-run welcome) and two must never show at once. The shell keeps each
  *  page's last report and drops it when the page goes away or loads again, so a page that is greeted while it holds the
- *  avatar says so again; while any page holds it, the avatar floating over the desktop is laid out but unseen. */
+ *  avatar says so again; while any page holds it, the avatar floating over the desktop is laid out but unseen. A shell
+ *  may also keep the avatar unseen from its own load until any page's first report since that page's load, a no
+ *  included, so a page that may hold the avatar sends its first report even when it is no. */
 export const SHELL_AVATAR_HOLD = "shell:avatar-hold";
 
 /** App to shell: ``{box}``, fly the agent's character the page draws in ``box`` (a ``PageBox``: the resting body's

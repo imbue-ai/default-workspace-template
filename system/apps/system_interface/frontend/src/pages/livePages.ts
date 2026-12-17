@@ -240,6 +240,8 @@ interface LivePage {
   isAgentWorking: boolean;
   /** Whether the page's last ``shell:avatar-hold`` since its load said it holds the avatar out of sight. */
   isAvatarHeld: boolean;
+  /** Whether the page has said anything of holding the avatar since its load. */
+  isAvatarHoldSaid: boolean;
   /** The page's last ``shell:first-conversation-step`` since its load: whether the workspace's first conversation
    *  is still following its script, and whether that conversation asked for the tour. Null while it has said none,
    *  which is not the same as saying the conversation is over. */
@@ -281,8 +283,9 @@ export interface LivePagesOptions {
    *  page's report changes, when a page that said so loads again or goes away, and when the layer starts or stops. */
   readonly notePagesAgentWorking: (isWorking: boolean) => void;
   /** Told whether the last ``shell:avatar-hold`` of any page the layer holds says it holds the avatar out of sight,
-   *  at the same moments. */
-  readonly notePagesAvatarHeld: (isHeld: boolean) => void;
+   *  at the same moments, and on a page's first word since its load whatever it says (``isSaidByPage``), since the
+   *  shell may keep the avatar out of sight until a page has spoken. */
+  readonly notePagesAvatarHeld: (isHeld: boolean, isSaidByPage: boolean) => void;
   /** Flies the agent's character a page draws in ``from`` (the shell's viewport pixels) into the avatar
    *  (``shell:avatar-flight``); whether it took the flight. */
   readonly flyAvatar: (from: PageBox) => boolean;
@@ -416,7 +419,7 @@ export class LivePagesLayer implements PageDriver {
     setChildFrameMessageHandler(SHELL_TOUR_TARGET, (frame, payload) => this.takeTourTarget(frame, payload));
     // The newest layer takes these seats too: whatever the pages of a layer it replaces said went with them.
     this.tellPagesAgentWorking();
-    this.tellPagesAvatarHeld();
+    this.tellPagesAvatarHeld(false);
     this.tellPagesFirstConversationPending(false);
     // Focusable, so the shell has somewhere of its own to put the document's focus (``takeFocusFromOtherPages``).
     this.host.tabIndex = -1;
@@ -488,6 +491,11 @@ export class LivePagesLayer implements PageDriver {
   /** Whether a window's page has been created in this client. */
   hasPage(windowId: string): boolean {
     return this.pages.has(windowId);
+  }
+
+  /** Whether any window of ``app`` has its page in this client. */
+  hasPageOfApp(app: string): boolean {
+    return [...this.pages.values()].some((page) => page.app === app);
   }
 
   /** Ask the page of window ``windowId`` where its control ``target`` is (``shell:locate-tour-target``); its answer
@@ -1243,6 +1251,7 @@ export class LivePagesLayer implements PageDriver {
       greetedIsViewing: false,
       isAgentWorking: false,
       isAvatarHeld: false,
+      isAvatarHoldSaid: false,
       firstConversationStep: null,
       lastSentVisibility: null,
       isHeldForStop: false,
@@ -1654,24 +1663,31 @@ export class LivePagesLayer implements PageDriver {
 
   /** ``shell:avatar-hold {isHeld}`` from a page: whether it holds the avatar out of sight, drawing the agent's
    *  character itself, kept as the page's last word until it loads again or goes away, so a page that is gone never
-   *  keeps the avatar hidden. The frame has to be one the shell created; a message that carries no boolean is dropped
-   *  without a word, since the page that sent it may be newer than this shell. */
+   *  keeps the avatar hidden. A page's first word since its load is passed on whatever it says; the same word again is
+   *  not. The frame has to be one the shell created; a message that carries no boolean is dropped without a word,
+   *  since the page that sent it may be newer than this shell. */
   private takeAvatarHold(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const page = this.pageOfFrame(frame);
     const isHeld = payload.isHeld;
-    if (page === undefined || typeof isHeld !== "boolean" || page.isAvatarHeld === isHeld) return;
+    if (page === undefined || typeof isHeld !== "boolean") return;
+    if (page.isAvatarHoldSaid && page.isAvatarHeld === isHeld) return;
+    page.isAvatarHoldSaid = true;
     page.isAvatarHeld = isHeld;
-    this.tellPagesAvatarHeld();
+    this.tellPagesAvatarHeld(true);
   }
 
   private forgetAvatarHold(page: LivePage): void {
+    page.isAvatarHoldSaid = false;
     if (!page.isAvatarHeld) return;
     page.isAvatarHeld = false;
-    this.tellPagesAvatarHeld();
+    this.tellPagesAvatarHeld(false);
   }
 
-  private tellPagesAvatarHeld(): void {
-    this.options.notePagesAvatarHeld([...this.pages.values()].some((page) => page.isAvatarHeld));
+  private tellPagesAvatarHeld(isSaidByPage: boolean): void {
+    this.options.notePagesAvatarHeld(
+      [...this.pages.values()].some((page) => page.isAvatarHeld),
+      isSaidByPage,
+    );
   }
 
   /** ``shell:avatar-flight {box}`` from a page: the character it draws in that box of its viewport

@@ -881,6 +881,8 @@ export class DesktopStore {
   private bootRetryDelayMs = BOOT_RETRY_FIRST_MS;
   /** The deep link the page was opened with, honoured once a startup read answers. */
   private bootDeepLink: DeepLink | null = null;
+  /** Whether the landing a startup read answered is over, the deep link's open and launch included. */
+  private hasLandingEnded = false;
   /** Where the shell said this client lands, once an arrival has been answered; a retried startup read arrives again
    *  only while none has. */
   private bootArrival: ClientArrival | null = null;
@@ -1260,6 +1262,12 @@ export class DesktopStore {
    *  read has not answered), whatever the socket has brought meanwhile. */
   hasBootAnswered(): boolean {
     return this.isBooted;
+  }
+
+  /** Whether the window has landed, on its desktop and with the windows its deep link opens or shows (they are not
+   *  yet in the state while the landing is under way). */
+  isLanded(): boolean {
+    return this.hasLandingEnded;
   }
 
   /** Why the startup read of the desktops and apps has not answered, while no read has and nothing answered it: it
@@ -2111,7 +2119,12 @@ export class DesktopStore {
     this.isBooted = true;
     this.bootFailure = null;
     this.bootUnansweredSince = null;
-    await this.land(inventory, this.bootArrival, entryPushesBefore);
+    try {
+      await this.land(inventory, this.bootArrival, entryPushesBefore);
+    } finally {
+      this.hasLandingEnded = true;
+      this.notifyListeners();
+    }
   }
 
   /** Tell why the startup read failed until a read answers, trying it again after a wait that grows to

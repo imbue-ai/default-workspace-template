@@ -5,11 +5,12 @@
  * Bounded: past ``MAX_HELD_FRAMES`` the frame shown longest ago is destroyed. Each page is handed
  * the shell's handshake to the root through the relay, as it loads. A frame that is destroyed or
  * loads again holds a different page from then on, or none, and the pool says so (``onPageGone``),
- * so that what the root kept of the page that was there goes with it. A hidden frame is
- * told ``hidden`` and a shown one ``shown`` through the page's embed API (the two documents
- * share an origin), which is what the page keys its presence reports on, so a chat held here
- * but not on screen counts as open-but-hidden, like a minimized window's page. Creating a frame
- * starts the read of its chat's transcript beside the page's own load (``transcriptPrefetch.ts``).
+ * so that what the root kept of the page that was there goes with it. A hidden frame is told
+ * ``hidden``, and the shown one ``shown`` or ``hidden`` as the shell says the root is, through the
+ * page's embed API (the two documents share an origin), which is what the page keys its presence
+ * reports on, so a chat held here but not on screen counts as open-but-hidden, like a minimized
+ * window's page. Creating a frame starts the read of its chat's transcript beside the page's own
+ * load (``transcriptPrefetch.ts``).
  */
 
 import type { ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
@@ -39,7 +40,8 @@ export class InnerFramePool {
   private readonly held = new Map<string, HeldFrame>();
   private shownChatId: string | null = null;
   private handshake: ShellHandshake | null = null;
-  private isRootShown = false;
+  // Whether the shell says the root is on screen; null until the root has been told.
+  private isRootShown: boolean | null = null;
   private isCompact = false;
 
   /** ``onPageGone`` is told the window of a frame whose page is gone: the frame was destroyed, or loaded, which
@@ -142,7 +144,10 @@ export class InnerFramePool {
       if (frame.contentWindow !== null) this.onPageGone(frame.contentWindow);
       this.api(chatId)?.setCompact(this.isCompact);
       this.introduce(chatId);
-      this.tell(chatId, this.isRootShown && this.shownChatId === chatId ? "shown" : "hidden");
+      // The shown chat is told only once the root knows whether it is itself on screen: a page told hidden takes it
+      // to be so, and may say so to the shell (a first word of not holding the avatar).
+      if (this.shownChatId !== chatId) this.tell(chatId, "hidden");
+      else if (this.isRootShown !== null) this.tell(chatId, this.isRootShown ? "shown" : "hidden");
     });
     this.held.set(chatId, held);
     this.container.appendChild(frame);
