@@ -1,8 +1,7 @@
-"""What the chat app tells the Imbue Studio app and the account's inbox: chat reads, mentions, sign-in notices,
-filed and settled permission requests; their shape and headers, and that every failure is dropped and logged at the
+"""What the chat app tells the Imbue Studio app and the account's inbox: chat reads, mentions, sign-in notices;
+their shape and headers, and that every failure is dropped and logged at the
 level it calls for."""
 
-import logging
 import re
 from collections.abc import Generator
 from collections.abc import Mapping
@@ -10,7 +9,6 @@ from contextlib import contextmanager
 from datetime import datetime
 from datetime import timezone
 
-import pytest
 from latchkey_access.gateway import GatewayAccess
 from notification_sender.outbox_client import InboxOutcome
 from notification_sender.outbox_client import OutboxRoute
@@ -27,7 +25,6 @@ from imbue.system_interface.testing import find_free_port
 _FUTURE_TIMEOUT_SECONDS = 15.0
 _LOOKED_AT = datetime(2026, 12, 16, 13, 5, 30, tzinfo=timezone.utc)
 _MESSAGE_ID_PATTERN = re.compile(r"msg-[0-9a-f]{32}")
-_REQUEST_ID = "885711ec4f0b4c3e9d2a7b6c5e4f3a21"
 
 
 def _client(
@@ -35,9 +32,7 @@ def _client(
     override: str | None,
     agent_by_chat: Mapping[str, str],
     outbox: RecordingOutboxClient,
-    name_by_chat: Mapping[str, str] | None = None,
 ) -> ImbueStudioNotificationsClient:
-    names = dict(name_by_chat or {})
     return ImbueStudioNotificationsClient(
         gateway=None
         if base_url is None
@@ -47,7 +42,6 @@ def _client(
             permissions_override=SecretStr(override) if override is not None else None,
         ),
         resolve_agent_id=lambda chat_id: agent_by_chat.get(str(chat_id)),
-        resolve_chat_name=lambda chat_id: names.get(str(chat_id), ""),
         outbox=outbox,
     )
 
@@ -58,14 +52,13 @@ def _served_client(
     agent_by_chat: Mapping[str, str],
     override: str | None = None,
     base_url_suffix: str = "",
-    name_by_chat: Mapping[str, str] | None = None,
 ) -> Generator[tuple[RecordingGateway, RecordingOutboxClient, ImbueStudioNotificationsClient], None, None]:
     """A client pointed at a served ``RecordingGateway`` answering ``status`` and a recording outbox; shut down on
     exit."""
     gateway = RecordingGateway(status=status)
     outbox = RecordingOutboxClient()
     with serve_app(gateway.application) as served:
-        client = _client(served.http_url + base_url_suffix, override, agent_by_chat, outbox, name_by_chat)
+        client = _client(served.http_url + base_url_suffix, override, agent_by_chat, outbox)
         try:
             yield gateway, outbox, client
         finally:
@@ -252,69 +245,15 @@ def test_a_chat_with_no_agent_posts_nothing_to_the_app_but_still_tells_the_inbox
     ]
 
 
-def test_a_filed_permission_request_is_added_to_the_inbox_under_its_own_id_and_never_posted_to_the_app() -> None:
-    with _served_client(200, {"agent-trip": "agent-trip"}, name_by_chat={"agent-trip": "Trip planning"}) as (
-        gateway,
-        outbox,
-        client,
-    ):
-        client.file_permission_requests(ChatId("agent-trip"), (_REQUEST_ID,)).result(timeout=_FUTURE_TIMEOUT_SECONDS)
-
-    # The desktop has the request from the gateway already.
-    assert gateway.received == []
-    (delivery,) = outbox.deliveries
-    assert delivery.route is OutboxRoute.NOTIFICATIONS
-    assert _without_sent_at(delivery) == {
-        "notification_id": _REQUEST_ID,
-        "kind": "permission_request",
-        "chat_id": "agent-trip",
-        "title": "Trip planning",
-        "message": "Waiting for your permission.",
-        "destination": {"type": "minds:focus-chat", "chatId": "agent-trip"},
-        "is_watched": False,
-    }
-
-
-def test_a_filed_request_whose_id_breaks_the_id_rule_gets_no_entry_and_one_warning_without_its_text(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    with caplog.at_level(logging.WARNING):
-        with _served_client(200, {"agent-trip": "agent-trip"}, name_by_chat={"agent-trip": "Trip planning"}) as (
-            _gateway,
-            outbox,
-            client,
-        ):
-            client.file_permission_requests(ChatId("agent-trip"), ("../approve/req-7", _REQUEST_ID)).result(
-                timeout=_FUTURE_TIMEOUT_SECONDS
-            )
-
-    assert [delivery.body["notification_id"] for delivery in outbox.deliveries] == [_REQUEST_ID]
-    (warning,) = [record for record in caplog.records if record.levelno >= logging.WARNING]
-    assert "Trip planning" not in warning.getMessage()
-    assert "Waiting for your permission." not in warning.getMessage()
-
-
-def test_settled_permission_requests_are_reported_to_the_inbox_in_one_report() -> None:
-    with _served_client(200, {"agent-trip": "agent-trip"}) as (gateway, outbox, client):
-        client.settle_permission_requests(("req-a", "req-b")).result(timeout=_FUTURE_TIMEOUT_SECONDS)
-
-    assert gateway.received == []
-    (delivery,) = outbox.deliveries
-    assert delivery.route is OutboxRoute.SETTLED
-    assert delivery.body["notification_ids"] == ["req-a", "req-b"]
-
-
 def test_without_a_gateway_nothing_is_sent_anywhere() -> None:
     outbox = RecordingOutboxClient()
-    client = _client(None, None, {"agent-chat1": "agent-chat1"}, outbox, {"agent-chat1": "Chat 1"})
+    client = _client(None, None, {"agent-chat1": "agent-chat1"}, outbox)
     try:
         client.mark_chat_read(ChatId("agent-chat1"), _LOOKED_AT).result(timeout=_FUTURE_TIMEOUT_SECONDS)
         client.notify_mention(ChatId("agent-chat1"), "title", "message").result(timeout=_FUTURE_TIMEOUT_SECONDS)
         client.notify_sign_in_needed(ChatId("agent-chat1"), "title", "message", ("p1",)).result(
             timeout=_FUTURE_TIMEOUT_SECONDS
         )
-        client.file_permission_requests(ChatId("agent-chat1"), (_REQUEST_ID,)).result(timeout=_FUTURE_TIMEOUT_SECONDS)
-        client.settle_permission_requests((_REQUEST_ID,)).result(timeout=_FUTURE_TIMEOUT_SECONDS)
     finally:
         client.shutdown()
     assert outbox.deliveries == ()

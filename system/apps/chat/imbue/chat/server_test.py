@@ -3401,8 +3401,8 @@ def _client_reporting_chat_reads() -> Generator[
             )
         try:
             yield create_application(build_test_state(agent_manager=manager)).test_client(), gateway, outbox
-            # The client sends one call at a time in order, so once this empty report settles every read has.
-            manager._imbue_studio_notifications.settle_permission_requests(()).result(timeout=15.0)
+            # The client runs one call at a time in order, so once this no-op has run every read has.
+            manager._imbue_studio_notifications._executor.submit(lambda: None).result(timeout=15.0)
         finally:
             manager._imbue_studio_notifications.shutdown()
 

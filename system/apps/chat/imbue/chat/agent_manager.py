@@ -1201,18 +1201,6 @@ def _filed_permission_request_id(event: Mapping[str, Any]) -> str | None:
     return request_id if isinstance(request_id, str) else None
 
 
-class _PermissionRequestsFolded(FrozenModel):
-    """What one batch of events did to an agent's pending permission requests."""
-
-    is_pending_changed: bool = Field(description="Whether the set of pending requests changed")
-    filed_pending_ids: tuple[str, ...] = Field(
-        description="The requests the batch filed that are still pending after it, in the order filed"
-    )
-    settled_ids: tuple[str, ...] = Field(
-        description="Every request the batch settles, pending before it or not, in the order settled"
-    )
-
-
 @pure
 def _is_person_agent_chat(agent: AgentStateItem) -> bool:
     """Whether a listed chat on ``agent`` is one a person talks to an agent in: no agent started it, and it is
@@ -2469,9 +2457,6 @@ class AgentManager:
         manager._imbue_studio_notifications = ImbueStudioNotificationsClient(
             gateway=imbue_studio_gateway,
             resolve_agent_id=manager.current_agent_id_of_chat,
-            resolve_chat_name=lambda chat_id: (
-                "" if (snapshot := manager.get_chat_snapshot(chat_id)) is None else snapshot.title
-            ),
             outbox=SocketOutboxClient(DEFAULT_SOCKET_PATH, Path.cwd())
             if notification_outbox is None
             else notification_outbox,
@@ -10290,18 +10275,9 @@ class AgentManager:
             agent_state = self._agents.get(agent_id)
             if agent_state is not None:
                 _assert_special_kinds_declared(agent_state.harness, events)
-            folded = self._fold_pending_permissions_locked(agent_id, events)
-            is_permission_state_changed = folded.is_pending_changed
+            is_permission_state_changed = self._fold_pending_permissions_locked(agent_id, events)
             tracker = self._activity_tracker_by_agent.get(agent_id)
             is_activity_changed = tracker is not None and tracker.observe(own_events)
-        # The inbox hears of every filing and resolution read, the seed's included: the outbox drops what it has
-        # already sent.
-        if folded.filed_pending_ids:
-            self._imbue_studio_notifications.file_permission_requests(
-                self.chat_id_of_agent(agent_id), folded.filed_pending_ids
-            )
-        if folded.settled_ids:
-            self._imbue_studio_notifications.settle_permission_requests(folded.settled_ids)
         # A filed request or its verdict flips the chat's ``attention`` status whether or not the
         # activity state moved, and the rail's status dot is drawn from these snapshots alone; the
         # recompute's own broadcast is skipped then so the batch announces itself once.
@@ -10345,11 +10321,8 @@ class AgentManager:
             return
         self._is_permission_request_marker_set = set_onboarding_marker(Marker.PERMISSION_REQUEST_FILED)
 
-    def _fold_pending_permissions_locked(
-        self, agent_id: str, events: list[dict[str, Any]]
-    ) -> _PermissionRequestsFolded:
-        """Fold a batch of events into the agent's pending permission requests: whether the set changed, the
-        requests filed in the batch and still pending, and the ones it settles, for the inbox.
+    def _fold_pending_permissions_locked(self, agent_id: str, events: list[dict[str, Any]]) -> bool:
+        """Fold a batch of events into the agent's pending permission requests; whether the set changed.
 
         A tool result carrying the gateway's echoed ``permission_request`` object files a
         request (the same field the card renders from); a user message classified as a
@@ -10359,23 +10332,15 @@ class AgentManager:
         """
         pending = self._pending_permission_ids_by_agent.setdefault(agent_id, set())
         before = set(pending)
-        filed_ids: dict[str, None] = {}
-        settled_ids: dict[str, None] = {}
         for event in events:
             filed_request_id = _filed_permission_request_id(event)
             if filed_request_id is not None:
                 pending.add(filed_request_id)
-                filed_ids[filed_request_id] = None
             if event.get("display") == DisplayKind.PERMISSION_RESOLUTION.value:
                 resolved_id = event.get("request_id")
                 if isinstance(resolved_id, str):
                     pending.discard(resolved_id)
-                    settled_ids[resolved_id] = None
-        return _PermissionRequestsFolded(
-            is_pending_changed=pending != before,
-            filed_pending_ids=tuple(request_id for request_id in filed_ids if request_id in pending),
-            settled_ids=tuple(settled_ids),
-        )
+        return pending != before
 
     def reset_activity_state(self, agent_id: str) -> None:
         """Force ``agent_id`` back to IDLE after an interrupt/restart.
