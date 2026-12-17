@@ -2112,6 +2112,23 @@ _PI_REJECTED_KEY = _pi_failed_call(
             id="claude-answer-exiting-1",
         ),
         pytest.param(
+            "claude",
+            json.dumps(
+                {
+                    "type": "result",
+                    "subtype": "error_during_execution",
+                    "is_error": True,
+                    "errors": [],
+                }
+            ),
+            "Error: Invalid API key · Please run /login",
+            1,
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            "no error detail reported; stderr: Error: Invalid API key",
+            id="claude-error-result-explained-on-stderr",
+        ),
+        pytest.param(
             "codex",
             _codex_failed_turn(_CODEX_USAGE_LIMIT_MESSAGE),
             "",

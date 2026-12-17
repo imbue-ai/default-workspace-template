@@ -658,15 +658,25 @@ def _exit_error(proc: subprocess.CompletedProcess[str]) -> ClaudeCLIError:
     """The error a ``claude -p`` that exited non-zero raises.
 
     A failed model request exits 1 with its result on stdout and nothing on stderr, so the
-    result is read first; then stderr, then the end of stdout.
+    result is read first, with stderr after it and naming the kind when the result names none;
+    then stderr, then the end of stdout.
     """
     try:
         payload = _ResultModel.model_validate(json.loads(proc.stdout))
     except (ValueError, ValidationError):
         payload = None
-    if payload is not None and payload.is_error_result:
-        return _error_result_error(payload)
     stderr_detail = proc.stderr.strip()[:_EXIT_DETAIL_CHARS]
+    if payload is not None and payload.is_error_result:
+        result_error = _error_result_error(payload)
+        if not stderr_detail:
+            return result_error
+        return ClaudeCLIError(
+            f"{result_error}; stderr: {stderr_detail}",
+            kind=result_error.kind
+            or classify_claude_failure(
+                error_kind="", status=None, api_error=None, text=stderr_detail
+            ),
+        )
     detail = stderr_detail or proc.stdout.strip()[-_EXIT_DETAIL_CHARS:]
     # A success result's text is the model's answer, not why the run failed
     claude_words = stderr_detail if payload is not None else detail
