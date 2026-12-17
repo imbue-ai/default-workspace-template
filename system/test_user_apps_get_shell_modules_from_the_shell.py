@@ -42,11 +42,11 @@ def _user_app_directories() -> list[Path]:
 
 
 def _python_files(directory: Path) -> list[Path]:
-    return [
-        path
-        for path in sorted(directory.rglob("*.py"))
-        if not _SKIPPED_DIRECTORIES.intersection(path.relative_to(directory).parts)
-    ]
+    paths: list[Path] = []
+    for parent, dirnames, filenames in directory.walk():
+        dirnames[:] = [name for name in dirnames if name not in _SKIPPED_DIRECTORIES]
+        paths.extend(parent / name for name in filenames if name.endswith(".py"))
+    return sorted(paths)
 
 
 def test_no_user_app_reads_the_shells_build() -> None:
