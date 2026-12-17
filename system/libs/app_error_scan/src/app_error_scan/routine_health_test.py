@@ -105,6 +105,22 @@ def test_a_routine_that_succeeds_every_run_while_its_work_fails_is_flagged_with_
     ]
 
 
+def test_a_routine_whose_log_counts_zero_failures_is_not_flagged(
+    routines_service: RoutinesService,
+) -> None:
+    add_command_routine(
+        routines_service,
+        "instagram-dm-alerts",
+        "sh",
+        "-c",
+        """echo 'new-message check: {"new_messages": 0, "alerts": 0, "sent": 0, "failed": 0, "removed": 0}'""",
+    )
+    for _ in range(3):
+        run_routine(routines_service, "instagram-dm-alerts")
+
+    assert survey_routines(routines_service).problems == ()
+
+
 def test_a_success_whose_run_was_pruned_is_left_out_of_the_successes_read(
     routines_service: RoutinesService, routines_paths: RoutinesPaths
 ) -> None:
