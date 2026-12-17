@@ -48,7 +48,8 @@ const OPAQUE_ALPHA = 128;
 const WHITE: readonly [number, number, number] = [255, 255, 255];
 const BLACK: readonly [number, number, number] = [0, 0, 0];
 
-/** Draw every app icon from here on under `theme` (the shell calls this whenever the theme it wears changes). */
+/** Draw every app icon from here on under `theme` (the shell calls this whenever the theme it wears changes, and
+ *  again with each catalog that arrives). */
 export function setIconTheme(theme: ThemeRecord): void {
   iconTheme = theme;
   // Only icons derived under this theme's revision can show again; the rest would pile up with every edit.
