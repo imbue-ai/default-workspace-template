@@ -3745,8 +3745,8 @@ class AgentManager:
         return self._presence.watchers(chat_id)
 
     def chat_attending_watchers(self, chat_id: ChatId) -> list[str]:
-        """The watching instances whose person also pressed a key or the pointer in them lately: someone is in the
-        chat, not just a page on screen, so a notification of it can be recorded read."""
+        """The watching instances that also carried their person's input lately (a press or a scroll, ``presence.py``):
+        someone is in the chat, not just a page on screen, so a notification of it can be recorded read."""
         return self._presence.attending_watchers(chat_id)
 
     def current_agent_id_of_chat(self, chat_id: ChatId) -> str | None:

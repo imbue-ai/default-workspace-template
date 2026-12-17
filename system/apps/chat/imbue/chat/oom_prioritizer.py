@@ -13,8 +13,8 @@ Signals, and where each comes from:
   the page itself through the chat app's presence route and aggregated by the
   ``PresenceTracker`` (open while any instance has an unexpired visible or hidden
   report, visible while any instance's last report says so),
-- **input** -- a person pressing a key or the pointer in the chat's page, reported on the
-  same route,
+- **input** -- a person pressing a key or the pointer in the chat's page or scrolling it, or
+  pressing one in the chat root around it, reported on the same route,
 - **messaged** -- a message sent through the chat app's send route; drives a
   recency ranking across all chats, newest-first,
 - **running** -- the chat's mngr lifecycle state, pushed in from the observe

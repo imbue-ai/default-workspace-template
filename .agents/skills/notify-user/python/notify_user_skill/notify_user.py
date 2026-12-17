@@ -13,7 +13,7 @@ whether or not the Imbue Studio app takes it; when the chat app cannot be told
 in two seconds, a warning goes to stderr and nothing else changes.
 
 Before posting it asks the chat app which pages someone is in this chat through
-(shown, focused, and with their key or pointer press in the last 90 seconds,
+(shown, focused, and with their click, key press or scroll in the last 90 seconds,
 ``GET /api/chats/<chat id>/watchers``) and sends their instance ids as
 ``watched_by``, so the app can show nothing to a user who is already reading
 the chat. When that question cannot be answered in two seconds the

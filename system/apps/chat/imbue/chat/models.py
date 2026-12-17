@@ -420,8 +420,8 @@ class ChatWatchersResponse(FrozenModel):
     """Response from GET /api/chats/{id}/watchers."""
 
     watched_by: tuple[str, ...] = Field(
-        description="The page instances shown and focused on the chat now whose person pressed a key or the pointer "
-        "in them lately"
+        description="The page instances shown and focused on the chat now that carried their person's input (a key "
+        "or pointer press or a scroll in the page, or a press in the chat root around it) lately"
     )
 
 
