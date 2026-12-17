@@ -1,0 +1,1 @@
+The design check's allowlist names the shell's recovery pages in their own file (`recovery_page.py`, which took the "interface not built" page from `server.py`) and lets through the shell's failed-page-load page, served from the shell's origin, where no page kit is routed.

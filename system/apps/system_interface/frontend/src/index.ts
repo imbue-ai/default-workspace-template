@@ -45,7 +45,7 @@ import { getOwnIdentity, onOwnIdentityChanged, startPresenceHeartbeat } from "./
 import { chromeRingAfterTravel } from "./model/chromeRing";
 import { TOUR_API, TourController, checklistWaitFromSearch } from "./model/tour";
 import { initEmbedderRelay, setChildFrameMessageHandler, setEmbedderAppMessageHandler } from "./relay";
-import { reloadInterface } from "./reload";
+import { openDesktopsRecoveryPage, reloadInterface } from "./reload";
 import { BOOT_NOT_RESPONDING_SENTENCE, DesktopStore } from "./store/DesktopStore";
 import { openBugReport } from "@imbue/workspace-ui/src/report-bug";
 import { runTourAction } from "./store/tourActions";
@@ -133,6 +133,7 @@ function bootstrap(own: OwnClient): void {
           modes,
           redraw: () => m.redraw(),
           reloadInterface,
+          openDesktopsRecoveryPage,
           popOut: popOutBridge,
           outsideLinks,
           reportBug: openBugReport,
