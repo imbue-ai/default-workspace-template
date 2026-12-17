@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
+from click.testing import Result
 
 from app_manifest.cli import app_manifest_cli
 from app_manifest.critical_reach import ReachReason
@@ -109,8 +110,20 @@ def _build_workspace(repo_root: Path) -> None:
     commit_everything(repo_root, "workspace")
 
 
+def _add_critical_app_with_program(repo_root: Path, name: str, command: str) -> None:
+    """A critical app with no code of its own, whose program runs ``command``, beside the
+    ``system/scripts/link.py`` file such a command names."""
+    write_app_manifest(repo_root, name, _critical_manifest(name), is_icon_written=True)
+    write_repo_file(repo_root, f"system/supervisord.conf.d/{name}.conf", f"[program:{name}]\ncommand={command}\n")
+    write_repo_file(repo_root, "system/scripts/link.py", "")
+
+
 def _reached(repo_root: Path, paths: Sequence[str]) -> set[tuple[str, str, ReachReason]]:
     return {(str(reach.app), str(reach.source), reach.reason) for reach in find_critical_reach(repo_root, paths)}
+
+
+def _invoke_critical_reach(repo_root: Path, *arguments: str) -> Result:
+    return CliRunner().invoke(app_manifest_cli, ["critical-reach", "--repo-root", str(repo_root), *arguments])
 
 
 @pytest.fixture
@@ -190,14 +203,12 @@ def test_an_app_is_reached_through_the_code_a_shell_script_in_its_program_runs(w
     """app-install writes a user app's program as one ``bash -c`` script chaining its setup steps
     and its server, so what that script runs reaches the app as its command's own words do, a
     file named through ``./`` as itself."""
-    write_app_manifest(workspace, "board", _critical_manifest("board"), is_icon_written=True)
-    write_repo_file(
+    _add_critical_app_with_program(
         workspace,
-        "system/supervisord.conf.d/board.conf",
-        "[program:board]\ncommand=python3 system/scripts/wrap.py board bash -c "
-        '"python3 ./system/scripts/link.py ensure && exec .venv/bin/pty-serve --port 2"\n',
+        "board",
+        "python3 system/scripts/wrap.py board bash -c "
+        '"python3 ./system/scripts/link.py ensure && exec .venv/bin/pty-serve --port 2"',
     )
-    write_repo_file(workspace, "system/scripts/link.py", "")
 
     assert {
         (source, reason)
@@ -214,13 +225,9 @@ def test_a_program_word_too_long_to_be_a_file_name_names_no_file(workspace: Path
     """A word past the file-name limit (an inline ``python3 -c`` body, say) is not a path, so the
     files the rest of the command names still reach the app."""
     inline_code = "VALUE=" + "1" * 300
-    write_app_manifest(workspace, "board", _critical_manifest("board"), is_icon_written=True)
-    write_repo_file(
-        workspace,
-        "system/supervisord.conf.d/board.conf",
-        f"[program:board]\ncommand=bash -c \"python3 -c '{inline_code}' && exec python3 system/scripts/link.py\"\n",
+    _add_critical_app_with_program(
+        workspace, "board", f"bash -c \"python3 -c '{inline_code}' && exec python3 system/scripts/link.py\""
     )
-    write_repo_file(workspace, "system/scripts/link.py", "")
 
     assert ("board", "system/scripts/link.py", ReachReason.PROGRAM) in _reached(workspace, ["system/scripts"])
 
@@ -264,12 +271,8 @@ def test_the_command_prints_the_reach_of_a_diff_and_nothing_for_a_change_that_re
         "change midlib and notes",
     )
 
-    reached = CliRunner().invoke(
-        app_manifest_cli, ["critical-reach", "--repo-root", str(workspace), "--diff-base", base]
-    )
-    unreached = CliRunner().invoke(
-        app_manifest_cli, ["critical-reach", "--repo-root", str(workspace), "system/apps/notes", "system/libs/devlib"]
-    )
+    reached = _invoke_critical_reach(workspace, "--diff-base", base)
+    unreached = _invoke_critical_reach(workspace, "system/apps/notes", "system/libs/devlib")
 
     assert reached.exit_code == 0, reached.output
     assert reached.output == "chat <- system/libs/midlib (python dependency)\n"
@@ -285,10 +288,9 @@ def test_the_command_diffs_the_diff_ref_rather_than_the_checkout_it_judges_by(wo
     commit_changes(workspace, {"system/libs/midlib/src/midlib/core.py": "VALUE = 2\n"}, "served changes midlib")
     run_git(workspace, ("checkout", "-q", "main"))
     commit_changes(workspace, {"system/apps/notes/src/notes/core.py": "X = 1\n"}, "worker changes notes")
-    arguments = ["critical-reach", "--repo-root", str(workspace), "--diff-base", base]
 
-    served = CliRunner().invoke(app_manifest_cli, [*arguments, "--diff-ref", "served"])
-    own = CliRunner().invoke(app_manifest_cli, arguments)
+    served = _invoke_critical_reach(workspace, "--diff-base", base, "--diff-ref", "served")
+    own = _invoke_critical_reach(workspace, "--diff-base", base)
 
     assert served.exit_code == 0, served.output
     assert served.output == "chat <- system/libs/midlib (python dependency)\n"
@@ -298,13 +300,8 @@ def test_the_command_diffs_the_diff_ref_rather_than_the_checkout_it_judges_by(wo
 
 def test_the_command_fails_on_a_path_that_is_not_repo_root_relative(workspace: Path) -> None:
     """An absolute path would match no source and read as reaching nothing, so it fails instead."""
-    absolute = CliRunner().invoke(
-        app_manifest_cli,
-        ["critical-reach", "--repo-root", str(workspace), str(workspace / "system/apps/chat/src")],
-    )
-    relative = CliRunner().invoke(
-        app_manifest_cli, ["critical-reach", "--repo-root", str(workspace), "./system/apps/chat/src/"]
-    )
+    absolute = _invoke_critical_reach(workspace, str(workspace / "system/apps/chat/src"))
+    relative = _invoke_critical_reach(workspace, "./system/apps/chat/src/")
 
     assert absolute.exit_code != 0
     assert "must be relative to the repo root" in absolute.output
