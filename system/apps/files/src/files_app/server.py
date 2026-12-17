@@ -59,6 +59,8 @@ from imbue.app_sdk.identity import parse_identity_header
 from imbue.app_sdk.request_guard import install_request_guard
 from imbue.app_sdk.routes import error_response
 from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.shell_modules import SHELL_MODULE_ROUTE_KEY
+from imbue.app_sdk.shell_modules import register_shell_module_routes
 
 API_PREFIX: Final[str] = "/__files/api"
 APP_DISPLAY_NAME: Final[str] = "Files"
@@ -106,6 +108,9 @@ ROUTE_TABLE: RouteTable = {
         for method, reason in _FILE_VERBS.items()
     },
     **THEME_STATIC_ROUTE_TABLE,
+    SHELL_MODULE_ROUTE_KEY: SchemalessRoute(
+        reason="a browser-side file the shell builds: the app contract and page kit the error pages load"
+    ),
 }
 
 
@@ -175,6 +180,7 @@ def create_app(
     app = Flask(__name__, static_folder=None)
     install_request_guard(app, exempt_rules=frozenset())
     register_workspace_theme_route(app)
+    register_shell_module_routes(app)
     register_api_schema_route(
         app, f"{API_PREFIX}/schema", title=APP_DISPLAY_NAME, description=APP_DESCRIPTION, route_table=ROUTE_TABLE
     )

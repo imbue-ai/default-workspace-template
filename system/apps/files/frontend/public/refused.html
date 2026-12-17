@@ -7,8 +7,7 @@
   <title>Files</title>
   <!-- The workspace's page kit, as 404.html loads it: this page is copied into the build as-is and carries no
        stylesheet of its own. -->
-  <link rel="stylesheet"
-    href="/home/user/workspace/system/apps/system_interface/imbue/system_interface/static/_static/workspace_theme.css" />
+  <link rel="stylesheet" href="/_static/workspace_theme.css" />
 </head>
 
 <body>
@@ -17,8 +16,7 @@
   <script type="module">
     // Files' page for a window opened on a path the server refused (a 404 is 404.html). The Files server fills in the
     // refusal, base64 JSON of what the page shows: {title, message, details, isHelpOwed}.
-    import { connectToShell, mountFailureState } from
-      "/home/user/workspace/system/apps/system_interface/imbue/system_interface/static/_static/app_contract.js";
+    import { connectToShell, mountFailureState } from "/_static/app_contract.js";
 
     const encoded = document.getElementById("refusal-data").innerHTML.trim();
     const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
