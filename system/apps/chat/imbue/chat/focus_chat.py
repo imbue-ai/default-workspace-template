@@ -129,7 +129,7 @@ def focus_chat_endpoint() -> Response:
         logger.warning("Could not show {} to client {}: {}", shown_what, focus_request.client_id, e)
         return error_response(str(e), HTTP_BAD_GATEWAY)
     logger.info("Showed {} to client {} ({})", shown_what, focus_request.client_id, answer.shown)
-    # The person opened the chat's notification: they asked to see it, so it is seen without a further click in it.
+    # The person opened the chat's notification: they have seen it.
     if focus_request.chat_id is not None:
         note_seen_by(requester_viewer(), ChatId(focus_request.chat_id), is_read_told=True)
     return model_response(FocusChatResponse(shown=answer.shown, window_id=str(answer.window_id)))

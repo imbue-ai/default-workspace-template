@@ -2,7 +2,7 @@
  * The chats with a finished turn the viewer has not seen (``GET /api/chats/unseen``), which the chat list marks
  * done. The chat app keeps what each person has seen: their key or pointer press in a page of the chat, their pick
  * of it in the list, or their opening of its notification, so every page and device of theirs agrees, and a turn
- * that finished while none was open is still marked (the chat README's "Done marks").
+ * that finished while none was open is still marked (the chat README's "Presence and seeing").
  */
 
 import m from "mithril";
