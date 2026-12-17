@@ -4005,7 +4005,7 @@ def test_the_phone_chat_control_marks_a_chat_that_needs_you_or_failed(tmp_path: 
     chat on screen and off it, and goes when no chat needs the user."""
     with _running_e2e_server(tmp_path, pin=("avatar", "linked", "bar")) as server:
         pinned = _pinned_window(server.base_url)
-        with _phone_client(page, server, viewport={"width": 390, "height": 844}) as phone:
+        with _phone_client(page, server) as phone:
             _phone_shows(phone, pinned["id"])
             chat = phone.locator("[data-phone-chat]")
             dot = chat.locator("[data-phone-chat-alert]")
