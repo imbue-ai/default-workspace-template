@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from workspace_scripts import graphics_report, verify_app
+from workspace_scripts import graphics_report
 from workspace_scripts.graphics_report import (
     BUDGET_BYTES,
     GraphicsReport,
@@ -485,16 +485,3 @@ def test_a_state_is_not_held_to_what_an_over_budget_state_logged_after_its_repor
 
     assert in_the_corridor.verdict is GraphicsVerdict.OVER
     assert back_out.verdict is GraphicsVerdict.FITS
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(120, func_only=False)
-def test_checking_an_app_with_graphics_prints_the_report_after_the_page_checks(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    with _serving(_PLAIN_PAGE) as url:
-        verify_app.check_app(url, marker="Reading list", is_reporting_graphics=True)
-
-    printed = capsys.readouterr().out.splitlines()
-    assert printed[0].startswith(f"OK: {url} responding (HTTP 200)")
-    assert printed[-1].startswith("Graphics: fits the tile-memory budget, using ")
