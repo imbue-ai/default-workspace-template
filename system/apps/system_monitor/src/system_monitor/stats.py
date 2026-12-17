@@ -8,7 +8,7 @@ stretches). What the rows' Stop buttons do is ``oom_priority.stopping``.
 
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final
@@ -35,18 +35,26 @@ def _get_json_briefly(url: str, timeout_seconds: float) -> Any:
 
 
 def never_stopped_agents(
-    repo_root: Path, fetch_json: owners.FetchJson = _get_json_briefly
+    repo_root: Path,
+    chat_ids: Mapping[str, str],
+    fetch_json: owners.FetchJson = _get_json_briefly,
 ) -> frozenset[str]:
     """The agents the stop rule never stops (the main chat, the services agent, a room's reader), by id, from
-    the chat app's listing; none when it cannot be read, since each Stop asks it again when pressed."""
+    the chat app's listing; none when it cannot be read, since each Stop asks it again when pressed. The earlier
+    agents of such a chat (``chat_ids``: agent id -> chat id) are included: a background command one of them
+    started is that agent's, and its Stop would be the chat's."""
     try:
         agents = owners.read_agents(owners.resolve_chat_app_url(repo_root), fetch_json)
     except owners.OwnerUnreadableError:
         return frozenset()
-    return frozenset(
-        agent.agent_id
+    never = [
+        agent
         for agent in agents
         if agent_verdict(agent).allowance is StopAllowance.NEVER
+    ]
+    never_chats = {agent.chat_id for agent in never}
+    return frozenset(agent.agent_id for agent in never) | frozenset(
+        agent_id for agent_id, chat_id in chat_ids.items() if chat_id in never_chats
     )
 
 
@@ -110,7 +118,7 @@ def snapshot(
             worker_names=worker_names,
             stoppable_programs=stoppable_programs(programs.registry_rows()),
             # supervisord runs the app from the repo root, the main checkout whose app registry is the live one.
-            never_stopped_agents=never_stopped_agents(Path.cwd()),
+            never_stopped_agents=never_stopped_agents(Path.cwd(), chat_ids),
         ),
         # "exact": rows are anonymous memory plus Shared and System; "scaled": rows are resident
         # sizes shrunk by one factor, then System for the rest (no process's own memory is readable).
