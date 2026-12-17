@@ -66,10 +66,10 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
    ```
 
    A chat or worker is stopped by ending its processes at once, the commands it was running in the
-   background included, which frees its memory without costing any; an app is quit, and the browser stopped with its tabs kept. It refuses, with the
-   reason, anything the list does not offer. Something that came into use since you listed it is
-   refused too, with what it is doing now: ask the user again before you force it. Then read what is
-   free now, and tell them:
+   background included, which frees its memory without costing any; an app is quit, and the
+   browser stopped with its tabs kept. It refuses, with the reason, anything the list does not
+   offer. Something that came into use since you listed it is refused too, with what it is doing
+   now: ask the user again before you force it. Then read what is free now, and tell them:
 
    ```bash
    python3 system/services/oom_priority/bin/workspace_memory.py free

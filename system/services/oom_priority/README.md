@@ -435,13 +435,15 @@ again in a real workspace before a release reaches production
   a `memory_stop_cleaned` line the `cleanup` that finished it, and an
   `ended_agent_stopped` line a chat or worker whose process ended by itself that
   `cleanup` stopped. The revival-notice hook tells an agent of a `memory_stop`
-  on its next start: the user stopped it on purpose, it did not crash. The chat app can keep listing a stopped agent `DONE` for
-  minutes, so these lines, not the listing, say that `cleanup` already stopped it.
+  on its next start: the user stopped it on purpose, it did not crash. The chat
+  app can keep listing a stopped agent `DONE` for minutes, so these lines, not
+  the listing, say that `cleanup` already stopped it.
 - **Processes left behind** (`oom_priority.leftovers`, read by the Caretaker's
   nightly check): a process whose parent is pid 1 that is neither one of the
   container's own nor a running agent's, and a zombie its parent never
   collected. A `run_in_background.py` runner counts as its chat's while the chat
-  app lists the chat in any state, since it may still be delivering its report. Nothing here stops either: the Caretaker reports them and asks.
+  app lists the chat in any state, since it may still be delivering its report.
+  Nothing here stops either: the Caretaker reports them and asks.
 - **Agent-pid registry** (`data/.state/oom_priority/agent_pids/<pid>.json`): written
   by the launch wrapper (`system/services/oom_priority/bin/agent_oom_launch.py`), read by the kill hook,
   the chat app's prioritizer, System Monitor, the resource sampler and the workspace memory command.
@@ -640,9 +642,10 @@ by any of its agents), which frees their memory and costs almost none, and
 writes a `memory_stop` line to the shed ledger. Left running, a runner would
 report its command's end, and the chat app would start the stopped chat to take
 it. Its marker stays, so on the chat's next message the chat app tells it which
-of its background commands will never report. `cleanup` finishes each one later, one at a time, once the stops
-have freed memory: the `free-workspace-memory` skill runs it after the stops the
-user approved, and the Caretaker's nightly check runs it too.
+of its background commands will never report. `cleanup` finishes each one
+later, one at a time, once the stops have freed memory: the
+`free-workspace-memory` skill runs it after the stops the user approved, and the
+Caretaker's nightly check runs it too.
 
 - **A chat**: killed, then the chat app's `POST /api/chats/<chat id>/stop`, the
   reversible `mngr stop` the chat's own stop runs, which also ends its terminal

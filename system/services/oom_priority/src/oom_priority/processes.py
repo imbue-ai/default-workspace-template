@@ -7,9 +7,10 @@ a chat, an app or the browser is the same set of processes, with the same figure
 A process belongs to the nearest of its ancestors that starts an owner's tree: an agent's main
 process (a chat or a worker), the detached runner of a command the agent started with
 ``run_in_background.py`` (``background_runners``), a program supervisord runs (an app or a
-service), or a browser on the Screen, found by the Chromium profile on its command line. The Screen's service starts those
-browsers as its children, so a browser's processes are the browser's and not the service's. The
-programs of the Screen's stack belong to the Screen's service, which starts them.
+service), or a browser on the Screen, found by the Chromium profile on its command line. The
+Screen's service starts those browsers as its children, so a browser's processes are the
+browser's and not the service's. The programs of the Screen's stack belong to the Screen's
+service, which starts them.
 
 Under an agent, a process also has a role: a language server the agent started, a test run or
 code check it started (each with everything under it), or the agent's own work.
