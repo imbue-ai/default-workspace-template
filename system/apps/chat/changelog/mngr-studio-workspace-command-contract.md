@@ -1,1 +1,1 @@
-Marked the checklist end-to-end test for the "connect your data" entry flaky: it timed out twice in CI and passed on re-run.
+The end-to-end tests that click "Connect your data" and "Build an app" in the checklist wait for its window to stop resizing first. A click while it moved could be lost, which failed the "Connect your data" test in about a quarter of CI runs.
