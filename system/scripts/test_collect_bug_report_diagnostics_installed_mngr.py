@@ -12,6 +12,8 @@ installed binary over a host dir shaped like a workspace's: a record naming the 
 something other than ``localhost``, and one agent with a real ATIF stream. A change to
 mngr's addressing, or to what it makes of the records a harness writes, shows up here
 rather than as archives with no ``chats/`` member or with every line's speaker rewritten.
+The same listing's work dir is how the collector finds a worker's task logs, so that
+column is checked against the installed mngr too.
 """
 
 from __future__ import annotations
