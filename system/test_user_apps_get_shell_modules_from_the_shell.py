@@ -109,11 +109,19 @@ def test_the_scan_catches_each_read_of_a_module_and_skips_the_page_kit() -> None
         ]
     )
 
-    # A browser test's hand-made stand-in for the shell, answering with the build.
-    stands_in_for_the_shell = "\n".join(
+    # Browser tests' hand-made stand-ins for the shell, answering with the build: one replaces the
+    # SDK's fetch, the other serves the build and points the SDK at itself.
+    replaces_the_fetch = "\n".join(
         [
             f'SHELL_STATIC = REPO_ROOT / {build}"',
             'monkeypatch.setattr(shell_modules, "fetch_from_shell", lambda path: (SHELL_STATIC / path).read_bytes())',
+        ]
+    )
+    serves_the_build = "\n".join(
+        [
+            f'SHELL_STATIC = REPO_ROOT / {build}"',
+            "app.add_url_rule('/_static/<name>', view_func=lambda name: (SHELL_STATIC / name).read_bytes())",
+            "monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, url)",
         ]
     )
     # A themeable app's server, which reaches the shell by its URL setting and serves the page kit.
@@ -130,12 +138,11 @@ def test_the_scan_catches_each_read_of_a_module_and_skips_the_page_kit() -> None
         for number, _ in _shell_module_read_lines(reads_a_module, is_test_code=False)
     ]
     assert flagged == [1, 2, 3, 4]
-    assert [
-        number
-        for number, _ in _shell_module_read_lines(
-            stands_in_for_the_shell, is_test_code=True
-        )
-    ] == [1]
+    for stand_in in (replaces_the_fetch, serves_the_build):
+        assert [
+            number
+            for number, _ in _shell_module_read_lines(stand_in, is_test_code=True)
+        ] == [1]
     assert _shell_module_read_lines(serves_the_page_kit, is_test_code=True) == []
     assert (
         _shell_module_read_lines(
