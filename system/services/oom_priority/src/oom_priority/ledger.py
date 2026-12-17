@@ -16,8 +16,10 @@ Five record types share the file:
 - ``memory_stop`` -- written by ``stopping`` when a chat or worker is stopped to
   free memory: its process tree and its background commands are killed at once,
   and the stop its owner records (the chat app's, or a worker's archive) is
-  left for later, when it no longer competes for the memory just freed. The
-  revival-notice hook also tells the agent of it on its next start.
+  left for later, when it no longer competes for the memory just freed. Its
+  ``notice_owed`` asks the revival-notice hook to tell the agent of it on its
+  next start; a line written before that hook told of memory stops has none,
+  since its agent may have started many times since.
 - ``memory_stop_cleaned`` -- written when that later stop is done, naming the
   ``memory_stop`` it finishes by its agent and timestamp.
 - ``ended_agent_stopped`` -- written when that cleanup stops an agent whose
@@ -26,7 +28,7 @@ Five record types share the file:
   says it was already stopped.
 
 "Pending" for an agent means: a ``process_shed`` (or, for the notice, a
-``memory_stop``) for that agent newer than the latest ``notice_delivered`` for
+``memory_stop`` with ``notice_owed``) for that agent newer than the latest ``notice_delivered`` for
 it. The revival hook uses this to decide whether to inject a notice; the
 launch-task report poll uses it to detect that a worker was paused and will not
 report until revived.
@@ -48,6 +50,7 @@ RECORD_TYPE_NOTICE_DELIVERED: Final[str] = "notice_delivered"
 RECORD_TYPE_MEMORY_STOP: Final[str] = "memory_stop"
 RECORD_TYPE_MEMORY_STOP_CLEANED: Final[str] = "memory_stop_cleaned"
 RECORD_TYPE_ENDED_AGENT_STOPPED: Final[str] = "ended_agent_stopped"
+NOTICE_OWED_KEY: Final[str] = "notice_owed"
 
 
 class MemoryStop(NamedTuple):
@@ -136,6 +139,7 @@ def append_memory_stop(
             "agent_name": agent_name,
             "chat_id": chat_id,
             "pids": pids,
+            NOTICE_OWED_KEY: True,
         }
     )
     return timestamp
@@ -264,15 +268,21 @@ def latest_delivered_timestamp(records: list[dict], agent_name: str) -> str:
 
 
 def _pending_timestamps(
-    records: list[dict], agent_name: str, record_type: str
+    records: list[dict],
+    agent_name: str,
+    record_type: str,
+    is_notice_owed_required: bool,
 ) -> list[str]:
-    """Timestamps of ``agent_name``'s ``record_type`` records not yet covered by a delivered notice."""
+    """Timestamps of ``agent_name``'s ``record_type`` records not yet covered by a delivered notice, only those
+    with ``notice_owed`` when ``is_notice_owed_required``."""
     after = latest_delivered_timestamp(records, agent_name)
     pending: list[str] = []
     for record in records:
         if record.get("type") != record_type:
             continue
         if record.get("agent_name") != agent_name:
+            continue
+        if is_notice_owed_required and record.get(NOTICE_OWED_KEY) is not True:
             continue
         timestamp = str(record.get("timestamp", ""))
         if timestamp and timestamp > after:
@@ -283,12 +293,16 @@ def _pending_timestamps(
 def pending_shed_timestamps(records: list[dict], agent_name: str) -> list[str]:
     """Timestamps of ``agent_name``'s own shed records not yet covered by a
     delivered notice."""
-    return _pending_timestamps(records, agent_name, RECORD_TYPE_PROCESS_SHED)
+    return _pending_timestamps(
+        records, agent_name, RECORD_TYPE_PROCESS_SHED, is_notice_owed_required=False
+    )
 
 
 def pending_memory_stop_timestamps(records: list[dict], agent_name: str) -> list[str]:
-    """Timestamps of ``agent_name``'s ``memory_stop`` records not yet covered by a delivered notice."""
-    return _pending_timestamps(records, agent_name, RECORD_TYPE_MEMORY_STOP)
+    """Timestamps of ``agent_name``'s ``memory_stop`` records that owe it a notice not yet delivered."""
+    return _pending_timestamps(
+        records, agent_name, RECORD_TYPE_MEMORY_STOP, is_notice_owed_required=True
+    )
 
 
 def has_pending_shed(agent_name: str) -> bool:

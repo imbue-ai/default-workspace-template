@@ -435,7 +435,8 @@ again in a real workspace before a release reaches production
   a `memory_stop_cleaned` line the `cleanup` that finished it, and an
   `ended_agent_stopped` line a chat or worker whose process ended by itself that
   `cleanup` stopped. The revival-notice hook tells an agent of a `memory_stop`
-  on its next start: it was stopped on purpose, it did not crash. The chat
+  that carries `notice_owed` on its next start: it was stopped on purpose, it
+  did not crash. A line from before the hook told of memory stops has none. The chat
   app can keep listing a stopped agent `DONE` for minutes, so these lines, not
   the listing, say that `cleanup` already stopped it.
 - **Processes left behind** (`oom_priority.leftovers`, read by the Caretaker's
