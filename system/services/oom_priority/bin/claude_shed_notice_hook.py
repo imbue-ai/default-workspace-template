@@ -2,9 +2,9 @@
 """SessionStart hook: tell a revived agent it was stopped for memory pressure.
 
 When earlyoom sheds an agent's own main process, the kill hook records it in the
-shed ledger; when the user stops an agent to free memory (the workspace memory
-command, or a Stop in the System Monitor), ``stopping`` records a ``memory_stop``
-there. The agent stays down until the user (or its lead) next messages it,
+shed ledger; when an agent is stopped to free memory (the workspace memory
+command, run for the user or by an update, or a Stop in the System Monitor),
+``stopping`` records a ``memory_stop`` there. The agent stays down until the user (or its lead) next messages it,
 which restarts the claude process and fires this hook. The hook looks for those
 records naming this agent that have not yet been acknowledged, prints a notice
 (SessionStart stdout becomes session context), and appends a delivery marker so
@@ -30,9 +30,9 @@ from oom_priority.ledger import (
 )
 
 MEMORY_STOP_NOTICE = (
-    "Note: you were stopped on purpose to free memory in this workspace; the user chose to stop you, so this "
-    "was not a crash. If you were in the middle of multi-step work, re-check the current state before continuing "
-    "rather than assuming your last action completed."
+    "Note: you were stopped on purpose to free memory in this workspace; this was not a crash. If you were "
+    "in the middle of multi-step work, re-check the current state before continuing rather than assuming "
+    "your last action completed."
 )
 
 SHED_NOTICE = (
