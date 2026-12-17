@@ -1122,11 +1122,10 @@ systemctl restart --no-block minds-autostart.service
 ]
 
 # Provider-agnostic DEFAULT_WORKSPACE_TEMPLATE pool-host build recipe (the imbue-cloud pool bake stacks
-# this on top of `main` for BOTH OVH VPSes and lima slices -- they build the same
-# container image). No `provider` is declared: the create address selects it
-# (`@host.ovh` for OVH, `@host.imbue_cloud_slice` for a slice), mirroring the
-# `aws` / `imbue_cloud` templates. Declaring `provider = "ovh"` here used to make
-# slice bakes fail ("conflicting providers": the slice address vs this template).
+# this on top of `main` for slices, the only pool hosts it bakes). No `provider` is declared: the
+# create address selects it (`@host.imbue_cloud_slice`), mirroring the `aws` / `imbue_cloud`
+# templates. Declaring `provider = "ovh"` here used to make slice bakes fail ("conflicting
+# providers": the slice address vs this template).
 [create_templates.pool_host]
 # The Screen's ICE muxes (docs/system/specs/screen/spec.md section 5.1).
 publish__extend = ["59000/udp", "59000/tcp"]

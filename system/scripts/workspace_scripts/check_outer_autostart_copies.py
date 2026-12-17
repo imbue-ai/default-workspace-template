@@ -23,6 +23,8 @@ from typing import Final
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 SETTINGS_REL: Final[str] = ".mngr/settings.toml"
 OUTER_COMMAND_KEY: Final[str] = "post_host_create_outer_command__extend"
+# What marks an outer command as the autostart installer: other outer commands are not copies of it.
+AUTOSTART_SCRIPT_PATH: Final[str] = "/usr/local/sbin/minds-outer-autostart.sh"
 
 
 def main() -> int:
@@ -33,11 +35,11 @@ def main() -> int:
     commands_by_template = {
         name: template[OUTER_COMMAND_KEY]
         for name, template in settings.get("create_templates", {}).items()
-        if OUTER_COMMAND_KEY in template
+        if any(AUTOSTART_SCRIPT_PATH in command for command in template.get(OUTER_COMMAND_KEY, ()))
     }
     if not commands_by_template:
         print(
-            f"no create template in {SETTINGS_REL} sets {OUTER_COMMAND_KEY}",
+            f"no create template in {SETTINGS_REL} installs {AUTOSTART_SCRIPT_PATH} in its {OUTER_COMMAND_KEY}",
             file=sys.stderr,
         )
         return 1
