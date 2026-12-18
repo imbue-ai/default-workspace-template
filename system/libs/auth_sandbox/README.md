@@ -215,6 +215,7 @@ The provider redirects that tab to a page Imbue hosts, which reads the payload o
 1. The service refuses the request with 409 `CALLBACK_NOT_EXPECTED` unless a sign-in in the owner's own browser is `RUNNING` and has an authorization address.
 2. It reads the `state` of that address, and refuses with the same code when the `state` among `parameters` is another, or is missing.
 3. It takes the port from the last dot-separated part of that `state`, which must be digits.
+   When it ends in no port the service refuses the request with the same code, and logs an error.
 4. It sends `GET http://localhost:<port>/oauth2callback?<parameters>`, and gives latchkey's server ten seconds to answer.
 5. It answers 200 and `{}` once the server has answered, whatever it answered.
    A server that does not answer is 409 `CALLBACK_NOT_EXPECTED`: the login has ended.
@@ -248,7 +249,7 @@ A refusal is `{"code", "error", "detail"}`, where `detail` is a string or null.
 | 409 | `SIGN_IN_RUNNING` | A session or a sign-in was sent while a sign-in runs |
 | 409 | `SIGNED_IN` | A session or a sign-in was sent after a sign-in succeeded |
 | 409 | `NOT_SIGNED_IN` | The result or the browser state was asked for before a sign-in succeeded |
-| 409 | `CALLBACK_NOT_EXPECTED` | A callback was sent while no sign-in in the owner's own browser waits for it: none is running, it has no authorization address yet, the callback carries another `state`, or latchkey's server did not answer |
+| 409 | `CALLBACK_NOT_EXPECTED` | A callback was sent while no sign-in in the owner's own browser waits for it: none is running, it has no authorization address yet, the callback carries another `state`, the address names no port, or latchkey's server did not answer |
 | 404 | `NOT_FOUND` | A path the service does not serve (after the token) |
 | 405 | `METHOD_NOT_ALLOWED` | A method a route does not take (after the token) |
 | 500 | `INTERNAL_ERROR` | The service failed, such as a store that is missing after a sign-in succeeded |
