@@ -49,7 +49,7 @@ from imbue.chat.harnesses.tool_output import is_tk_lifecycle_anywhere
 from imbue.chat.harnesses.tool_output import stamp_echoed_requests
 from imbue.chat.harnesses.tool_output import tk_stamp
 
-# pi's own message for the ChatGPT backend's `usage_limit_reached` (pi-ai 0.87.1), thrown in place of the
+# pi's own message for the ChatGPT backend's `usage_limit_reached` (pi-ai 1.10.0), thrown in place of the
 # provider's body.
 _CHATGPT_USAGE_LIMIT_RE: Final[re.Pattern[str]] = re.compile(r"hit your chatgpt usage limit", re.IGNORECASE)
 

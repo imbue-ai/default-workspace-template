@@ -11550,7 +11550,7 @@ def test_a_rollback_whose_restored_app_serves_no_page_is_an_emergency_that_keeps
 
 # agent_restart_verdict
 
-_SETUP_BEFORE = ': "${TTYD_VERSION:=1.7.7}"\n: "${CLAUDE_CODE_VERSION:=2.1.269}"\n: "${PI_VERSION:=0.87.1}"\n'
+_SETUP_BEFORE = ': "${TTYD_VERSION:=1.7.7}"\n: "${CLAUDE_CODE_VERSION:=2.1.269}"\n: "${PI_VERSION:=0.87.1}"\n: "${PI_DEPENDENCY_CUTOFF:=2026-12-17T00:00:00Z}"\n'
 _SETTINGS_BEFORE = '[agent_types.claude]\nparent_type = "claude"\nversion = "2.1.269"\n\n[agent_types.chat]\nparent_type = "claude"\n'
 _AGY_INSTALLER_BEFORE = '#!/usr/bin/env bash\nAGY_VERSION="1.4.3"\n'
 _PINS_BEFORE = update_classification.HarnessPinFiles(
@@ -11582,6 +11582,15 @@ _PINS_BEFORE = update_classification.HarnessPinFiles(
             ("AGY_VERSION: 1.4.3 -> 1.4.7",),
         ),
         (
+            ["system/scripts/setup_system.sh"],
+            _PINS_BEFORE._replace(
+                setup_system=_SETUP_BEFORE.replace(
+                    "2026-12-17T00:00:00Z", "2026-12-24T00:00:00Z"
+                )
+            ),
+            ("PI_DEPENDENCY_CUTOFF: 2026-12-17T00:00:00Z -> 2026-12-24T00:00:00Z",),
+        ),
+        (
             [".pi/extensions/policy_guards.ts", ".pi/extensions/pi_extensions_test.py"],
             _PINS_BEFORE,
             ("harness extension: .pi/extensions/policy_guards.ts",),
@@ -11601,7 +11610,13 @@ _PINS_BEFORE = update_classification.HarnessPinFiles(
             (),
         ),
     ],
-    ids=["claude-bump", "agy-bump", "pi-extension", "unrelated"],
+    ids=[
+        "claude-bump",
+        "agy-bump",
+        "pi-dependency-cutoff",
+        "pi-extension",
+        "unrelated",
+    ],
 )
 def test_agent_restart_verdict_names_what_a_running_harness_would_miss(
     changed_paths: list[str],

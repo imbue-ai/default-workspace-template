@@ -39,13 +39,23 @@ def _runner_returning(finished: _Finished, seen: dict[str, Any] | None = None):
     return run
 
 
-def test_pi_reads_its_actual_signed_out_message(tmp_path: Path) -> None:
-    """Measured against 0.83.0, 0.84.1 and 0.87.1: an empty dir, an unknown provider id and a
-    malformed auth.json all print this and exit ZERO. Matching anything else makes NO
+@pytest.mark.parametrize(
+    "finished",
+    [
+        _Finished(returncode=0, stderr="Warning: No models available. Use /login to log into a provider"),
+        _Finished(
+            returncode=1,
+            stderr="Warning: models.json error: Availability refresh: Expected property name or '}' in JSON\n"
+            "Warning: No models available. Use /login to log into a provider",
+        ),
+    ],
+    ids=["empty-dir-or-unknown-provider", "malformed-auth-json"],
+)
+def test_pi_reads_its_actual_signed_out_message(tmp_path: Path, finished: _Finished) -> None:
+    """What pi 1.10.0 prints for a folder it accepts no credential from: an empty dir and an unknown
+    provider id exit ZERO, a malformed auth.json exits 1. Matching anything else makes NO
     unreachable and the gate a round trip that always says yes."""
-    runner = _runner_returning(
-        _Finished(returncode=0, stdout="No models available. Use /login to log into a provider")
-    )
+    runner = _runner_returning(finished)
     assert is_signed_in(HarnessType.PI_CODING, tmp_path, runner) is SignedIn.NO
 
 

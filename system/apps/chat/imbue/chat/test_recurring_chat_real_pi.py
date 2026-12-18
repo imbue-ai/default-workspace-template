@@ -71,7 +71,8 @@ class _CommandFirstWordModel(FrozenModel):
     word: str = Field(description="The made-up word the first recurrence is given")
 
     def __call__(self, body: dict[str, Any]) -> str | StandInToolUse:
-        messages = body.get("messages") or [{}]
+        # For a model that takes its effort mid-conversation, pi ends the messages with a `system` one holding it.
+        messages = [message for message in body.get("messages") or [] if message.get("role") != "system"] or [{}]
         last_content = messages[-1].get("content")
         if isinstance(last_content, list) and any(block.get("type") == "tool_result" for block in last_content):
             return MadeUpWordModel(self.word)(body)

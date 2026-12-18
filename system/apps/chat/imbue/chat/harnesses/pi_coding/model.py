@@ -139,10 +139,10 @@ def _is_chat_model(model: dict[str, Any]) -> bool:
 def find_provider_data_dir(pi_executable: Path) -> Path | None:
     """pi's bundled provider data dir, resolved from the ``pi`` binary itself.
 
-    ``pi`` is a symlink to ``dist/cli.js`` inside the globally installed
-    ``@earendil-works/pi-coding-agent``, whose npm prefix differs per image. Walking up
-    from the resolved link finds the data dir without hardcoding a prefix or shelling
-    out to node.
+    ``pi`` resolves to ``dist/bundle/cli.js`` inside an installed
+    ``@earendil-works/pi-coding-agent``, whose directory differs per machine and per pi
+    version. Walking up from the resolved path finds the data dir without hardcoding a
+    prefix or shelling out to node.
     """
     current = pi_executable.resolve()
     while current != current.parent:

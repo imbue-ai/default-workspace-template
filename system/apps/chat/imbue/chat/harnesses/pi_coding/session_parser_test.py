@@ -208,7 +208,7 @@ def test_failed_turn_classifies_a_provider_fault() -> None:
 
 
 def test_a_spent_chatgpt_plan_is_a_usage_limit() -> None:
-    """The message pi 0.87.1 composes for the ChatGPT backend's `usage_limit_reached`, which it
+    """The message pi-ai 1.10.0 composes for the ChatGPT backend's `usage_limit_reached`, which it
     throws in place of the provider's body."""
     text = "You have hit your ChatGPT usage limit (plus plan). Try again in ~42 min."
     message = {"role": "assistant", "content": [], "stopReason": "error", "errorMessage": text}

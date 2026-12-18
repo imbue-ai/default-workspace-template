@@ -40,6 +40,7 @@ build_inputs = [
     "system/scripts/install_secret_scanners.sh",
     "system/scripts/agy_install.sh",
     "system/scripts/install_grok.sh",
+    "system/scripts/install_pi.sh",
     "system/scripts/install_earlyoom.sh",
     "system/scripts/install_agent_plugins.sh",
     "system/scripts/install_dependencies.sh",
@@ -61,6 +62,7 @@ build_inputs = [
     "system/scripts/default_workspace_template_seed.sh",
     "system/scripts/minds_container_start_hook.sh",
     "system/scripts/seed_home_skeleton.sh",
+    "system/scripts/env.d/1150-pi-home-settings.sh",
     # What the first-boot steps run on top of it.
     "system/scripts/env.d/2000-screen.sh",
     "system/scripts/offload_sandbox_init.sh",
@@ -83,15 +85,14 @@ discovery_args = "--no-cov --assert=plain -m ''"
 env = { DWT_REQUIRE_WORKSPACE_ENV = "1", MNGR_AGENT_ID = "agent-c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1", MNGR_AGENT_NAME = "ci-not-an-agent", MINDS_CHAT_ID = "agent-c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2" }
 
 # Some real_claude tests need a signed-in Claude account, which CI does not have; the real_codex tests are
-# left out the same way. The real_pi tests, like the real_claude ones, start real agents under mngr and are
-# run by hand.
+# left out the same way. The real_pi tests run the image's pi against a stand-in model.
 [groups.all]
 retry_count = 0
-filters = "-m 'not flaky and not real_claude and not real_codex and not real_pi'"
+filters = "-m 'not flaky and not real_claude and not real_codex'"
 
 [groups.flaky]
 retry_count = 4
-filters = "-m 'flaky and not real_claude and not real_codex and not real_pi'"
+filters = "-m 'flaky and not real_claude and not real_codex'"
 
 [report]
 output_dir = "test-results/chat"
