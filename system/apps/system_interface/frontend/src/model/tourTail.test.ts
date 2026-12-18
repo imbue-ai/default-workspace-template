@@ -99,10 +99,7 @@ describe("tourTail", () => {
   });
 
   it("runs the fill a pixel past the inner edge of the bubble's outline, where the strokes and the tail's box stop", () => {
-    // The outline's band is drawn on whole pixels and the fill at its exact place: a fill that stopped at the band's
-    // inner edge would leave a faint line of the band across the tail's base wherever the card stands at a fraction
-    // of a pixel. Past that edge the fill lies on the bubble's own surface, of its own colour. The tail's box, drawn
-    // on whole pixels as the band is, still ends at that edge, so it cuts the strokes off where the band ends.
+    // The fill and its box reach onto the bubble's own surface; the strokes and the tail's box end at the band's edge.
     for (const side of ["below", "above", "right", "left"] as const) {
       const tail = tourTail(side, 100, BUBBLE);
       /** How far into the bubble, from its outer edge, the corners reach (in the tail's box). */
