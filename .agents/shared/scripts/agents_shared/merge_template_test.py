@@ -131,7 +131,9 @@ def test_an_adopted_template_lands_after_its_trial_and_keeps_the_workspace_ledge
     )
 
     assert trial.returncode == 0, trial.stderr
-    trial_worktree = Path(json.loads(trial.stdout)["worktree"])
+    trial_result = json.loads(trial.stdout)
+    assert trial_result["fetched"] == fetched
+    trial_worktree = Path(trial_result["worktree"])
     assert (trial_worktree / "system/apps/demo/main.py").is_file()
     assert _git(workspace, "rev-parse", "HEAD") == before
     assert not (workspace / "system/apps/demo").exists()

@@ -15,7 +15,7 @@ Run from the repo root, after the template's branch is fetched:
 `trial` adds a worktree off HEAD, merges the fetched commit there and runs the boot check.
 A conflict that is only the template's empty `docs/VERSION_HISTORY.md` against this
 workspace's own ledger is settled by keeping this workspace's ledger in full. On success it
-prints the worktree and the merge commit as JSON and leaves the worktree for the caller's
+prints the worktree, the fetched commit and the merge commit as JSON and leaves the worktree for the caller's
 own checks (a fix it commits there lands with the merge). Without
 `--allow-unrelated-histories`, a template that shares no history with this workspace is
 refused: an update of one adopted before always shares it, so a missing base means the
@@ -33,7 +33,8 @@ Exit codes: 0 = done; 1 = git failed in a way not listed here (its message is on
 worktree is removed); 4 = the histories are unrelated and `--allow-unrelated-histories`
 was not given (the worktree is removed); 5 = the merged tree does not boot (the worktree
 is removed); 6 = the worktree has uncommitted changes, or the live tree cannot
-fast-forward onto it (the worktree is kept).
+fast-forward onto it because it moved or holds uncommitted changes the merge would
+overwrite (the worktree is kept).
 """
 
 import argparse
@@ -138,6 +139,7 @@ def trial(repo: Path, fetched: str, is_unrelated_allowed: bool) -> dict[str, str
         raise
     return {
         "worktree": str(worktree),
+        "fetched": commit,
         "merged": _git_out(worktree, "rev-parse", "HEAD"),
     }
 
@@ -172,8 +174,9 @@ def land(repo: Path, worktree: Path) -> list[str]:
     if landed.returncode != 0:
         raise MergeTemplateError(
             6,
-            "the live tree cannot fast-forward onto the checked merge (it moved since the "
-            f"trial): {landed.stderr.strip()}",
+            "the live tree cannot fast-forward onto the checked merge: it moved since the "
+            "trial, or holds uncommitted changes the merge would overwrite. The trial "
+            f"worktree is kept. git said: {landed.stderr.strip()}",
         )
     _remove_worktree(repo, worktree)
     return stamp_exemptions(repo)
