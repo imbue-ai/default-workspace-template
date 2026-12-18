@@ -32,7 +32,9 @@ setup.
    check it out, reset to it, or run a tree operation from
    `/home/user/workspace`: the assembled tree looks nothing like the
    workspace's HEAD, and merging it deletes the workspace's own files. The one
-   write is Step 10's ledger entry, made by a script after a successful push.
+   write is Step 10's ledger entry, made by a script after a successful push;
+   Step 11's close-out runs from `/home/user/workspace` once publishing is
+   over.
 2. **Bootable or nothing.** What ships is always the full tree the assembly
    builds. When a step fails, read
    `.agents/shared/references/publishing-a-template/failures.md`: fix the real
@@ -57,7 +59,7 @@ command runs in a fresh shell:
 - `PT` and `PTM`, the publish tools: this skill's `scripts/` and
   `python/publish_template_skill/`, always the live workspace's copy, as
   `.agents/shared/references/publishing-a-template.md` defines them. Before
-  the first tool, read that file: Steps 5 and 7 to 11 follow its sections.
+  the first tool, read that file: Steps 4, 5, 7 and 9 to 11 follow its sections.
 
 In the user's progress view these are a handful of plain steps ("Decide what
 to share", "Build the shareable copy (in the background)", "Publish it to
@@ -85,9 +87,9 @@ result.
 > To publish, we'll post the code for your template on your own account on a
 > code-hosting platform such as GitHub. Do you have a GitHub account?
 
-- **Yes:** check GitHub access now (Step 7, with `--need api --need git-write`)
-  and file what is missing, so the approval waits in Imbue Studio while
-  assembly runs.
+- **Yes:** check GitHub access now (Step 7) and file the requests for what is
+  missing, so the approval waits in Imbue Studio while assembly runs. Do not
+  wait for it here: Step 7 does.
 - **No:** point them at <https://github.com/signup> (a free account is enough)
   and wait until they have one.
 - **Another platform:** publishing is built for GitHub (the latchkey scopes,
@@ -99,7 +101,8 @@ result.
 Before you propose what to include, read `references/scope.md`: it says how to
 turn what the user names into include paths, how apps with records and data
 travel, and what cannot go in as it is. When this workspace already has a
-`template.toml`, also read `references/earlier-template.md`.
+`template.toml`, or a slug-named `inspiration-<slug>.md` at its root, also read
+`references/earlier-template.md`.
 
 Ask in plain language, never listing files at the user: what to include, what
 data, what to change in the published copy only, and a name. Then send ONE
@@ -120,7 +123,7 @@ A rename after this point never relaunches the worker: its name and branch
 never reach the published repo. Before assembly, pass the new values to the
 task file. After it, edit `title:` in `template.md`'s front matter and
 `[template].title` (and `slug`, for a new slug) in `template.toml`, and commit
-in `$WT`.
+in `$WT`. The manifest files carry no slug, so nothing is renamed.
 
 ## Step 3: Resolve the base and the source commit
 
@@ -181,21 +184,8 @@ template base, so read it now.
 TASK_EOF
 ````
 
-Launch it, then await its report in the background:
-
-```bash
-uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch \
-    --name <slug> --template worker \
-    --runtime-dir data/.tasks/launch-task/<slug>/ \
-    --task-file data/.tasks/launch-task/<slug>/task.md
-python3 system/scripts/workspace_bare_scripts/run_in_background.py --description "Wait for the background agent" --waiter -- \
-    uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py await \
-    --name <slug> --task-file data/.tasks/launch-task/<slug>/task.md
-```
-
-Handle `question` gates and timeouts per `.agents/shared/references/lead-proxy.md`.
-On `stuck`, look the exit code up in the failures file, tell the user plainly,
-and fix the input and relaunch, or stop.
+Then launch and await it as the shared file's "Launching the worker" says,
+handling its gates per `.agents/shared/references/lead-proxy.md`.
 
 ## Step 5: Check the worker's result
 
@@ -231,9 +221,8 @@ going on. If they abort, stop and leave everything in place.
 
 ## Step 7: GitHub access
 
-Follow the shared file's "GitHub access" with `--need api --need git-write`
-(creating the repo, then pushing to it), rationale "Publish this template as a
-new GitHub repo on your account."
+Follow the shared file's "GitHub access" with `--need api --need git-write`:
+creating the repo, then pushing to it.
 
 ## Step 8: Create the repo
 

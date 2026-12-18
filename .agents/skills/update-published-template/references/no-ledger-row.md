@@ -11,5 +11,6 @@ publishes, or the ledger was lost. Do not guess.
    and use those as the delta (`M` lines, `A` for a new path).
 3. Say plainly at the scope gate that without a recorded anchor you cannot show
    a precise "since v<n>" change, only the current state of the recipe's paths.
-4. Take `n` from the tip's manifest (`version:` in `template.md`). Step 10
-   then needs `--version <n+1>`.
+4. Take `n` from the tip's manifest (`version:` in `template.md`, or in an
+   older-format tip's `inspiration-<slug>.md`). Step 10 then needs
+   `--version <n+1>`.

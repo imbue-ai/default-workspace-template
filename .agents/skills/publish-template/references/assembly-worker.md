@@ -32,8 +32,8 @@ echo "PT=$PT PTM=$PTM LEAD_WORKTREE=$LEAD_WORKTREE FINISH_REPORT_PATH=$FINISH_RE
 the base may carry older copies or none.
 Note the four values: every command runs in a fresh shell, and after Step 1 the
 task file is gone, so set the ones a command uses at its start. After Step 1,
-re-read this guide at `$PT/../references/assembly-worker.md`, and read Step 3's
-and Step 4's files there too.
+re-read this guide at `$PT/../references/assembly-worker.md`; Step 3 and Step 4
+name the files they need by their path in the publishing workspace.
 
 ## Step 1: Assemble
 

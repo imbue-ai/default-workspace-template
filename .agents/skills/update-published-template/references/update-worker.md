@@ -50,8 +50,9 @@ uv run --no-sync --project "$LEAD_ROOT" "$PTM/build_update.py" \
 
 It loads the tip from the bundle (no network), stages the approved paths,
 resets your checkout to the tip, lays the changes over it, runs the hard secret
-scan over them, checks every shared reference an updated skill follows ships
-and rewrites `template.toml`'s `[base]`, restores the empty version history,
+scan over them, and on a tip with a `template.toml` checks every shared
+reference an updated skill follows ships and rewrites its `[base]`. It
+restores the empty version history,
 checks the tree boots, and commits on the tip. Every hand-made file is then as
 published. On any non-zero exit, report `stuck` with the exit code and stderr
 verbatim; never retry with different arguments or do any of it by hand.

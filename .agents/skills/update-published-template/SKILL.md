@@ -29,10 +29,11 @@ was published on its own.
    nothing resets to `BASE_REF`. A first-publish assembly would replace every
    hand-made file with a placeholder. If you cannot get the published tip,
    stop; never fall back to a rebuild.
-2. **The live workspace is touched three ways only.** Step 2 fetches the
-   published repo's objects into it and reads them, which changes no working
-   tree. Step 5 writes the update's inputs under `data/.tasks/`. Step 10
-   records the version, after the push. From the worker's `done` report on,
+2. **The live workspace is touched only to prepare and record.** Step 2
+   fetches the published repo's objects into it and reads them, which changes
+   no working tree. Step 5 commits your own pending work and writes the
+   update's inputs under `data/.tasks/`. Step 10 records the version, after
+   the push, and Step 11 closes out. From the worker's `done` report on,
    every command runs with cwd = `$WT` (the worker's worktree), and `$WT`'s
    tree is what gets pushed. Never merge the worker's branch (ignore
    `lead-proxy.md`'s default `done` handling here) or check it out in
@@ -45,8 +46,10 @@ was published on its own.
    force-push over the published history.
 4. **Two gates only the user can pass**: the scope gate (Step 4) before any
    assembly, and the final gate (Step 7) before the push. Each needs an
-   explicit reply to THAT message: "update my template" and approving a GitHub
-   permission do not count. The visibility never changes on an update.
+   explicit reply to THAT message: "update my template", the scope gate's
+   approval and approving a GitHub permission do not carry over, and your own
+   checks are verification, not confirmation. An update never changes the
+   slug, the repo or its visibility.
 
 Values carried through the flow; note each when you resolve it, since every
 command runs in a fresh shell:
@@ -56,7 +59,7 @@ command runs in a fresh shell:
   (Step 3); `SOURCE_SHA` (Step 5); `$WT` (Step 6).
 - `PT` and `PTM`, the publish tools, as
   `.agents/shared/references/publishing-a-template.md` defines them. Before
-  the first tool, read that file: Steps 6 and 8 to 11 follow its sections.
+  the first tool, read that file: Steps 5, 6 and 8 to 11 follow its sections.
 
 Two unrelated `v<n>` axes appear here: a template's own versions (v1, v2, ...)
 count its publishes, while the manifest format is also called v2 (an older
@@ -192,9 +195,8 @@ git tag -d "_pub-tip-<slug>"
 # then write data/.tasks/launch-task/<slug>/delta.txt, one line per approved change
 ```
 
-Write the task file, then launch and await it exactly as `publish-template`'s
-dispatch does (`create_worker.py launch`, then `await` through
-`run_in_background.py --waiter`, both with `--name <slug>`):
+Write the task file, then launch and await the worker as the shared file's
+"Launching the worker" says:
 
 ````bash
 cat > data/.tasks/launch-task/<slug>/task.md << 'TASK_EOF'
@@ -221,9 +223,7 @@ published tip, so read it now.
 TASK_EOF
 ````
 
-Handle `question` gates and timeouts per `.agents/shared/references/lead-proxy.md`.
-On `stuck`, look the exit code up in the failures file, say what failed, and
-fix the input and relaunch or stop; publish nothing.
+Handle its gates per `.agents/shared/references/lead-proxy.md`.
 
 ## Step 6: Check the worker's result
 
@@ -233,6 +233,9 @@ user approved, the manifest files, or the ledger. Then confirm the update kept
 what is made by hand: `git -C "$WT" diff "$PUBLISHED_TIP" HEAD -- template.md`
 shows only the version bump and one new Publication-history entry, and
 `template.svg` and the Adaptation history are untouched unless the user asked.
+An older-format template the worker migrated has new manifest files instead:
+check its `done` report for what moved, and note any superseded manifest it
+could not link, for the final gate.
 
 ## Step 7: The final gate
 
@@ -243,7 +246,13 @@ With cwd = `$WT`, present ONCE, in plain language:
   still hold;
 - the **thumbnail**: say it is unchanged, and embed it
   (`![<title> thumbnail](<WT>/template.svg)`) only if they asked to change it;
-- the **visibility**, restated as unchanged.
+- the **visibility**, restated as unchanged;
+- after a format migration, that the manifest moved to the current format, and
+  any superseded manifest the worker could not link.
+
+The update keeps every guarantee a first publish makes: bootable or nothing,
+the hand-made content, one published commit, the visibility, the secret scan.
+Name the ones this update touched.
 
 End your turn and wait for their explicit go-ahead to THIS message. Apply any
 edits they ask for in `$WT` under the shared file's "Editing the manifest", and
@@ -252,9 +261,9 @@ in place.
 
 ## Step 8: GitHub access
 
-Follow the shared file's "GitHub access" with `--need git-write`, rationale
-"Push the new version of your template to its repo." The repo exists, and this
-flow changes none of its settings, so it needs no other grant.
+Follow the shared file's "GitHub access" with `--need git-write`. The repo
+exists, and this flow changes none of its settings, so it needs no other
+grant.
 
 ## Step 9: Push and tag
 

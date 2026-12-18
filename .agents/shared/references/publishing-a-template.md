@@ -10,6 +10,7 @@ step fails, read `publishing-a-template/failures.md`.
 ## Contents
 
 - The publish tools
+- Launching the worker
 - Checking the worker's tree
 - GitHub access
 - Pushing
@@ -30,6 +31,27 @@ environment (`uv run --no-sync --project /home/user/workspace "$PTM/<tool>.py"`)
 whatever the shell's directory. Every command runs in a fresh shell, so a
 variable set in one is empty in the next: set the ones a command uses at its
 start (`PTM=...; WT=...; uv run --no-sync ...`).
+
+## Launching the worker
+
+Once the task file is written at `data/.tasks/launch-task/<slug>/task.md`,
+launch the worker from `/home/user/workspace`, then await its report in the
+background:
+
+```bash
+uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch \
+    --name <slug> --template worker \
+    --runtime-dir data/.tasks/launch-task/<slug>/ \
+    --task-file data/.tasks/launch-task/<slug>/task.md
+python3 system/scripts/workspace_bare_scripts/run_in_background.py --description "Wait for the background agent" --waiter -- \
+    uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py await \
+    --name <slug> --task-file data/.tasks/launch-task/<slug>/task.md
+```
+
+Handle `question` gates and timeouts per `lead-proxy.md`. On `stuck`, the
+report quotes the assembly's exit code and stderr: look it up in
+`publishing-a-template/failures.md`, tell the user plainly, and fix the input
+and relaunch, or stop and publish nothing.
 
 ## Checking the worker's tree
 
@@ -74,15 +96,13 @@ uv run --no-sync --project /home/user/workspace "$PTM/github_access.py" check --
   `connect-external-service` skill's latchkey guide shows ("Ask for user
   permission"), each the only command in its tool call. The kinds are:
 
-  | Kind | Scope | Permissions |
-  |---|---|---|
-  | `api` | `github-rest-api` | `github-read-user`, `github-write-all` |
-  | `git-write` | `github-git` | `github-git-write` |
+  | Kind | Scope | Permissions | Rationale |
+  |---|---|---|---|
+  | `api` | `github-rest-api` | `github-read-user`, `github-write-all` | "Publish this template as a new GitHub repo on your account." |
+  | `git-write` | `github-git` | `github-git-write` | "Push the template's git history to its repo on your account." |
 
   Use exactly these names: creating a repo is `POST /user/repos`, which the
-  narrower `github-write-repos` does not cover. The rationale says what the
-  grant is for, in the user's terms ("Publish this template as a new GitHub
-  repo on your account.").
+  narrower `github-write-repos` does not cover.
 
 Tell the user once that an approval is waiting in Imbue Studio (two, if you
 filed two), then wait in the background and end your turn; the result starts
@@ -133,9 +153,9 @@ file rather than pushing again.
 
 ## Closing out
 
-On success, destroy the worker (which removes `$WT`) and its branch: the
-published commit lives on GitHub, and the branch's intermediate commits were
-never meant to.
+On success, destroy the worker (which removes `$WT`) and its branch, from
+`/home/user/workspace`: the published commit lives on GitHub, and the branch's
+intermediate commits were never meant to.
 
 ```bash
 uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py destroy --name <slug>
