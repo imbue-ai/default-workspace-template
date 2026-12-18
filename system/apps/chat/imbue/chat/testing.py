@@ -1318,6 +1318,7 @@ class RecordingMngrMessenger(MngrMessenger):
     # What a non-succeeding send reports, in place of a harness's own words and mngr's kind.
     failure_reason: str = "The agent could not be reached."
     failure_kind: str = "unknown"
+    failure_blocked_by: str | None = None
     press_succeeds: bool = True
     # The refusal a compaction request raises, in place of mngr's; None for one that succeeds.
     compaction_failure: SendFailure | None = None
@@ -1332,7 +1333,9 @@ class RecordingMngrMessenger(MngrMessenger):
     ) -> SendDelivery | SendFailure:
         self.sent.append((str(agent_id), message))
         self.taken_back_checks.append(is_taken_back)
-        return self.delivery if self.succeeds else SendFailure(reason=self.failure_reason, kind=self.failure_kind)
+        if self.succeeds:
+            return self.delivery
+        return SendFailure(reason=self.failure_reason, kind=self.failure_kind, blocked_by=self.failure_blocked_by)
 
     def press_key_chord_to_agent(self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]) -> bool:
         self.pressed.append((str(agent_id), key))

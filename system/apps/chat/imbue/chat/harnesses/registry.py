@@ -38,6 +38,7 @@ from imbue.chat.harnesses.claude.account_binding import ClaudeAccountBinding
 from imbue.chat.harnesses.claude.activity import CLAUDE_STARTUP_READY_MARKER
 from imbue.chat.harnesses.claude.activity import ClaudeActivityTracker
 from imbue.chat.harnesses.claude.cloud_connections import ClaudeCloudConnections
+from imbue.chat.harnesses.claude.input_blockers import claude_input_blocked_sentence
 from imbue.chat.harnesses.claude.model import CLAUDE_CATALOG
 from imbue.chat.harnesses.claude.model import CLAUDE_STATE_RELATIVE_PATH
 from imbue.chat.harnesses.claude.model import ClaudeModelResolver
@@ -359,6 +360,10 @@ _CLAUDE_FAST_MODE_LIMIT_POPUP: Final[HarnessPopup] = HarnessPopup(
 )
 
 
+def _no_input_blocked_sentence(blocked_by: str) -> str | None:
+    return None
+
+
 class HarnessSpec(FrozenModel):
     """Everything the chat app needs to run one harness."""
 
@@ -459,6 +464,9 @@ class HarnessSpec(FrozenModel):
     # once the harness shows it, which can be before the harness writes it down (claude, while its startup
     # hooks run). The chat sends such a message again when the process exits before the transcript holds it.
     resends_sends_lost_with_process: bool = False
+    # The chat's own sentence for a send refused because mngr's ``blocked_by`` holds the agent's input. None keeps
+    # the generic sentence: for a harness that names nothing, and for a name the harness has nothing more to say about.
+    input_blocked_sentence: Callable[[str], str | None] = _no_input_blocked_sentence
 
 
 HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
@@ -497,6 +505,7 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         can_interrupt_compaction=True,
         composer_compact_handling=ComposerCompactHandling.FORWARDED_TO_HARNESS,
         resends_sends_lost_with_process=True,
+        input_blocked_sentence=claude_input_blocked_sentence,
     ),
     HarnessType.CODEX: HarnessSpec(
         name=HarnessType.CODEX,

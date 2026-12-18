@@ -293,10 +293,14 @@ class SendFailedError(Exception):
     again.
     """
 
-    def __init__(self, detail: str, kind: str = "unknown", is_delivered: bool = False) -> None:
+    def __init__(
+        self, detail: str, kind: str = "unknown", is_delivered: bool = False, blocked_by: str | None = None
+    ) -> None:
         self.detail = detail
         self.kind = kind
         self.is_delivered = is_delivered
+        # mngr's name for what holds the agent's input, for a blocked input it could name.
+        self.blocked_by = blocked_by
         super().__init__(detail)
 
 
@@ -337,6 +341,9 @@ class SendFailure(FrozenModel):
     is_delivered: bool = Field(
         default=False, description="Whether the agent took the message before a dialog blocked it"
     )
+    blocked_by: str | None = Field(
+        default=None, description="The harness's stable name for what holds the input, when mngr reported one"
+    )
 
 
 def delivered_or_raise(result: SendDelivery | SendFailure) -> SendDelivery:
@@ -347,7 +354,7 @@ def delivered_or_raise(result: SendDelivery | SendFailure) -> SendDelivery:
     request fail with the draft kept), and the endpoint turns it into the failure the composer shows.
     """
     if isinstance(result, SendFailure):
-        raise SendFailedError(result.reason, result.kind, result.is_delivered)
+        raise SendFailedError(result.reason, result.kind, result.is_delivered, result.blocked_by)
     return result
 
 
@@ -360,7 +367,7 @@ def _first_failure(result: MessageResult) -> SendFailure:
     """
     for failure in result.failures:
         if failure.reason:
-            return SendFailure(reason=failure.reason, kind=str(failure.kind))
+            return SendFailure(reason=failure.reason, kind=str(failure.kind), blocked_by=failure.blocked_by)
     # A send can also land and THEN be blocked: the text was accepted and a dialog appeared
     # behind it that mngr could not clear. mngr keeps that apart from a failure -- the message
     # is not lost -- so it is in blocked_agents, and reading only failures above dropped it into

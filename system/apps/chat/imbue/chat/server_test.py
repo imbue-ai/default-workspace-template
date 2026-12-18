@@ -115,6 +115,7 @@ from imbue.chat.first_run_tree import START_LEARN_LABEL
 from imbue.chat.first_run_tree import START_SHOWCASE_LABEL
 from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.claude.activity import CLAUDE_STARTUP_READY_MARKER
+from imbue.chat.harnesses.claude.input_blockers import claude_input_blocked_sentence
 from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
 from imbue.chat.harnesses.claude.tap import PERMISSIONS_WAITING_MARKER_FILENAME
 from imbue.chat.harnesses.codex.ledger import CodexMessageLedger
@@ -249,6 +250,7 @@ from imbue.mngr.errors import AgentStartError
 from imbue.mngr.errors import MngrError
 from imbue.mngr.primitives import AgentId
 from imbue.mngr.utils.polling import wait_for
+from imbue.mngr_claude.dialogs import ClaudeInputBlocker
 from imbue.mngr_codex.app_server_client import CodexAppServerError
 from imbue.mngr_codex.app_server_client import CodexModel
 
@@ -7989,6 +7991,44 @@ def test_a_send_mngr_refused_says_what_its_kind_means_with_mngrs_words_as_detail
 
     routine_flag = {"routine": True} if is_routine else {}
     assert body == {"detail": "mngr's own words", "user_facing_message": sentence, "kind": kind} | routine_flag
+
+
+@pytest.mark.parametrize(
+    ("agent_id", "blocked_by", "expected_sentence"),
+    [
+        (
+            "agent-00000000000000000000000000000751",
+            ClaudeInputBlocker.SUBAGENT_CONVERSATION_IN_VIEW,
+            claude_input_blocked_sentence(ClaudeInputBlocker.SUBAGENT_CONVERSATION_IN_VIEW),
+        ),
+        # A name from a newer mngr than this chat app knows keeps the generic sentence.
+        (
+            "agent-00000000000000000000000000000752",
+            "A_BLOCKER_FROM_A_NEWER_MNGR",
+            "The agent is waiting on something in its terminal. Answer it there.",
+        ),
+    ],
+)
+def test_a_send_refused_by_what_holds_the_input_says_what_holds_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, agent_id: str, blocked_by: str, expected_sentence: str | None
+) -> None:
+    """The generic "answer it there" is wrong where nothing waits for an answer: with a subagent's conversation on
+    screen, the message would go to the subagent, and only switching back to main clears it."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    messenger = RecordingMngrMessenger(
+        succeeds=False, failure_reason="mngr's own words", failure_kind="input_blocked", failure_blocked_by=blocked_by
+    )
+    client = _client_with_a_tracked_chat(messenger, agent_id)
+
+    body = client.post(f"/api/chats/{agent_id}/message", json={"message": "hello"}).get_json()
+
+    assert expected_sentence is not None
+    assert body == {
+        "detail": "mngr's own words",
+        "user_facing_message": expected_sentence,
+        "kind": "input_blocked",
+        "routine": True,
+    }
 
 
 def test_an_unconfirmed_send_leaves_the_wording_to_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

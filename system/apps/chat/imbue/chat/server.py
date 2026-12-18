@@ -169,6 +169,7 @@ from imbue.chat.first_boot_welcome import hand_over_to_first_chat
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.binding import resolve_binding
 from imbue.chat.harnesses.claude import auth_endpoints
+from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.interrupt import restart_drain
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.message_display import split_background_task_reports
@@ -1220,10 +1221,17 @@ _ROUTINE_SEND_FAILURE_KINDS: Final[frozenset[str]] = _DECLINED_SEND_FAILURE_KIND
 )
 
 
-def _send_failure_sentence(send_failure: SendFailedError) -> str | None:
-    """The sentence a refused send shows; a declined /compact's reason is already the chat's sentence for people."""
+def _send_failure_sentence(send_failure: SendFailedError, harness: HarnessType) -> str | None:
+    """The sentence a refused send shows; a declined /compact's reason is already the chat's sentence for people.
+
+    A blocked input whose blocker mngr named gets the harness's sentence for that blocker, where it has one.
+    """
     if send_failure.kind in _DECLINED_SEND_FAILURE_KINDS:
         return send_failure.detail
+    if send_failure.kind == SendFailureKind.INPUT_BLOCKED and send_failure.blocked_by is not None:
+        named_sentence = get_harness_spec(harness).input_blocked_sentence(send_failure.blocked_by)
+        if named_sentence is not None:
+            return named_sentence
     return _SEND_FAILURE_SENTENCES.get(send_failure.kind)
 
 
@@ -1317,7 +1325,7 @@ def _send_to_chat(
             return _SendRefused(
                 answer=refusal_answer(
                     send_failure.detail,
-                    user_facing_message=_send_failure_sentence(send_failure),
+                    user_facing_message=_send_failure_sentence(send_failure, agent_info.harness),
                     kind=send_failure.kind,
                     is_routine=send_failure.kind in _ROUTINE_SEND_FAILURE_KINDS,
                 ),
