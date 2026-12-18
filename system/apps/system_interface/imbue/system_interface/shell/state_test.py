@@ -3,6 +3,7 @@ arrival, and the absolute-directory invariant it is built with."""
 
 import errno
 import itertools
+import json
 import os
 import queue
 import re
@@ -10,6 +11,7 @@ import socket
 import threading
 import time
 from collections.abc import Callable
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
@@ -17,17 +19,21 @@ from typing import Final
 
 import httpx
 import pytest
+from app_manifest.manifest import ShortcutMode
 from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
 from pydantic import ValidationError
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
+from workspace_layout.primitives import OWNER_PARTICIPANT_KEY
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import UserId
 from workspace_layout.primitives import WindowId
 from workspace_layout.primitives import WindowPath
 from workspace_layout.primitives import WindowTitle
 from workspace_layout.records import Desktop
 from workspace_layout.records import DesktopShortcut
+from workspace_layout.records import GridCell
 from workspace_layout.records import StoredWindowPath
 from workspace_layout.records import Window
 from workspace_layout.windows import WindowClosedHint
@@ -46,16 +52,20 @@ from imbue.system_interface.shell.clients import CLIENT_RETENTION
 from imbue.system_interface.shell.close_hints import WindowClosedHintPost
 from imbue.system_interface.shell.data_types import LaunchRequest
 from imbue.system_interface.shell.data_types import LaunchTarget
+from imbue.system_interface.shell.data_types import ShortcutNames
 from imbue.system_interface.shell.data_types import UserRecord
 from imbue.system_interface.shell.data_types import WindowOpenRequest
-from imbue.system_interface.shell.desktop_document import seed_desktop_shortcuts
-from imbue.system_interface.shell.desktops import DEFAULT_SHORTCUTS_OFFERED_FILENAME
+from imbue.system_interface.shell.desktop_document import seed_shortcuts
+from imbue.system_interface.shell.desktop_document import with_shortcut
+from imbue.system_interface.shell.desktop_document import with_shortcut_moved
+from imbue.system_interface.shell.desktop_document import without_shortcut
 from imbue.system_interface.shell.desktops import DESKTOPS_FILENAME
 from imbue.system_interface.shell.desktops import DesktopStore
 from imbue.system_interface.shell.desktops import VISITOR_DESKTOPS_ADOPTED_FILENAME
 from imbue.system_interface.shell.desktops import default_desktop
 from imbue.system_interface.shell.errors import LaunchUnavailableError
 from imbue.system_interface.shell.errors import LaunchedNotOpenedError
+from imbue.system_interface.shell.errors import LayoutOpError
 from imbue.system_interface.shell.errors import RefusalKind
 from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.launches import LaunchPost
@@ -63,7 +73,11 @@ from imbue.system_interface.shell.launches import LaunchPostOutcome
 from imbue.system_interface.shell.launches import LaunchPoster
 from imbue.system_interface.shell.liveness import SupervisorProgramState
 from imbue.system_interface.shell.ownership import is_desktop_owned_by
+from imbue.system_interface.shell.ownership import shortcut_holder_of
+from imbue.system_interface.shell.ownership import shortcut_holder_of_desktop
 from imbue.system_interface.shell.primitives import LaunchTargetKind
+from imbue.system_interface.shell.shortcuts import DEFAULT_SHORTCUTS_OFFERED_FILENAME
+from imbue.system_interface.shell.shortcuts import SHORTCUTS_FILENAME
 from imbue.system_interface.shell.state import ShellState
 from imbue.system_interface.shell.state import build_shell_state
 from imbue.system_interface.shell.state_files import state_write_error
@@ -84,8 +98,11 @@ from imbue.system_interface.shell.testing import offered_targets_recorded
 from imbue.system_interface.shell.testing import placement_record
 from imbue.system_interface.shell.testing import read_desktops_file_in_its_released_shape
 from imbue.system_interface.shell.testing import registry_row_toml
-from imbue.system_interface.shell.testing import shortcut_apps_on
-from imbue.system_interface.shell.testing import write_desktops_file
+from imbue.system_interface.shell.testing import shortcut_apps_of
+from imbue.system_interface.shell.testing import shortcut_at
+from imbue.system_interface.shell.testing import shortcuts_kept_in_desktops_file
+from imbue.system_interface.shell.testing import user_key
+from imbue.system_interface.shell.testing import write_desktops_file_from_before_per_person_shortcuts
 from imbue.system_interface.shell.testing import write_registry
 from imbue.system_interface.shell.testing import write_two_app_registry
 from imbue.system_interface.shell.wallpapers import DEFAULT_WALLPAPER_FILES_DIRECTORY
@@ -591,7 +608,7 @@ def test_deleting_a_desktop_tells_the_apps_of_every_window_it_held(
     hints: list[WindowClosedHintPost] = []
     shell = _shell_recording_hints(tmp_path, broadcaster, hints)
     shell.list_desktops()
-    work = shell.desktops.create_desktop("Work", "#123456", 1, (), (), None, ())
+    work = shell.desktops.create_desktop("Work", "#123456", 1, (), None)
     first = _open(shell, work.id, "terminal", "/?session=terminal-1")
     second = _open(shell, work.id, "terminal", "/?session=terminal-2")
     _open(shell, work.id, "files", "/")
@@ -611,8 +628,8 @@ def _shell_with_a_visitors_desktop_from_before_owners(
         tmp_path / "state", registry_path, broadcaster, inventory=build_inventory(registry_path, broadcaster)
     )
     shell.list_desktops()
-    visitors_desktop = shell.desktops.create_desktop("kanjun", "#123456", 1, (), (), None, ())
-    shell.desktops.create_desktop("Work", "#654321", 2, (), (), None, ())
+    visitors_desktop = shell.desktops.create_desktop("kanjun", "#123456", 1, (), None)
+    shell.desktops.create_desktop("Work", "#654321", 2, (), None)
     shell.users.record_user(
         UserRecord(
             user_id=UserId("user-kanjun"),
@@ -647,7 +664,7 @@ def test_start_gives_a_visitors_desktop_from_before_desktop_owners_back_to_its_v
     assert is_desktop_owned_by(shell.get_desktop("kanjun"), kanjun)
 
     shell.delete_desktop(visitors_desktop.id)
-    shell.desktops.create_desktop("kanjun", "#123456", 1, (), (), None, ())
+    shell.desktops.create_desktop("kanjun", "#123456", 1, (), None)
     shell.adopt_visitor_desktops()
     assert shell.get_desktop("kanjun").owner is None
 
@@ -787,7 +804,14 @@ def test_the_wallpapers_directory_is_absolute_however_the_workspace_root_is_name
     assert str(DEFAULT_WALLPAPER_FILES_DIRECTORY) in str(refused.value)
 
 
-# Default shortcuts of apps that register after the default desktop was seeded (desktop plan section 3.2)
+# Shortcuts: one list per person (the per-person desktop icons plan), reconciled with the registry (desktop plan
+# section 3.2)
+
+_OWNER: Final = OWNER_PARTICIPANT_KEY
+_ALICE: Final = user_key("user-alice")
+_ALICE_IDENTITY: Final = RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com")
+_BOB: Final = user_key("user-bob")
+_BOB_IDENTITY: Final = RequestIdentity(owner=False, user_id="user-bob", email="bob@example.com")
 
 
 def _pinned_apps_on(desktop: Desktop) -> list[str]:
@@ -795,13 +819,22 @@ def _pinned_apps_on(desktop: Desktop) -> list[str]:
 
 
 def _seed_of_the_registry(shell: ShellState) -> tuple[DesktopShortcut, ...]:
-    """The shortcuts a desktop is seeded with from the rows the shell's inventory holds."""
-    return seed_desktop_shortcuts([entry.row for entry in shell.inventory.entries()])
+    """The standard set of shortcuts of the rows the shell's inventory holds."""
+    return seed_shortcuts([entry.row for entry in shell.inventory.entries()])
 
 
 def _default_targets_of_the_registry(shell: ShellState) -> list[tuple[str, str]]:
     """The default shortcut targets of the rows the shell's inventory holds, as the offered record keeps them."""
     return default_target_pairs([entry.row for entry in shell.inventory.entries()])
+
+
+def _stored_shortcuts(shell: ShellState, person: ParticipantKey = _OWNER) -> tuple[DesktopShortcut, ...]:
+    """A person's list read straight from the store, so nothing but what already ran can have changed it."""
+    return shell.shortcuts.list_shortcuts()[person]
+
+
+def _remove_shortcut(shell: ShellState, person: ParticipantKey, app: str, launch: str) -> tuple[DesktopShortcut, ...]:
+    return shell.edit_shortcuts(person, lambda held: without_shortcut(held, AppName(app), LaunchPathId(launch)))
 
 
 def _register_chat(registry_path: Path) -> None:
@@ -834,116 +867,218 @@ def _shell_before_the_chat(tmp_path: Path, broadcaster: WebSocketBroadcaster) ->
     return _shell_over(tmp_path / "state", registry_path, broadcaster)
 
 
+def _shell_with_the_chat(tmp_path: Path, broadcaster: WebSocketBroadcaster) -> ShellState:
+    """A shell over ``tmp_path / "state"`` whose inventory has read a registry of every built-in app's row."""
+    registry_path = write_registry(tmp_path / "apps.toml", *builtin_rows_toml_before_chat(), builtin_chat_row_toml())
+    return _shell_over(tmp_path / "state", registry_path, broadcaster)
+
+
+def _shell_with_the_chat_unread(tmp_path: Path, broadcaster: WebSocketBroadcaster) -> ShellState:
+    """A shell over ``tmp_path / "state"`` whose inventory has not yet read its registry of every built-in app's
+    row."""
+    registry_path = write_registry(tmp_path / "apps.toml", *builtin_rows_toml_before_chat(), builtin_chat_row_toml())
+    inventory = AppInventory(
+        registry_path=registry_path, broadcaster=broadcaster, liveness_prober=FakeLivenessProber()
+    )
+    return build_shell_state(tmp_path / "state", registry_path, broadcaster, inventory=inventory)
+
+
 def _shell_restarted_after_the_chat_registered(tmp_path: Path, broadcaster: WebSocketBroadcaster) -> ShellState:
-    """A shell over the state of one that seeded Home before the chat registered, its inventory having read the
-    chat's row before the shell listened to it (a restart)."""
+    """A shell over the state of one that seeded the owner's shortcuts before the chat registered, its inventory
+    having read the chat's row before the shell listened to it (a restart)."""
     seeding = _shell_before_the_chat(tmp_path, broadcaster)
-    (home,) = seeding.list_desktops()
-    assert shortcut_apps_on(home) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
+    seeding.list_desktops()
+    assert shortcut_apps_of(_stored_shortcuts(seeding)) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
     registry_path = seeding.inventory.registry_path
     _register_chat(registry_path)
     return _shell_over(tmp_path / "state", registry_path, broadcaster)
 
 
-def _desktops_updates(client_queue: "queue.Queue[str | None]") -> list[tuple[str, ...]]:
-    """The shortcut apps of the first desktop in each ``desktops_updated`` the client was sent."""
-    return [
-        tuple(shortcut["target"]["app"] for shortcut in message["desktops"][0]["shortcuts"])
-        for message in drain_messages(client_queue)
-        if message["type"] == "desktops_updated"
+def _updates(client_queue: "queue.Queue[str | None]") -> list[tuple[str, object]]:
+    """What the client was told of the shortcuts and the desktops, in order: each person's shortcut apps for a
+    ``shortcuts_updated``, and each desktop's pinned apps for a ``desktops_updated``."""
+    told: list[tuple[str, object]] = []
+    for message in drain_messages(client_queue):
+        if message["type"] == "shortcuts_updated":
+            told.append(
+                (
+                    "shortcuts",
+                    {
+                        person: tuple(shortcut["target"]["app"] for shortcut in shortcuts)
+                        for person, shortcuts in message["shortcuts"].items()
+                    },
+                )
+            )
+        if message["type"] == "desktops_updated":
+            # A desktop sent to a page carries no shortcuts.
+            assert all("shortcuts" not in desktop for desktop in message["desktops"])
+            told.append(
+                (
+                    "desktops",
+                    [
+                        [window["app"] for window in desktop["windows"] if window["is_pinned"]]
+                        for desktop in message["desktops"]
+                    ],
+                )
+            )
+    return told
+
+
+def test_a_fresh_workspaces_owner_is_seeded_with_the_standard_set_once_the_registry_has_been_read(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """Nothing is seeded while the registry is unread: an inventory of no apps then means not yet, and the standard
+    set is every registered app's default shortcuts."""
+    registry_path = write_registry(tmp_path / "apps.toml", *builtin_rows_toml_before_chat(), builtin_chat_row_toml())
+    inventory = AppInventory(
+        registry_path=registry_path, broadcaster=broadcaster, liveness_prober=FakeLivenessProber()
+    )
+    shell = build_shell_state(tmp_path / "state", registry_path, broadcaster, inventory=inventory)
+    client_queue = broadcaster.register()
+
+    assert shell.list_desktops() == [] and shell.list_shortcuts() == {}
+    assert shell.shortcuts_of(_OWNER) == ()
+    assert not (tmp_path / "state" / SHORTCUTS_FILENAME).exists()
+    assert not (tmp_path / "state" / DEFAULT_SHORTCUTS_OFFERED_FILENAME).exists()
+    assert _updates(client_queue) == []
+
+    inventory.reload_registry()
+    (home,) = shell.list_desktops()
+
+    assert home.id == "home" and _pinned_apps_on(home) == ["chat"]
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: _seed_of_the_registry(shell)}
+    assert shortcut_apps_of(shell.shortcuts_of(_OWNER)) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
+    assert offered_targets_recorded(tmp_path / "state") == _default_targets_of_the_registry(shell)
+    assert _updates(client_queue) == [
+        ("shortcuts", {"owner": BUILTIN_SHORTCUT_APPS_WITH_CHAT}),
+        ("desktops", [["chat"]]),
     ]
+    # The default desktop holds no list of its own, and the file keeps an empty one for a shell from before the change.
+    assert shortcuts_kept_in_desktops_file(tmp_path / "state") == {"home": ()}
 
 
 def test_a_registry_change_before_the_first_read_of_the_desktops_seeds_nothing(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
-    """Home is seeded by the first read of the desktops, from the registry as it reads then, never by the reconcile a
-    registry change runs."""
+    """The owner's shortcuts and Home are seeded by the first read of the desktops, from the registry as it reads
+    then, never by the reconcile a registry change runs."""
     shell = _shell_before_the_chat(tmp_path, broadcaster)
     client_queue = broadcaster.register()
 
     _register_chat_and_read(shell)
 
-    assert shell.desktops.list_desktops() == []
+    assert shell.desktops.list_desktops() == [] and shell.shortcuts.list_shortcuts() == {}
     assert not (tmp_path / "state" / DEFAULT_SHORTCUTS_OFFERED_FILENAME).exists()
-    assert _desktops_updates(client_queue) == []
-    (home,) = shell.list_desktops()
-    assert home.shortcuts == _seed_of_the_registry(shell)
+    assert _updates(client_queue) == []
+    shell.list_desktops()
+    assert _stored_shortcuts(shell) == _seed_of_the_registry(shell)
     assert offered_targets_recorded(tmp_path / "state") == _default_targets_of_the_registry(shell)
 
 
-def test_an_app_registering_after_home_was_seeded_reaches_it_through_the_registry_change_alone(
+def test_an_app_registering_after_the_owner_was_seeded_reaches_them_through_the_registry_change_alone(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
     shell = _shell_before_the_chat(tmp_path, broadcaster)
     (home,) = shell.list_desktops()
-    assert shortcut_apps_on(home) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT and _pinned_apps_on(home) == []
+    assert shortcut_apps_of(_stored_shortcuts(shell)) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
+    assert _pinned_apps_on(home) == []
     client_queue = broadcaster.register()
 
     _register_chat_and_read(shell)
 
-    # Read straight from the store, so nothing but the registry change can have added the chat.
+    # Read straight from the stores, so nothing but the registry change can have added the chat.
+    assert _stored_shortcuts(shell) == _seed_of_the_registry(shell)
+    assert shortcut_apps_of(_stored_shortcuts(shell)) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
     (stored,) = shell.desktops.list_desktops()
-    assert shortcut_apps_on(stored) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
-    assert stored.shortcuts == _seed_of_the_registry(shell)
     assert _pinned_apps_on(stored) == ["chat"]
-    assert _desktops_updates(client_queue) == [BUILTIN_SHORTCUT_APPS_WITH_CHAT]
+    assert _updates(client_queue) == [
+        ("shortcuts", {"owner": BUILTIN_SHORTCUT_APPS_WITH_CHAT}),
+        ("desktops", [["chat"]]),
+    ]
 
 
-def test_an_app_registering_after_home_was_seeded_reaches_it_through_a_later_read(
+def test_an_app_registering_after_the_owner_was_seeded_reaches_them_through_a_later_read(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
     """A shell whose inventory read the chat's row before the shell listened to it (a restart) adds it on the read."""
     reading = _shell_restarted_after_the_chat_registered(tmp_path, broadcaster)
-    assert shortcut_apps_on(reading.desktops.list_desktops()[0]) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
+    assert shortcut_apps_of(_stored_shortcuts(reading)) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
     client_queue = broadcaster.register()
 
     (read,) = reading.list_desktops()
 
-    assert shortcut_apps_on(read) == BUILTIN_SHORTCUT_APPS_WITH_CHAT and _pinned_apps_on(read) == ["chat"]
-    assert _desktops_updates(client_queue) == [BUILTIN_SHORTCUT_APPS_WITH_CHAT]
+    assert shortcut_apps_of(_stored_shortcuts(reading)) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
+    assert _pinned_apps_on(read) == ["chat"]
+    assert _updates(client_queue) == [
+        ("shortcuts", {"owner": BUILTIN_SHORTCUT_APPS_WITH_CHAT}),
+        ("desktops", [["chat"]]),
+    ]
     # The next read finds nothing to add and announces nothing.
     assert reading.list_desktops() == [read]
-    assert _desktops_updates(client_queue) == []
+    assert reading.list_shortcuts() == {_OWNER: _seed_of_the_registry(reading)}
+    assert _updates(client_queue) == []
 
 
-def test_a_desktop_created_before_a_late_app_was_reconciled_leaves_it_offered_on_every_desktop(
+def test_creating_a_desktop_reconciles_a_late_app_first_and_seeds_copies_or_records_no_shortcut(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
     """A shell whose inventory read the chat's row before the shell listened to it, and before any read of the
-    desktops: creating a desktop, which records the chat as offered, first adds it to the desktops already there."""
+    desktops: creating a desktop offers the chat to the lists already there, and gives the desktop a pinned window
+    and nothing else. A new desktop shows its owner's existing shortcuts, so there is still one list."""
     reading = _shell_restarted_after_the_chat_registered(tmp_path, broadcaster)
 
     work = reading.create_desktop("Work", "#123456", 1, ANONYMOUS_OWNER)
 
     stored_home, stored_work = reading.desktops.list_desktops()
-    assert shortcut_apps_on(stored_home) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
     assert _pinned_apps_on(stored_home) == ["chat"]
-    assert stored_work == work and shortcut_apps_on(work) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
-    assert ("chat", "root") in offered_targets_recorded(tmp_path / "state")
+    assert stored_work == work and _pinned_apps_on(work) == ["chat"] and work.owner is None
+    assert reading.shortcuts.list_shortcuts() == {_OWNER: _seed_of_the_registry(reading)}
+    assert offered_targets_recorded(tmp_path / "state") == _default_targets_of_the_registry(reading)
+    assert shortcuts_kept_in_desktops_file(tmp_path / "state") == {"home": (), "work": ()}
+
+    # A desktop made once the lists stand changes neither them nor the record.
+    _remove_shortcut(reading, _OWNER, "chat", "root")
+    lists = reading.shortcuts.list_shortcuts()
+    shortcuts_stamp = (tmp_path / "state" / SHORTCUTS_FILENAME).stat().st_mtime_ns
+    offered_stamp = (tmp_path / "state" / DEFAULT_SHORTCUTS_OFFERED_FILENAME).stat().st_mtime_ns
+    reading.create_desktop("Research", None, None, ANONYMOUS_OWNER)
+    assert reading.shortcuts.list_shortcuts() == lists
+    assert (tmp_path / "state" / SHORTCUTS_FILENAME).stat().st_mtime_ns == shortcuts_stamp
+    assert (tmp_path / "state" / DEFAULT_SHORTCUTS_OFFERED_FILENAME).stat().st_mtime_ns == offered_stamp
 
 
-def test_a_visiting_users_desktop_made_before_a_late_app_registered_gets_its_shortcut_too(
+def test_a_late_apps_shortcut_reaches_a_visitor_with_no_list_through_the_owners_and_one_with_a_list_in_their_own(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
-    """A visitor's desktop, a copy of Home made before the chat registered, records no app Home was not seeded with,
-    and is laid out again in launcher order with Home when the chat registers."""
+    """Two visitors who arrived before the chat registered. Alice changed nothing, so she holds no list and is shown
+    the chat's shortcut where the owner's list takes it; Bob rearranged his, so his own list takes it, with nothing
+    he holds moved. Neither arrival nor Bob's edit changes what the record holds."""
     shell = _shell_before_the_chat(tmp_path, broadcaster)
     shell.list_desktops()
-    arrival = shell.arrive_client(
-        ClientId("visitor-tab"), RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com")
+    for client_id, identity in (("alices-tab", _ALICE_IDENTITY), ("bobs-tab", _BOB_IDENTITY)):
+        arrival = shell.arrive_client(ClientId(client_id), identity)
+        assert arrival is not None and arrival.created_desktop is not None
+    bobs = shell.edit_shortcuts(
+        _BOB, lambda held: with_shortcut_moved(held, AppName("files"), LaunchPathId("new"), GridCell(column=0, row=3))
     )
-    assert arrival is not None and arrival.created_desktop is not None
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: _seed_of_the_registry(shell), _BOB: bobs}
     assert offered_targets_recorded(tmp_path / "state") == _default_targets_of_the_registry(shell)
     assert "chat" not in {app for app, _ in offered_targets_recorded(tmp_path / "state")}
+    client_queue = broadcaster.register()
 
     _register_chat_and_read(shell)
 
     seeded_with_chat = _seed_of_the_registry(shell)
-    home, visitors = shell.desktops.list_desktops()
-    assert visitors.id == arrival.created_desktop.id
-    assert home.shortcuts == seeded_with_chat and visitors.shortcuts == seeded_with_chat
+    bobs_with_chat = _stored_shortcuts(shell, _BOB)
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: seeded_with_chat, _BOB: bobs_with_chat}
+    assert bobs_with_chat[:-1] == bobs and shortcut_apps_of(bobs_with_chat)[-1] == "chat"
+    assert shell.shortcuts_of(_ALICE) == seeded_with_chat
+    assert shell.shortcuts_of(_BOB) == bobs_with_chat
     assert offered_targets_recorded(tmp_path / "state") == _default_targets_of_the_registry(shell)
+    assert _updates(client_queue) == [
+        ("shortcuts", {"owner": BUILTIN_SHORTCUT_APPS_WITH_CHAT, "user:user-bob": shortcut_apps_of(bobs_with_chat)}),
+        ("desktops", [["chat"], ["chat"], ["chat"]]),
+    ]
 
 
 def test_a_removed_default_shortcut_stays_removed_across_registrations_and_a_new_shell(
@@ -952,8 +1087,8 @@ def test_a_removed_default_shortcut_stays_removed_across_registrations_and_a_new
     shell = _shell_before_the_chat(tmp_path, broadcaster)
     shell.list_desktops()
     _register_chat_and_read(shell)
-    assert shortcut_apps_on(shell.desktops.list_desktops()[0]) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
-    shell.desktops.remove_shortcut("home", AppName("chat"), LaunchPathId("root"))
+    assert shortcut_apps_of(_stored_shortcuts(shell)) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
+    _remove_shortcut(shell, _OWNER, "chat", "root")
 
     # The chat deregisters and registers again; each change reached the desktops (its pinned window was released and
     # taken back), and neither brought the shortcut back.
@@ -961,31 +1096,37 @@ def test_a_removed_default_shortcut_stays_removed_across_registrations_and_a_new
     assert _pinned_apps_on(shell.desktops.list_desktops()[0]) == []
     _register_chat_and_read(shell)
     assert _pinned_apps_on(shell.desktops.list_desktops()[0]) == ["chat"]
-    assert shortcut_apps_on(shell.list_desktops()[0]) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
+    assert shortcut_apps_of(shell.shortcuts_of(_OWNER)) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
 
     restarted = _shell_over(tmp_path / "state", shell.inventory.registry_path, broadcaster)
-    assert shortcut_apps_on(restarted.list_desktops()[0]) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
+    assert shortcut_apps_of(restarted.shortcuts_of(_OWNER)) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
 
 
 def test_a_state_directory_from_before_the_offered_record_gets_a_late_apps_shortcut_once(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
-    """A workspace seeded by a shell that kept no record of what it offered: its first read adds the chat, creates the
-    record, and writes a desktops.json every release reads."""
+    """A workspace seeded by a shell that kept no record of what it offered, and its shortcuts on its one desktop: the
+    first read gives the owner that desktop's list, adds the chat, creates the record, and writes a desktops.json
+    every release reads, the desktop's old list on it as it stood."""
     before_chat, _ = builtin_registry_rows(tmp_path / "registry")
     state_directory = tmp_path / "state"
-    write_desktops_file(state_directory, default_desktop(seed_desktop_shortcuts(before_chat)))
+    write_desktops_file_from_before_per_person_shortcuts(
+        state_directory, (default_desktop(), seed_shortcuts(before_chat))
+    )
     registry_path = write_registry(tmp_path / "apps.toml", *builtin_rows_toml_before_chat(), builtin_chat_row_toml())
     shell = _shell_over(state_directory, registry_path, broadcaster)
 
     (home,) = shell.list_desktops()
 
-    assert shortcut_apps_on(home) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
+    assert _stored_shortcuts(shell) == _seed_of_the_registry(shell)
+    assert shortcut_apps_of(_stored_shortcuts(shell)) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
     assert offered_targets_recorded(state_directory) == _default_targets_of_the_registry(shell)
     assert read_desktops_file_in_its_released_shape(state_directory) == (home,)
+    assert shortcuts_kept_in_desktops_file(state_directory) == {"home": seed_shortcuts(before_chat)}
     # Removed once added, it stays removed: the record now names it.
-    shell.desktops.remove_shortcut("home", AppName("chat"), LaunchPathId("root"))
-    assert shortcut_apps_on(shell.list_desktops()[0]) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
+    _remove_shortcut(shell, _OWNER, "chat", "root")
+    shell.list_desktops()
+    assert shortcut_apps_of(_stored_shortcuts(shell)) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
 
 
 def test_a_registry_change_whose_reconcile_cannot_write_is_logged_and_the_next_read_completes_it(
@@ -1007,12 +1148,12 @@ def test_a_registry_change_whose_reconcile_cannot_write_is_logged_and_the_next_r
         for record in loguru_records
     )
     offered_path.rmdir()
-    (home,) = shell.list_desktops()
-    assert shortcut_apps_on(home) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
+    shell.list_desktops()
+    assert shortcut_apps_of(_stored_shortcuts(shell)) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
     assert offered_targets_recorded(tmp_path / "state") == _default_targets_of_the_registry(shell)
 
 
-def test_a_late_registration_reaches_the_desktops_through_the_registry_watch(
+def test_a_late_registration_reaches_the_owners_shortcuts_through_the_registry_watch(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
     registry_path = write_registry(tmp_path / "apps.toml", *builtin_rows_toml_before_chat())
@@ -1025,16 +1166,399 @@ def test_a_late_registration_reaches_the_desktops_through_the_registry_watch(
     shell = build_shell_state(tmp_path / "state", registry_path, broadcaster, inventory=inventory)
     inventory.start()
     try:
-        (home,) = shell.list_desktops()
-        assert shortcut_apps_on(home) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
+        shell.list_desktops()
+        assert shortcut_apps_of(_stored_shortcuts(shell)) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
 
         _register_chat(registry_path)
 
         wait_for(
-            lambda: shortcut_apps_on(shell.desktops.list_desktops()[0]) == BUILTIN_SHORTCUT_APPS_WITH_CHAT,
+            lambda: shortcut_apps_of(_stored_shortcuts(shell)) == BUILTIN_SHORTCUT_APPS_WITH_CHAT,
             timeout=5.0,
             poll_interval=0.02,
-            error_message="the registry watch never brought the chat's shortcut to the default desktop",
+            error_message="the registry watch never brought the chat's shortcut to the owner's list",
         )
     finally:
         inventory.stop()
+
+
+# The one conversion from the lists the desktops held, and the file a shell from before it still reads
+
+# The lists the desktops of ``_write_desktops_from_before_per_person_shortcuts`` held: the owner had taken every
+# shortcut but the chat's and the terminal's off Home, and arranged those two.
+_OLD_HOME_LIST: Final = (shortcut_at("terminal", "new", 4, 2, ShortcutMode.NEW), shortcut_at("chat", "root", 0, 1))
+_OLD_WORK_LIST: Final = (shortcut_at("browser", "new", 0, 0),)
+_OLD_ALICE_LIST: Final = (shortcut_at("files", "new", 2, 0, ShortcutMode.NEW),)
+
+
+def _write_desktops_from_before_per_person_shortcuts(state_directory: Path) -> None:
+    """``desktops.json`` as a shell from before per-person shortcuts left it: the owner's Home and Work with Alice's
+    desktop between them, each with a list of its own."""
+    home = default_desktop()
+    alices = home.model_copy_update(
+        to_update(home.field_ref().id, DesktopId("alice")),
+        to_update(home.field_ref().name, "Alice"),
+        to_update(home.field_ref().owner, _ALICE),
+    )
+    work = home.model_copy_update(
+        to_update(home.field_ref().id, DesktopId("work")), to_update(home.field_ref().name, "Work")
+    )
+    write_desktops_file_from_before_per_person_shortcuts(
+        state_directory, (home, _OLD_HOME_LIST), (alices, _OLD_ALICE_LIST), (work, _OLD_WORK_LIST)
+    )
+
+
+def _record_every_default_shortcut_as_offered(state_directory: Path, registry_directory: Path) -> None:
+    """The offered record of a shell that had offered every built-in app's default shortcuts, so a reconcile adds
+    none to a list."""
+    _, with_chat = builtin_registry_rows(registry_directory)
+    targets = [{"app": app, "launch": launch} for app, launch in default_target_pairs(with_chat)]
+    (state_directory / DEFAULT_SHORTCUTS_OFFERED_FILENAME).write_text(json.dumps({"version": 2, "targets": targets}))
+
+
+def test_the_first_read_after_the_update_gives_each_person_their_first_desktops_list_and_re_adds_nothing(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    state_directory = tmp_path / "state"
+    _write_desktops_from_before_per_person_shortcuts(state_directory)
+    # The record the older shell kept: every default shortcut was offered, so none the owner took off comes back.
+    _record_every_default_shortcut_as_offered(state_directory, tmp_path / "registry")
+    shell = _shell_with_the_chat(tmp_path, broadcaster)
+    offered_path = state_directory / DEFAULT_SHORTCUTS_OFFERED_FILENAME
+    offered_text = offered_path.read_text()
+    client_queue = broadcaster.register()
+
+    desktops = shell.list_desktops()
+
+    assert [desktop.id for desktop in desktops] == ["home", "alice", "work"]
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: _OLD_HOME_LIST, _ALICE: _OLD_ALICE_LIST}
+    assert offered_path.read_text() == offered_text
+    # Every window is told the lists once; each desktop then took its pinned chat window.
+    assert _updates(client_queue) == [
+        ("shortcuts", {"owner": ("terminal", "chat"), "user:user-alice": ("files",)}),
+        ("desktops", [["chat"], ["chat"], ["chat"]]),
+    ]
+    # The lists the desktops held stay in the file as they stood, for a shell from before the change.
+    old_lists = {"home": _OLD_HOME_LIST, "alice": _OLD_ALICE_LIST, "work": _OLD_WORK_LIST}
+    assert shortcuts_kept_in_desktops_file(state_directory) == old_lists
+    assert read_desktops_file_in_its_released_shape(state_directory) == tuple(desktops)
+
+    # They stay so whatever this shell goes on to write, and a desktop made since carries an empty one.
+    _remove_shortcut(shell, _OWNER, "terminal", "new")
+    shell.create_desktop("Research", None, None, ANONYMOUS_OWNER)
+    shell.arrive_client(ClientId("bobs-tab"), _BOB_IDENTITY)
+    assert shortcuts_kept_in_desktops_file(state_directory) == {**old_lists, "research": (), "bob": ()}
+    assert shell.list_desktops() == list(read_desktops_file_in_its_released_shape(state_directory))
+
+
+def test_the_conversion_runs_before_the_registry_has_been_read(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    _write_desktops_from_before_per_person_shortcuts(tmp_path / "state")
+    shell = _shell_with_the_chat_unread(tmp_path, broadcaster)
+
+    assert [desktop.id for desktop in shell.list_desktops()] == ["home", "alice", "work"]
+
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: _OLD_HOME_LIST, _ALICE: _OLD_ALICE_LIST}
+
+
+def _record_old_names_of(state_directory: Path, held: Sequence[DesktopShortcut]) -> None:
+    """``shortcut_names.json`` as a shell that kept a list on each desktop left it: each of ``held`` named "Old
+    <app>" and "Old <launch>", which is what no registered app calls it."""
+    DesktopStore(state_directory=state_directory).record_shortcut_names(
+        [
+            ShortcutNames(
+                app=shortcut.target.app,
+                launch=shortcut.target.launch,
+                app_display_name=f"Old {shortcut.target.app}",
+                launch_label=f"Old {shortcut.target.launch}",
+            )
+            for shortcut in held
+        ],
+        {shortcut.target for shortcut in held},
+    )
+
+
+def _record_names_from_before_per_person_shortcuts(state_directory: Path) -> None:
+    """The names a shell kept beside the desktops of ``_write_desktops_from_before_per_person_shortcuts``: those of
+    every desktop's shortcuts."""
+    _record_old_names_of(state_directory, (*_OLD_HOME_LIST, *_OLD_ALICE_LIST, *_OLD_WORK_LIST))
+
+
+def _names_shown(shell: ShellState) -> dict[str, list[tuple[str, str | None, str | None]]]:
+    """What each person's shortcuts are answered as being called, in their list's order, by person and app."""
+    return {
+        str(person): [
+            (str(shortcut.target.app), shortcut.app_display_name, shortcut.launch_label) for shortcut in shortcuts
+        ]
+        for person, shortcuts in shell.shortcut_views_by_person(shell.shortcuts.list_shortcuts()).items()
+    }
+
+
+def test_the_names_kept_for_the_desktops_shortcuts_carry_over_to_the_lists_they_become(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """A workspace whose shell kept its shortcuts on its desktops and what they were called beside them: the first
+    read gives each person their list with every shortcut named as its app is called now, and what the shortcut of
+    the owner's second desktop was called goes, since nobody holds it."""
+    state_directory = tmp_path / "state"
+    _write_desktops_from_before_per_person_shortcuts(state_directory)
+    _record_names_from_before_per_person_shortcuts(state_directory)
+    _record_every_default_shortcut_as_offered(state_directory, tmp_path / "registry")
+    shell = _shell_with_the_chat(tmp_path, broadcaster)
+    client_queue = broadcaster.register()
+
+    shell.list_desktops()
+
+    named = {
+        "owner": [("terminal", "Terminal", "Terminal"), ("chat", "Chat", "Chat")],
+        "user:user-alice": [("files", "Files", "Files")],
+    }
+    assert _names_shown(shell) == named
+    assert sorted(str(target.app) for target in shell.desktops.read_shortcut_names()) == ["chat", "files", "terminal"]
+    # The push that tells every window the converted lists already names them.
+    (told,) = [message for message in drain_messages(client_queue) if message["type"] == "shortcuts_updated"]
+    assert {
+        person: [
+            (shortcut["target"]["app"], shortcut["app_display_name"], shortcut["launch_label"]) for shortcut in held
+        ]
+        for person, held in told["shortcuts"].items()
+    } == named
+
+
+def test_a_conversion_before_the_registry_has_been_read_keeps_the_names_the_shortcuts_had(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """With no app known yet there is nothing to name a shortcut by but what was recorded, so a list converted then
+    is answered under those names, and the first read of the registry brings them up to date."""
+    state_directory = tmp_path / "state"
+    _write_desktops_from_before_per_person_shortcuts(state_directory)
+    _record_names_from_before_per_person_shortcuts(state_directory)
+    _record_every_default_shortcut_as_offered(state_directory, tmp_path / "registry")
+    shell = _shell_with_the_chat_unread(tmp_path, broadcaster)
+
+    shell.list_desktops()
+
+    assert _names_shown(shell) == {
+        "owner": [("terminal", "Old terminal", "Old new"), ("chat", "Old chat", "Old root")],
+        "user:user-alice": [("files", "Old files", "Old new")],
+    }
+    assert sorted(str(target.app) for target in shell.desktops.read_shortcut_names()) == ["chat", "files", "terminal"]
+
+    shell.inventory.reload_registry()
+    shell.list_desktops()
+
+    assert _names_shown(shell) == {
+        "owner": [("terminal", "Terminal", "Terminal"), ("chat", "Chat", "Chat")],
+        "user:user-alice": [("files", "Files", "Files")],
+    }
+
+
+def test_the_registry_read_a_shell_starts_with_leaves_the_names_for_the_lists_the_desktops_become(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """A shell reads the registry as it starts, before any read of the desktops converts their lists. No list stands
+    yet to say which names are still held, so the record is left as it is, and a shortcut whose launch path its app
+    no longer declares is still named once it is in its person's list."""
+    state_directory = tmp_path / "state"
+    retired = shortcut_at("terminal", "retired", 0, 0)
+    write_desktops_file_from_before_per_person_shortcuts(state_directory, (default_desktop(), (retired,)))
+    _record_old_names_of(state_directory, (retired,))
+    shell = _shell_with_the_chat_unread(tmp_path, broadcaster)
+
+    shell.inventory.reload_registry()
+    assert shell.shortcuts.list_shortcuts() == {}
+    shell.list_desktops()
+
+    assert _names_shown(shell)["owner"][0] == ("terminal", "Old terminal", "Old retired")
+
+
+def test_a_second_update_after_a_rollback_keeps_the_per_person_lists(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The conversion runs only while there is no per-person record: what the rolled-back shell did to its desktops'
+    lists meanwhile is lost."""
+    state_directory = tmp_path / "state"
+    _write_desktops_from_before_per_person_shortcuts(state_directory)
+    updated = _shell_with_the_chat(tmp_path, broadcaster)
+    updated.list_desktops()
+    _remove_shortcut(updated, _OWNER, "terminal", "new")
+    kept = updated.shortcuts.list_shortcuts()
+    assert set(kept) == {_OWNER, _ALICE} and "terminal" not in shortcut_apps_of(kept[_OWNER])
+    # The rolled-back shell reads the file this shell left, and its user puts a shortcut on Home.
+    rolled_back = dict(shortcuts_kept_in_desktops_file(state_directory))
+    rolled_back["home"] = (*rolled_back["home"], shortcut_at("files", "new", 5, 5))
+    write_desktops_file_from_before_per_person_shortcuts(
+        state_directory, *((desktop, rolled_back[str(desktop.id)]) for desktop in updated.desktops.list_desktops())
+    )
+
+    updated_again = _shell_over(state_directory, updated.inventory.registry_path, broadcaster)
+    client_queue = broadcaster.register()
+    updated_again.list_desktops()
+
+    assert updated_again.shortcuts.list_shortcuts() == kept
+    assert _updates(client_queue) == []
+    assert shortcuts_kept_in_desktops_file(state_directory) == rolled_back
+
+
+# People arriving, and the edits of one person's list
+
+
+def test_a_visitors_arrival_writes_no_shortcuts_and_she_follows_the_owners_until_her_first_edit(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    shell = _shell_with_the_chat(tmp_path, broadcaster)
+    shell.list_desktops()
+    # The owner took the chat's shortcut off and moved the terminal's before Alice arrived.
+    _remove_shortcut(shell, _OWNER, "chat", "root")
+    owners = shell.edit_shortcuts(
+        _OWNER,
+        lambda held: with_shortcut_moved(held, AppName("terminal"), LaunchPathId("new"), GridCell(column=5, row=2)),
+    )
+    shortcuts_path = tmp_path / "state" / SHORTCUTS_FILENAME
+    stamp = shortcuts_path.stat().st_mtime_ns
+    client_queue = broadcaster.register()
+
+    arrival = shell.arrive_client(ClientId("alices-tab"), _ALICE_IDENTITY)
+
+    assert arrival is not None and arrival.created_desktop is not None
+    assert arrival.created_desktop.owner == _ALICE
+    # Her arrival made her a desktop and gave her no list: nothing is written, and nobody is told of any shortcuts.
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners}
+    assert shortcuts_path.stat().st_mtime_ns == stamp
+    assert _updates(client_queue) == [("desktops", [["chat"], ["chat"]])]
+    # She is shown the owner's as they stand, and no read gives her a list or brings back what the owner took off.
+    assert shell.shortcuts_of(_ALICE) == owners and "chat" not in shortcut_apps_of(owners)
+    shell.list_desktops()
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners}
+
+    # While she has no list she follows the owner's changes.
+    owners = _remove_shortcut(shell, _OWNER, "browser", "new")
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners}
+    assert shell.shortcuts_of(_ALICE) == owners and "browser" not in shortcut_apps_of(owners)
+    assert _updates(client_queue) == [("shortcuts", {"owner": shortcut_apps_of(owners)})]
+    # An edit of hers that changes nothing leaves her following them.
+    assert _remove_shortcut(shell, _ALICE, "nope", "open") == owners
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners}
+    assert _updates(client_queue) == []
+
+    # Her first edit that changes something starts her own list from the owner's as it then stands, and leaves the
+    # owner's alone.
+    alices = _remove_shortcut(shell, _ALICE, "files", "new")
+    assert alices == without_shortcut(owners, AppName("files"), LaunchPathId("new"))
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners, _ALICE: alices}
+    assert _updates(client_queue) == [
+        ("shortcuts", {"owner": shortcut_apps_of(owners), "user:user-alice": shortcut_apps_of(alices)})
+    ]
+
+    # The two lists are independent from then on: the owner's changes no longer reach her.
+    owners_later = shell.edit_shortcuts(_OWNER, lambda held: with_shortcut(held, shortcut_at("chat", "new", 0, 3)))
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners_later, _ALICE: alices}
+    assert shell.shortcuts_of(_ALICE) == alices
+    assert ("files" in shortcut_apps_of(owners_later), "files" in shortcut_apps_of(alices)) == (True, False)
+    assert ("chat" in shortcut_apps_of(owners_later), "chat" in shortcut_apps_of(alices)) == (True, False)
+
+    # Another tab of hers arrives: her list stays as it is, and nobody is told of any shortcuts.
+    drain_messages(client_queue)
+    stamp = shortcuts_path.stat().st_mtime_ns
+    shell.arrive_client(ClientId("alices-other-tab"), _ALICE_IDENTITY)
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners_later, _ALICE: alices}
+    assert shortcuts_path.stat().st_mtime_ns == stamp
+    assert _updates(client_queue) == []
+
+
+def test_a_visitor_who_returns_after_their_desktop_was_deleted_keeps_their_own_shortcuts(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """Only the desktop is made again, from the owner's first desktop; her list is hers, whatever the owner's holds
+    by then."""
+    shell = _shell_with_the_chat(tmp_path, broadcaster)
+    shell.list_desktops()
+    first = shell.arrive_client(ClientId("alices-tab"), _ALICE_IDENTITY)
+    assert first is not None and first.created_desktop is not None
+    alices = _remove_shortcut(shell, _ALICE, "browser", "new")
+    shell.delete_desktop(first.created_desktop.id)
+    owners = _remove_shortcut(shell, _OWNER, "terminal", "new")
+
+    returned = shell.arrive_client(ClientId("alices-tab"), _ALICE_IDENTITY)
+
+    assert returned is not None and returned.created_desktop is not None
+    assert returned.replaced_desktop_name == first.created_desktop.name
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners, _ALICE: alices}
+    assert shell.shortcuts_of(_ALICE) == alices and alices != owners
+
+
+def test_the_workspace_owner_holds_one_list_under_either_of_their_keys(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The owner arrives keyed ``owner`` until the workspace is shared and by their account after it; neither arrival
+    starts a second list."""
+    shell = _shell_with_the_chat(tmp_path, broadcaster)
+    shell.list_desktops()
+    signed_in_owner = RequestIdentity(owner=True, user_id="user-josh", email="josh@example.com")
+
+    shell.arrive_client(ClientId("before-sharing"), ANONYMOUS_OWNER)
+    shell.arrive_client(ClientId("after-sharing"), signed_in_owner)
+
+    assert set(shell.shortcuts.list_shortcuts()) == {_OWNER}
+    assert shortcut_holder_of(ANONYMOUS_OWNER) == shortcut_holder_of(signed_in_owner) == _OWNER
+    assert shortcut_holder_of(_ALICE_IDENTITY) == _ALICE
+
+
+def test_a_person_with_no_list_is_shown_the_owners_and_their_first_edit_starts_their_own(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """A desktop a visiting agent created shows the workspace owner's shortcuts; an edit from that state writes the
+    person's own list and leaves the owner's as it was."""
+    shell = _shell_with_the_chat(tmp_path, broadcaster)
+    shell.list_desktops()
+    agent = RequestIdentity(owner=False, agent_id="agent-1")
+    agents_desktop = shell.create_desktop("Scratch", None, None, agent)
+    agents_key = shortcut_holder_of(agent)
+    owners = _stored_shortcuts(shell)
+
+    assert shortcut_holder_of_desktop(agents_desktop) == agents_key == "agent:agent-1"
+    assert shortcut_holder_of_desktop(shell.get_desktop("home")) == _OWNER
+    assert set(shell.shortcuts.list_shortcuts()) == {_OWNER}
+    assert shell.shortcuts_of(agents_key) == owners
+    client_queue = broadcaster.register()
+
+    edited = _remove_shortcut(shell, agents_key, "chat", "root")
+
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners, agents_key: edited}
+    assert shortcut_apps_of(edited) == BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
+    assert shell.shortcuts_of(agents_key) == edited and shell.shortcuts_of(_OWNER) == owners
+    assert _updates(client_queue) == [
+        (
+            "shortcuts",
+            {"owner": BUILTIN_SHORTCUT_APPS_WITH_CHAT, "agent:agent-1": BUILTIN_SHORTCUT_APPS_BEFORE_CHAT},
+        )
+    ]
+
+
+def test_an_edit_of_a_persons_shortcuts_tells_every_window_only_when_it_changed_them(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    shell = _shell_with_the_chat(tmp_path, broadcaster)
+    shell.list_desktops()
+    client_queue = broadcaster.register()
+
+    unchanged = _remove_shortcut(shell, _OWNER, "nope", "open")
+
+    assert unchanged == _seed_of_the_registry(shell)
+    assert _updates(client_queue) == []
+    _remove_shortcut(shell, _OWNER, "chat", "root")
+    assert _updates(client_queue) == [("shortcuts", {"owner": BUILTIN_SHORTCUT_APPS_BEFORE_CHAT})]
+
+
+def test_an_edit_before_any_list_stands_is_refused(tmp_path: Path, broadcaster: WebSocketBroadcaster) -> None:
+    """A fresh workspace whose registry has not been read has no standard set to start the owner's list from."""
+    registry_path = write_registry(tmp_path / "apps.toml", *builtin_rows_toml_before_chat())
+    inventory = AppInventory(
+        registry_path=registry_path, broadcaster=broadcaster, liveness_prober=FakeLivenessProber()
+    )
+    shell = build_shell_state(tmp_path / "state", registry_path, broadcaster, inventory=inventory)
+
+    with pytest.raises(LayoutOpError):
+        shell.edit_shortcuts(_OWNER, lambda held: with_shortcut(held, shortcut_at("files", "new", 0, 0)))
+
+    assert shell.list_shortcuts() == {}

@@ -10,7 +10,7 @@ import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { ONLY_DESKTOP_REASON } from "../model/failures";
-import type { Desktop, DesktopShortcut } from "../model/records";
+import type { DesktopShortcut } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
   AVATAR_FLIGHT_MS,
@@ -28,6 +28,7 @@ import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
+import { OWNER_KEY } from "../model/Roster";
 import { FakeDesktopApi, FakeDesktopSocket, launchNotTaken, offerApps, settle } from "../testing/fakeShell";
 import { FakeTourApi } from "../testing/fakeTour";
 import {
@@ -1192,8 +1193,9 @@ describe("the desktop shortcut rows", () => {
     cell: { column: 0, row: 0 },
   };
 
-  function homeWith(shortcuts: DesktopShortcut[]): Desktop {
-    return desktopRecord("home", { windows: [windowRecord("win-1", "docs", "/a")], shortcuts });
+  /** The owner's shortcuts as the page holds them now. */
+  function ownerShortcuts(): readonly DesktopShortcut[] {
+    return store.getState().shortcutsByPerson[OWNER_KEY] ?? [];
   }
 
   beforeEach(() => {
@@ -1233,14 +1235,14 @@ describe("the desktop shortcut rows", () => {
     chooseRow("add-to-desktop");
     await settle();
 
-    expect(api.calls).toContain("setDesktopShortcut:home:chat:new:0,0");
-    expect(api.desktops[0].shortcuts.map((shortcut) => shortcut.mode)).toEqual(["new"]);
+    expect(api.calls).toContain("setOwnShortcut:chat:new:0,0");
+    expect(api.shortcuts[OWNER_KEY].map((shortcut) => shortcut.mode)).toEqual(["new"]);
     expect(store.isLauncherOpen()).toBe(false);
 
     openLaunchMenu("chat:new");
     chooseRow("remove-from-desktop");
     await settle();
-    expect(api.calls).toContain("removeDesktopShortcut:home:chat:new");
+    expect(api.calls).toContain("removeOwnShortcut:chat:new");
   });
 
   it("offers each of an app's default shortcuts from its own launcher row", async () => {
@@ -1250,13 +1252,12 @@ describe("the desktop shortcut rows", () => {
     chooseRow("add-to-desktop");
     await settle();
 
-    expect(api.calls).toContain("setDesktopShortcut:home:screen:browser:0,0");
-    expect(api.calls.some((call) => call.startsWith("setDesktopShortcut:home:screen:screen"))).toBe(false);
+    expect(api.calls).toContain("setOwnShortcut:screen:browser:0,0");
+    expect(api.calls.some((call) => call.startsWith("setOwnShortcut:screen:screen"))).toBe(false);
   });
 
-  it("draws an added or removed shortcut at once, and puts the desktop back when the shell refuses", async () => {
-    const shownApps = (): string[] =>
-      (store.getState().desktops[0]?.shortcuts ?? []).map((shortcut) => shortcut.target.app);
+  it("draws an added or removed shortcut at once, and puts the list back when the shell refuses", async () => {
+    const shownApps = (): string[] => ownerShortcuts().map((shortcut) => shortcut.target.app);
 
     openLaunchMenu("docs:new");
     chooseRow("add-to-desktop");
@@ -1283,22 +1284,41 @@ describe("the desktop shortcut rows", () => {
     ]);
   });
 
-  it("keeps a shortcut a broadcast put on the desktop while a refused add was in flight", async () => {
+  it("keeps a shortcut a broadcast put in the list while a refused add was in flight", async () => {
     api.refusal = "the answer was lost";
     void store.addShortcut("docs", "new", "focus");
-    const broadcast = homeWith([DOCS_NEW]);
-    socket.deliver().onDesktopsUpdated([broadcast]);
+    const broadcast = { [OWNER_KEY]: [DOCS_NEW] };
+    socket.deliver().onShortcutsUpdated(broadcast);
     await settle();
-    expect(store.getState().desktops[0].shortcuts).toEqual(broadcast.shortcuts);
+    expect(ownerShortcuts()).toBe(broadcast[OWNER_KEY]);
   });
 
   it("leaves a shortcut off when a broadcast says it is gone while a refused removal was in flight", async () => {
-    socket.deliver().onDesktopsUpdated([homeWith([DOCS_NEW])]);
+    socket.deliver().onShortcutsUpdated({ [OWNER_KEY]: [DOCS_NEW] });
     api.refusal = "the answer was lost";
     void store.removeShortcut("docs", "new");
-    socket.deliver().onDesktopsUpdated([homeWith([])]);
+    socket.deliver().onShortcutsUpdated({ [OWNER_KEY]: [] });
     await settle();
-    expect(store.getState().desktops[0].shortcuts).toEqual([]);
+    expect(ownerShortcuts()).toEqual([]);
+  });
+
+  it("offers to take off, on another of the viewer's desktops, a shortcut added on the first", async () => {
+    api.desktops = [...api.desktops, desktopRecord("work")];
+    socket.deliver().onDesktopsUpdated(api.desktops);
+    openLaunchMenu("docs:new");
+    chooseRow("add-to-desktop");
+    await settle();
+
+    // The shortcuts are the person's, so the other desktop draws the same icon and its menus read the same list.
+    await store.switchDesktop("work");
+    m.redraw.sync();
+    expect(document.querySelector('[data-shortcut="docs:new"]')).not.toBeNull();
+    openLaunchMenu("docs:new");
+    expect(document.querySelector('[data-menu-part="menu"] [data-menu-row="add-to-desktop"]')).toBeNull();
+    chooseRow("remove-from-desktop");
+    await settle();
+    expect(api.shortcuts[OWNER_KEY]).toEqual([]);
+    expect(document.querySelector('[data-shortcut="docs:new"]')).toBeNull();
   });
 
   it("offers the same row on a taskbar entry's menu, for the app's own shortcut", async () => {
@@ -1307,17 +1327,17 @@ describe("the desktop shortcut rows", () => {
     rightClick(entry);
     chooseRow("add-to-desktop");
     await settle();
-    expect(api.calls).toContain("setDesktopShortcut:home:docs:new:0,0");
+    expect(api.calls).toContain("setOwnShortcut:docs:new:0,0");
 
     rightClick(entry);
     chooseRow("remove-from-desktop");
     await settle();
-    expect(api.calls).toContain("removeDesktopShortcut:home:docs:new");
+    expect(api.calls).toContain("removeOwnShortcut:docs:new");
   });
 
   it("gives the icon's own menu the same plain Remove from desktop row as the other menus, taking it off at once", () => {
-    api.desktops = [homeWith([DOCS_NEW])];
-    socket.deliver().onDesktopsUpdated(api.desktops);
+    api.shortcuts = { [OWNER_KEY]: [DOCS_NEW] };
+    socket.deliver().onShortcutsUpdated(api.shortcuts);
     m.redraw.sync();
     rightClick(document.querySelector('[data-shortcut="docs:new"]') as HTMLElement);
     const row = document.querySelector('[data-menu-part="menu"] [data-menu-row="remove-from-desktop"]') as HTMLElement;
@@ -1326,7 +1346,7 @@ describe("the desktop shortcut rows", () => {
     expect(row.outerHTML).not.toContain("text-content-danger");
     expect(row.querySelector("svg")).toBeNull();
     chooseRow("remove-from-desktop");
-    expect(store.getState().desktops[0].shortcuts).toEqual([]);
+    expect(ownerShortcuts()).toEqual([]);
   });
 
   it("offers only an app's own desktop shortcut: its first launch path taking no text, focusing", async () => {
@@ -1350,7 +1370,7 @@ describe("the desktop shortcut rows", () => {
     openLaunchMenu("notes:browse");
     chooseRow("add-to-desktop");
     await settle();
-    expect(api.desktops[0].shortcuts.map((shortcut) => [shortcut.target.launch, shortcut.mode])).toEqual([
+    expect(api.shortcuts[OWNER_KEY].map((shortcut) => [shortcut.target.launch, shortcut.mode])).toEqual([
       ["browse", "focus"],
     ]);
   });
