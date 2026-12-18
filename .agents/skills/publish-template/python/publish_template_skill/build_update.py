@@ -35,7 +35,7 @@ failed; 2 = usage error, or refused to run outside a throwaway linked worktree;
 3 = the delta changes nothing in the published tree; 4 = boot smoke-check failed;
 5 = the published tip could not be loaded from the bundle, or is not a bootable template
 tree; 6 = the published `template.toml` cannot be read; 7 = the snapshot's empty version
-history could not be prepared or staged; 8 = an updated skill follows a shared file under
+history could not be prepared or staged; 8 = a published skill follows a shared file under
 .agents/shared/ that the snapshot would not carry.
 """
 
