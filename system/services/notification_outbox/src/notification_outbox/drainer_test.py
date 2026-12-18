@@ -272,6 +272,7 @@ _REFUSED_REQUESTS: Final[list[tuple[OutboxRoute, dict[str, object]]]] = [
     (OutboxRoute.NOTIFICATIONS, {**_message("msg-15d"), "sent_at": "2026-12-16T12:00:00"}),
     (OutboxRoute.NOTIFICATIONS, {key: value for key, value in _message("msg-15e").items() if key != "sent_at"}),
     (OutboxRoute.CHAT_READS, {"chat_id": "a/b", "looked_at": TEST_NOON.isoformat()}),
+    (OutboxRoute.CHAT_READS, {"chat_id": "", "looked_at": TEST_NOON.isoformat()}),
     (OutboxRoute.CHAT_READS, {"chat_id": "chat-\udfff", "looked_at": TEST_NOON.isoformat()}),
     (OutboxRoute.CHAT_READS, {"chat_id": "chat-7", "looked_at": "noon"}),
 ]

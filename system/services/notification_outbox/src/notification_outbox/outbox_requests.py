@@ -60,6 +60,8 @@ def _checked_chat_id(value: str) -> str:
 
 _NotificationId = Annotated[str, AfterValidator(_checked_id)]
 _ChatId = Annotated[str, AfterValidator(_checked_chat_id)]
+# A chat read always names its chat: the inbox app refuses one that names none.
+_ReadChatId = Annotated[str, AfterValidator(_checked_id)]
 
 
 class _RequestFields(FrozenModel):
@@ -81,7 +83,7 @@ class _AddFields(_RequestFields):
 class _ChatReadFields(_RequestFields):
     """What the service reads of a chat read."""
 
-    chat_id: _ChatId = Field(description="The chat that was looked at")
+    chat_id: _ReadChatId = Field(description="The chat that was looked at")
     looked_at: AwareDatetime = Field(description="When it was looked at")
 
 
