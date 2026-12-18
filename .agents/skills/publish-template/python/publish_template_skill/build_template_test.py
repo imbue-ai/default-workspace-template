@@ -14,9 +14,13 @@ from pathlib import Path
 import pytest
 from update_self_skill.update_ledger import VERSION_HISTORY_STARTER
 
+from publish_template_skill.build_template import reset_to
+
 _SKILL_DIR = Path(__file__).resolve().parents[2]
 _REPO_ROOT = _SKILL_DIR.parents[2]
-_RESOLVE_TEMPLATE_BASE = _REPO_ROOT / ".agents/shared/scripts/agents_shared/resolve_template_base.py"
+_RESOLVE_TEMPLATE_BASE = (
+    _REPO_ROOT / ".agents/shared/scripts/agents_shared/resolve_template_base.py"
+)
 # The scan is a hard gate with no fallback: both binaries are baked into the
 # workspace image, so their absence means a dev box rather than a real failure.
 _SCANNERS = ("betterleaks", "kingfisher")
@@ -196,7 +200,11 @@ def built_snapshot(tmp_path_factory: pytest.TempPathFactory) -> Path:
     worktree = _linked_worktree(source, root)
 
     completed = _assemble(
-        worktree, base_ref, "--include", "docs/VERSION_HISTORY.md", live_workspace=source
+        worktree,
+        base_ref,
+        "--include",
+        "docs/VERSION_HISTORY.md",
+        live_workspace=source,
     )
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
@@ -287,7 +295,9 @@ def test_assembly_reports_a_version_history_failure(tmp_path: Path) -> None:
     ledger = worktree / "docs/VERSION_HISTORY.md"
     ledger.unlink()
     ledger.mkdir()
-    (ledger / "entry.md").write_text("A directory cannot be the version history file.\n")
+    (ledger / "entry.md").write_text(
+        "A directory cannot be the version history file.\n"
+    )
 
     completed = _assemble(
         worktree, base_ref, includes=("system/apps/demo", "docs/VERSION_HISTORY.md")
@@ -409,3 +419,16 @@ def test_an_opted_in_data_path_ships_from_the_live_workspace(tmp_path: Path) -> 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     shipped = _git("ls-tree", "-r", "--name-only", "HEAD", cwd=worktree).splitlines()
     assert "data/demo/seed.json" in shipped
+
+
+def test_a_failing_git_step_reports_what_git_said(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The worker reports a failed assembly's stderr verbatim, so git's own reason has
+    to be in it."""
+    source, _ = _make_source_repo(tmp_path)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        reset_to(source, "no-such-ref")
+
+    assert "no-such-ref" in capfd.readouterr().err
