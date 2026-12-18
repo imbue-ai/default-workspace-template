@@ -54,25 +54,25 @@ Neko is configured, not forked.
 
 Recorded so the implementation need not re-argue them.
 
-| # | Decision |
-|---|---|
-| D1 | One Screen per workspace, `1920x1080` at most, every program that needs a display runs on it. No per-window capture, no second display. |
-| D2 | The Screen is an app, `screen`, display name "Screen", `system = true`, not critical, `stop_when_no_windows = false`; its one page is `/`. The browser is a launch path of it, not an app. |
-| D3 | The stack never stops for emptiness. It starts on first demand and ends only under memory pressure or by Quit, and the whole group ends when any member does. |
-| D4 | One controller at a time, human or agent. Any human with a grant may take control, "Take control" always wins, agents never preempt a human and queue behind each other, the owner can never be locked out. |
-| D5 | Neko's `locked_controls` is the agent lease: locked while an agent drives, unlocked while a human may. Human sessions are non-admin neko members; the Screen service is the only admin. |
-| D6 | Agents inject input with xdotool on the display and use neko only for screenshots and the lease. |
-| D7 | The controller's window drives the Screen size; other viewers letterbox; a phone never resizes it. Sizes are quantized to 16 px, debounced, and capped at 1080p. |
-| D8 | Three video profiles, `idle` 5 fps, `watch` 20 fps, `control` 30 fps, chosen by the service from aggregate state and selected by every session alike. |
-| D9 | Audio is off per session until the viewer unmutes. |
-| D10 | A viewer closes its media when its window is hidden; neko counts, so the encoder stops with the last one. |
-| D11 | Connectivity is ICE over the workspace's published port (UDP and TCP mux on 59000), the share relay's `tcp` proxy, and client-only TURN; the viewer rewrites the server's candidate to the endpoints it was told; neko needs no NAT configuration. |
-| D12 | The viewer connects to neko through the Screen service's origin: the service proxies neko's HTTP and WebSocket under `/neko/`, so there is one registered origin and the doors' identity header reaches the service on every request. |
-| D13 | `FULLSCREEN` is a fifth placement state beside `MAXIMIZED`; immersive mode is the chrome's and is never persisted; fullscreen inside the X session is the window manager's. The three are orthogonal. |
-| D14 | Clipboard text and HTML flow through neko; images flow remote-to-local through neko's clipboard image route and local-to-remote through the service's own X clipboard module. |
+| #   | Decision                                                                                                                                                                                                                                                                                                  |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | One Screen per workspace, `1920x1080` at most, every program that needs a display runs on it. No per-window capture, no second display.                                                                                                                                                                   |
+| D2  | The Screen is an app, `screen`, display name "Screen", `system = true`, not critical, `stop_when_no_windows = false`; its one page is `/`. The browser is a launch path of it, not an app.                                                                                                                |
+| D3  | The stack never stops for emptiness. It starts on first demand and ends only under memory pressure or by Quit, and the whole group ends when any member does.                                                                                                                                             |
+| D4  | One controller at a time, human or agent. Any human with a grant may take control, "Take control" always wins, agents never preempt a human and queue behind each other, the owner can never be locked out.                                                                                               |
+| D5  | Neko's `locked_controls` is the agent lease: locked while an agent drives, unlocked while a human may. Human sessions are non-admin neko members; the Screen service is the only admin.                                                                                                                   |
+| D6  | Agents inject input with xdotool on the display and use neko only for screenshots and the lease.                                                                                                                                                                                                          |
+| D7  | The controller's window drives the Screen size; other viewers letterbox; a phone never resizes it. Sizes are quantized to 16 px, debounced, and capped at 1080p.                                                                                                                                          |
+| D8  | Three video profiles, `idle` 5 fps, `watch` 20 fps, `control` 30 fps, chosen by the service from aggregate state and selected by every session alike.                                                                                                                                                     |
+| D9  | Audio is off per session until the viewer unmutes.                                                                                                                                                                                                                                                        |
+| D10 | A viewer closes its media when its window is hidden; neko counts, so the encoder stops with the last one.                                                                                                                                                                                                 |
+| D11 | Connectivity is ICE over the workspace's published port (UDP and TCP mux on 59000), the share relay's `tcp` proxy, and client-only TURN; the viewer rewrites the server's candidate to the endpoints it was told; neko needs no NAT configuration.                                                        |
+| D12 | The viewer connects to neko through the Screen service's origin: the service proxies neko's HTTP and WebSocket under `/neko/`, so there is one registered origin and the doors' identity header reaches the service on every request.                                                                     |
+| D13 | `FULLSCREEN` is a fifth placement state beside `MAXIMIZED`; immersive mode is the chrome's and is never persisted; fullscreen inside the X session is the window manager's. The three are orthogonal.                                                                                                     |
+| D14 | Clipboard text and HTML flow through neko; images flow remote-to-local through neko's clipboard image route and local-to-remote through the service's own X clipboard module.                                                                                                                             |
 | D15 | The Fortress browser moves onto the Screen: one Chromium, one profile, as many windows as the user opens, the window manager managing them; the fleet API, the CDP proxy and the profile persistence move into the Screen service; pixelflux, pcmflux, XTEST, the guardian and the per-viewer capture go. |
-| D16 | The display is `:99`, taken from the first commit; `xvfb.conf` is deleted in the same change. |
-| D17 | Nothing measured inside the workspace is trusted for enforcement; relay quotas are the connector's (the TURN spec). |
+| D16 | The display is `:99`, taken from the first commit; `xvfb.conf` is deleted in the same change.                                                                                                                                                                                                             |
+| D17 | Nothing measured inside the workspace is trusted for enforcement; relay quotas are the connector's (the TURN spec).                                                                                                                                                                                       |
 
 Decision 17 of [concepts.md](../../blueprint/desktop-interface/concepts.md) and section 4.4 of [window-bound-resources.md](../window-bound-resources.md) (the fleet holds one browser; closing its last window stops it) are superseded by D3 and D15 for the browser: closing the last Screen window stops nothing.
 
@@ -132,12 +132,12 @@ The next open starts a fresh stack; Chromium comes back with its profile and tab
 
 ### 5.1 Ports and processes
 
-| Thing | Where | Notes |
-|---|---|---|
-| Screen service | `127.0.0.1:8090`, registered as the app's URL | HTTP and WebSocket, the viewer's only origin; `--host` or `SCREEN_LISTEN_HOST` binds another address, which only gate mode allows (section 6.5) |
-| neko HTTP and WebSocket | `127.0.0.1:8091` | reached only through the service's `/neko/` proxy |
+| Thing                    | Where                                                            | Notes                                                                                                                                                                                                                                                                      |
+| ------------------------ | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Screen service           | `127.0.0.1:8090`, registered as the app's URL                    | HTTP and WebSocket, the viewer's only origin; `--host` or `SCREEN_LISTEN_HOST` binds another address, which only gate mode allows (section 6.5)                                                                                                                            |
+| neko HTTP and WebSocket  | `127.0.0.1:8091`                                                 | reached only through the service's `/neko/` proxy                                                                                                                                                                                                                          |
 | neko UDP mux and TCP mux | `0.0.0.0:59000/udp` and `0.0.0.0:59000/tcp` inside the container | the workspace's two published ports, declared by every create template as `publish__extend = ["59000/udp", "59000/tcp"]` (the `modal` template declares `["59000/tcp"]` alone: Modal tunnels carry TCP only, and mngr refuses a UDP declaration before the sandbox exists) |
-| CDP proxy | `127.0.0.1:8083` | unchanged from the browser app |
+| CDP proxy                | `127.0.0.1:8083`                                                 | unchanged from the browser app                                                                                                                                                                                                                                             |
 
 ### 5.2 `GET /api/connect-info`
 
@@ -176,11 +176,11 @@ Rules (D4): any human session may `take_control`, which preempts an agent (queue
 
 ### 6.2 Projection onto neko
 
-| Lease state | neko settings and host |
-|---|---|
-| agent holds the lease | `locked_controls: true` (admin-only hosting); the human host, if any, is cleared by neko; human input is refused server-side |
-| a human holds control | `locked_controls: false`; that human's session is made host with `control/give/<session>` from the admin API token |
-| nobody | `locked_controls: false`, no host; the first human input is a `control/request` that neko grants because there is no host, and the service learns it from `control/host` and records that human as controller |
+| Lease state           | neko settings and host                                                                                                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| agent holds the lease | `locked_controls: true` (admin-only hosting); the human host, if any, is cleared by neko; human input is refused server-side                                                                                  |
+| a human holds control | `locked_controls: false`; that human's session is made host with `control/give/<session>` from the admin API token                                                                                            |
+| nobody                | `locked_controls: false`, no host; the first human input is a `control/request` that neko grants because there is no host, and the service learns it from `control/host` and records that human as controller |
 
 `session.implicit_hosting` stays off: with it on, any human's first key would take host from another human, and taking control must be explicit (D4).
 With it off, a request from a non-host while a host exists is refused and the host is notified, which the viewer never provokes since it sends input only while it is the controller.
@@ -255,11 +255,11 @@ In a stage taller than the fitted video a workspace's Screen is centred, and a s
 
 Three pipelines in neko's config, keyframe interval one second, in the codec `SCREEN_VIDEO_CODEC` names: by default H.264 constrained baseline from x264 with `tune=zerolatency`, `byte-stream=true`, and with `vp8` libvpx in realtime CBR at the same rates (an auth sandbox's, section 11):
 
-| id | fps | bitrate | preset | threads |
-|---|---|---|---|---|
-| `idle` | 5 | 800 kbps | ultrafast | 1 |
-| `watch` | 20 | 2500 kbps | veryfast | 4 |
-| `control` | 30 | 4000 kbps | veryfast | 4 |
+| id        | fps | bitrate   | preset    | threads |
+| --------- | --- | --------- | --------- | ------- |
+| `idle`    | 5   | 800 kbps  | ultrafast | 1       |
+| `watch`   | 20  | 2500 kbps | veryfast  | 4       |
+| `control` | 30  | 4000 kbps | veryfast  | 4       |
 
 The preset column is x264's; VP8 runs every profile at `cpu-used=8`, with a 1000 ms rate-control buffer (500 initial, 600 optimal) and the quantizer held to 4..48.
 A Screen whose environment sets `SCREEN_VIDEO_QUALITY=high` (`standard`, the default, or `high`, in any case; `high` needs `SCREEN_VIDEO_CODEC=vp8`, and anything else stops the service at start) runs each VP8 profile at twice its bitrate, with a 2000 ms buffer (1000 initial, 1500 optimal) and the quantizer held to 2..48; an auth sandbox sets it, since a sign-in is mostly text, which this keeps as sharp while a page scrolls as when it is still, and sharp at once after a change or a keyframe rather than over the next two seconds.
@@ -292,12 +292,12 @@ Neko starts the audio pipeline when the first session enables audio and stops it
 
 A supervisord group `screen` of four programs, each tagged `oom_tag_service.py screen`, all `autostart = false`, `autorestart = false`:
 
-| program | command |
-|---|---|
-| `screen-xorg` | `Xorg :99 -config data/.state/screen/xorg.conf -noreset -nolisten tcp` |
-| `screen-session` | `startxfce4` with `DISPLAY=:99` |
-| `screen-pulse` | `pulseaudio --daemonize=no --exit-idle-time=-1` with the null sink loaded |
-| `screen-neko` | `neko serve --config data/.state/screen/neko.yaml` |
+| program          | command                                                                   |
+| ---------------- | ------------------------------------------------------------------------- |
+| `screen-xorg`    | `Xorg :99 -config data/.state/screen/xorg.conf -noreset -nolisten tcp`    |
+| `screen-session` | `startxfce4` with `DISPLAY=:99`                                           |
+| `screen-pulse`   | `pulseaudio --daemonize=no --exit-idle-time=-1` with the null sink loaded |
+| `screen-neko`    | `neko serve --config data/.state/screen/neko.yaml`                        |
 
 The service itself, `screen`, is the manifest's program: `autostart = true`, `autorestart = true`, tagged `screen`, `stopasgroup = false`, and it is what the shell parks and wakes.
 The manifest's `[wiring] programs` names the four.
@@ -330,31 +330,31 @@ The manifest's `priority = "screen"`; `system/test_app_manifests.py` and the ban
 
 All on `127.0.0.1:8090`, identity from `X-Imbue-Identity` (in gate mode, section 6.5, on the listen host, every admitted request the owner):
 
-| Route | Purpose |
-|---|---|
-| `GET /` | the viewer page |
-| `GET /_static/app_contract.js`, `/_static/context_menu.js` | the shell's modules, served from this origin as every app does |
-| `POST /api/session` | a neko session token for this identity (section 6.3) |
-| `GET /api/connect-info` | section 5.2 |
-| `POST /api/screen-size` | section 7.2 |
-| `GET /health` | `{"status", "lifecycle"}`, the service's liveness |
-| `GET /api/state` | lifecycle, lease, profile, frontmost window title, Chromium state |
-| `POST /api/start` | start the stack (the stopped overlay's Start button) |
-| `POST /api/input-seen` | the controller's viewer reporting input activity, the profile chooser's clock (section 8.1) |
-| `GET /api/ws` | the service's own events to viewers (section 10.2) |
-| `POST /api/control/take`, `/return` | the human verbs for this identity's session |
-| `POST /api/control/acquire`, `/release`, `/handoff` | the agent verbs, with `X-Mngr-Agent-Id` as the fleet API has them |
-| `GET /api/screenshot` | section 6.4 |
-| `POST /api/run` | `screen run` (section 17) |
-| `GET /api/windows`, `POST /api/windows/<id>/activate` | the X window list and raise, through `wmctrl` |
-| `POST /api/clipboard/image` | local-to-remote image (section 13), multipart `session_id` and `image`, the session in control alone |
-| `POST /api/drop` | files dropped on the viewer (multipart `session_id` and `files`, at most 64 MiB together), written into the desktop folder (section 4.3) |
-| `POST /launch/browser` | the `browser` launch path: ensure Chromium, open the start page, answer `{"path": "/"}` |
-| `POST /api/open-url` | the `open:url` handler: a tab in Chromium, raised, with the held-URL rule while an agent drives |
-| `/browsers/...`, `GET /json/version` and the CDP proxy | the migrated fleet API (section 16); `POST /browsers/<name>/pending-url/cancel` takes `session_id` in its body or query and answers the session in control or the owner, with or without a session |
-| `/neko/...` | the reverse proxy to neko, HTTP and WebSocket, with the service's own rate limit on `/neko/api/login` |
-| `POST /api/internal/stopped` | the `screen-watch` listener telling the service a member left the group, with the reason it broadcasts (section 9.3) |
-| `GET /api/schema` | the OpenAPI document of this API (the manifest's `api_schema_path`, the workspace app model's contracts section 2), built from the routes and the route table of `api_models.py` |
+| Route                                                      | Purpose                                                                                                                                                                                            |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /`                                                    | the viewer page                                                                                                                                                                                    |
+| `GET /_static/app_contract.js`, `/_static/context_menu.js` | the shell's modules, served from this origin as every app does                                                                                                                                     |
+| `POST /api/session`                                        | a neko session token for this identity (section 6.3)                                                                                                                                               |
+| `GET /api/connect-info`                                    | section 5.2                                                                                                                                                                                        |
+| `POST /api/screen-size`                                    | section 7.2                                                                                                                                                                                        |
+| `GET /health`                                              | `{"status", "lifecycle"}`, the service's liveness                                                                                                                                                  |
+| `GET /api/state`                                           | lifecycle, lease, profile, frontmost window title, Chromium state                                                                                                                                  |
+| `POST /api/start`                                          | start the stack (the stopped overlay's Start button)                                                                                                                                               |
+| `POST /api/input-seen`                                     | the controller's viewer reporting input activity, the profile chooser's clock (section 8.1)                                                                                                        |
+| `GET /api/ws`                                              | the service's own events to viewers (section 10.2)                                                                                                                                                 |
+| `POST /api/control/take`, `/return`                        | the human verbs for this identity's session                                                                                                                                                        |
+| `POST /api/control/acquire`, `/release`, `/handoff`        | the agent verbs, with `X-Mngr-Agent-Id` as the fleet API has them                                                                                                                                  |
+| `GET /api/screenshot`                                      | section 6.4                                                                                                                                                                                        |
+| `POST /api/run`                                            | `screen run` (section 17)                                                                                                                                                                          |
+| `GET /api/windows`, `POST /api/windows/<id>/activate`      | the X window list and raise, through `wmctrl`                                                                                                                                                      |
+| `POST /api/clipboard/image`                                | local-to-remote image (section 13), multipart `session_id` and `image`, the session in control alone                                                                                               |
+| `POST /api/drop`                                           | files dropped on the viewer (multipart `session_id` and `files`, at most 64 MiB together), written into the desktop folder (section 4.3)                                                           |
+| `POST /launch/browser`                                     | the `browser` launch path: ensure Chromium, open the start page, answer `{"path": "/"}`                                                                                                            |
+| `POST /api/open-url`                                       | the `open:url` handler: a tab in Chromium, raised, with the held-URL rule while an agent drives                                                                                                    |
+| `/browsers/...`, `GET /json/version` and the CDP proxy     | the migrated fleet API (section 16); `POST /browsers/<name>/pending-url/cancel` takes `session_id` in its body or query and answers the session in control or the owner, with or without a session |
+| `/neko/...`                                                | the reverse proxy to neko, HTTP and WebSocket, with the service's own rate limit on `/neko/api/login`                                                                                              |
+| `POST /api/internal/stopped`                               | the `screen-watch` listener telling the service a member left the group, with the reason it broadcasts (section 9.3)                                                                               |
+| `GET /api/schema`                                          | the OpenAPI document of this API (the manifest's `api_schema_path`, the workspace app model's contracts section 2), built from the routes and the route table of `api_models.py`                   |
 
 A visitor (an identity whose `owner` is false, section 4.6) may call only the viewer's routes, where the lease arbitrates: the page, `/api/schema`, `/api/state`, `/api/start`, `/api/connect-info`, `/api/ws`, `/api/session`, the human verbs, `/api/input-seen`, `/api/screen-size`, `/api/clipboard/image`, `/api/drop` and `/browsers/<name>/pending-url/cancel` with a visitor's session id (the owner's session, whose id the state document carries while it controls, answers a visitor 403; a paste and a drop need the session in control, and a cancel the session in control or the owner), and `/neko/...`.
 Every other route, `/api/run`, the agent verbs, the screenshot, the window tools, a session-less `/api/screen-size`, `/launch/browser`, `/api/open-url` and the rest of the `/browsers` API, answers a visitor 403; a request with no header is the owner once the request guard of section 6.3 has admitted it (loopback, under a loopback `Host`, and not a page of another origin), so agents and the shell, which reach the service over loopback, are not affected.
@@ -381,11 +381,11 @@ The video decodes natively over WebRTC, so the viewer needs no WebCodecs and not
 
 ## 12. The three fullscreen layers
 
-| Layer | What it is | Enter | Leave |
-|---|---|---|---|
-| L1, immersive | the Studio window or browser tab in Fullscreen-API fullscreen with Keyboard Lock (the integration spec, section 5) | "Immersive" in the hover strip or the window menu (a user gesture) | hold Escape (Chrome's exit), or the strip's control |
+| Layer            | What it is                                                                                                         | Enter                                                                       | Leave                                                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| L1, immersive    | the Studio window or browser tab in Fullscreen-API fullscreen with Keyboard Lock (the integration spec, section 5) | "Immersive" in the hover strip or the window menu (a user gesture)          | hold Escape (Chrome's exit), or the strip's control                                                                                              |
 | L2, `FULLSCREEN` | a placement state: the window fills the shell viewport over the taskbar, no title bar, hover strip at the top edge | title-bar control, window menu, `workspace-layout place --state FULLSCREEN` | the strip's "Exit fullscreen", the words "Exit fullscreen" at the window's top right on a client that cannot hover, the window menu, a layout op |
-| L3 | fullscreen inside the X session (an app's F11, xfwm4's own key) | the app or the window manager | the app or the window manager |
+| L3               | fullscreen inside the X session (an app's F11, xfwm4's own key)                                                    | the app or the window manager                                               | the app or the window manager                                                                                                                    |
 
 They are orthogonal (D13): each enter and leave changes only its own layer.
 L1 is never persisted; L2 is persisted per client like every placement state; L3 is the X session's.
@@ -455,16 +455,16 @@ The skill says that the browser shares the Screen with everything else the user 
 
 `uv run --no-sync screen`, a console script of the Screen package, thin over the service like the fleet CLI:
 
-| verb | does |
-|---|---|
-| `run <command...>` | starts the command on the Screen with `DISPLAY=:99`, tagged, detached; prints the pid |
-| `windows` | lists X windows: id, title, class, geometry |
-| `activate <id>` | raises a window |
-| `shot [--quality N] [--out PATH]` | a screenshot, PNG by default |
-| `size [WxH]` | reads or sets the Screen size (sets as the controller's viewer would, subject to section 7.2) |
-| `control acquire\|release\|handoff "<reason>"` | the lease verbs, the fleet CLI's exit codes |
-| `open` | opens the Screen window for the user through the shell's `open` op, minimized unless `--show` |
-| `browser open [URL]` | opens the browser on the Screen through the launch path (section 16), URL as a new tab in front; what the XFCE session's Web Browser launcher, an `http(s)` link on the Screen and `sensible-browser` run through `screen-browser-open` |
+| verb                                           | does                                                                                                                                                                                                                                    |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `run <command...>`                             | starts the command on the Screen with `DISPLAY=:99`, tagged, detached; prints the pid                                                                                                                                                   |
+| `windows`                                      | lists X windows: id, title, class, geometry                                                                                                                                                                                             |
+| `activate <id>`                                | raises a window                                                                                                                                                                                                                         |
+| `shot [--quality N] [--out PATH]`              | a screenshot, PNG by default                                                                                                                                                                                                            |
+| `size [WxH]`                                   | reads or sets the Screen size (sets as the controller's viewer would, subject to section 7.2)                                                                                                                                           |
+| `control acquire\|release\|handoff "<reason>"` | the lease verbs, the fleet CLI's exit codes                                                                                                                                                                                             |
+| `open`                                         | opens the Screen window for the user through the shell's `open` op, minimized unless `--show`                                                                                                                                           |
+| `browser open [URL]`                           | opens the browser on the Screen through the launch path (section 16), URL as a new tab in front; what the XFCE session's Web Browser launcher, an `http(s)` link on the Screen and `sensible-browser` run through `screen-browser-open` |
 
 The `manage-desktop` skill documents the Screen window and the `FULLSCREEN` state; a new `use-screen` skill documents the command, the lease rules (the human always wins), and that xdotool and the CDP proxy are how input is sent.
 

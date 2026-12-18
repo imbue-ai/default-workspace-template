@@ -3,8 +3,5 @@
   "compilerOptions": {
     "allowJs": true
   },
-  "include": [
-    "src",
-    "../../../libs/workspace_ui/src"
-  ]
+  "include": ["src", "../../../libs/workspace_ui/src"]
 }

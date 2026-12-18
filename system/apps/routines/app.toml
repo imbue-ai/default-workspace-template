@@ -33,5 +33,5 @@ show = "/{routine_id}"
 # definitions, which would reach the live workspace, and the library's state is nothing of this app's to copy.
 [preview]
 command = ["routines-app"]
-env = {ROUTINES_APP_PORT = "{port:main}", ROUTINES_APP_HOST = "{host}", ROUTINES_APP_PREVIEW = "1"}
+env = { ROUTINES_APP_PORT = "{port:main}", ROUTINES_APP_HOST = "{host}", ROUTINES_APP_PREVIEW = "1" }
 health_path = "/api/health"

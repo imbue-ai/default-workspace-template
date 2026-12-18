@@ -1,14 +1,19 @@
 repos:
--   repo: https://github.com/pre-commit/pre-commit-hooks
+  - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:
-    -   id: check-added-large-files
-        exclude: 'uv.lock'
--   repo: local
+      - id: check-added-large-files
+        exclude: "uv.lock"
+  - repo: local
     hooks:
-    -   id: ruff
+      - id: ruff
         name: "Python formatter + import sorter (ruff)"
         entry: bash -c 'uv run --no-sync ruff check --select UP006,UP007,I,F401 --fix "$@" && uv run --no-sync ruff format "$@"' --
         language: system
         types: [python]
-        exclude: '^vendor/'
+        exclude: "^vendor/"
+      - id: tidy
+        name: "Formatter for JS/TS/HTML/CSS/JSON/YAML/TOML/Markdown (tidy)"
+        entry: system/scripts/format_files.sh up
+        language: script
+        require_serial: true

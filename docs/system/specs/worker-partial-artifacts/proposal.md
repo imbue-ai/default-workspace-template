@@ -26,12 +26,12 @@ unchanged.
 
 ## Requirements this satisfies
 
-| # | Requirement | How |
-|---|---|---|
-| 1 | Workers declare a milestone before `done`; the name varies by task | A `type: milestone` report whose `name:` is any slug the worker chooses -- there is no enum anywhere, in prose or in code |
-| 2 | Leads detect it and decide whether to start using it | `await` returns on a new milestone file; the lead consumes it whether or not it merges |
-| 3 | Leads can merge the in-flight work at that milestone | `git merge --no-ff <commit>` of the pinned sha, behind the same pre-merge checks the `done` merge uses |
-| 4 | On full completion the task is marked complete and merged as today | Unchanged `done` handling; merge-base has advanced, so only new commits land |
+| #   | Requirement                                                        | How                                                                                                                       |
+| --- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Workers declare a milestone before `done`; the name varies by task | A `type: milestone` report whose `name:` is any slug the worker chooses -- there is no enum anywhere, in prose or in code |
+| 2   | Leads detect it and decide whether to start using it               | `await` returns on a new milestone file; the lead consumes it whether or not it merges                                    |
+| 3   | Leads can merge the in-flight work at that milestone               | `git merge --no-ff <commit>` of the pinned sha, behind the same pre-merge checks the `done` merge uses                    |
+| 4   | On full completion the task is marked complete and merged as today | Unchanged `done` handling; merge-base has advanced, so only new commits land                                              |
 
 ## Design
 
@@ -197,12 +197,12 @@ Verification for the POC:
 
 ## Alternatives considered
 
-| Option | Why not |
-|---|---|
+| Option                                                                         | Why not                                                                                                                                                    |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Git tags (`milestone/<worker>/<name>`) on the shared ref store, no file at all | Zero transport, but a repo-global namespace to clean up, no body for "how to use it", and inconsistent with the report protocol every lead already follows |
-| `type: milestone` in the single-slot `report.md` | Overwrite race once the worker proceeds to a gate before the lead consumes the milestone |
-| Lead watches `git log mngr/<worker>` and merges the tip | No statement of what is usable; the tip is often mid-edit |
-| A fixed milestone set per operation | Explicitly ruled out; names are task-specific |
+| `type: milestone` in the single-slot `report.md`                               | Overwrite race once the worker proceeds to a gate before the lead consumes the milestone                                                                   |
+| Lead watches `git log mngr/<worker>` and merges the tip                        | No statement of what is usable; the tip is often mid-edit                                                                                                  |
+| A fixed milestone set per operation                                            | Explicitly ruled out; names are task-specific                                                                                                              |
 
 ## Risks and open questions
 

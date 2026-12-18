@@ -40,4 +40,4 @@ show = "/{view}"
 # A preview serves the page on a free port. The app keeps nothing under data/.apps/, so there is
 # nothing to copy.
 [preview]
-env = {SYSTEM_MONITOR_PORT = "{port:main}", SYSTEM_MONITOR_HOST = "{host}"}
+env = { SYSTEM_MONITOR_PORT = "{port:main}", SYSTEM_MONITOR_HOST = "{host}" }

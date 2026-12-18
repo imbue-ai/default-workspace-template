@@ -40,7 +40,7 @@ NPM_LOCKFILE = f"{NPM_ROOT_DIR}/{LOCKFILE_NAME}"
 FRONTEND_TOOLING_PATHS = frozenset(
     {
         f"{NPM_ROOT_DIR}/eslint.config.js",
-        f"{NPM_ROOT_DIR}/.prettierrc",
+        f"{NPM_ROOT_DIR}/tidy.json",
         f"{NPM_ROOT_DIR}/tsconfig.base.json",
     }
 )

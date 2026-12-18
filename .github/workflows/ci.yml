@@ -4,9 +4,22 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: ['**']
+    branches: ["**"]
 
 jobs:
+  # Formatting gate over every file system/scripts/format_files.sh owns. Opt-in
+  # through the ENFORCE_FORMAT repository variable, like check-changelog:
+  # workspace repos made from the template inherit this workflow, and their own
+  # files were never held to the template's formatting.
+  check-format:
+    runs-on: ubuntu-latest
+    if: vars.ENFORCE_FORMAT == 'true'
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check formatting (tidy)
+        run: system/scripts/format_files.sh check
+
   # Changelog gate. Diffs the PR branch against its real base branch and fails
   # if any touched project is missing its per-PR changelog entry. The gate is a
   # workspace script, so it runs from a frozen sync of the scripts package, the
@@ -109,7 +122,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: "3.12"
 
       - name: Install uv
         uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
@@ -128,8 +141,8 @@ jobs:
         uses: actions/setup-node@v6
         with:
           # NODE_VERSION in system/scripts/setup_system.sh, the Node workspaces run.
-          node-version: '24.22.1'
-          cache: 'npm'
+          node-version: "24.22.1"
+          cache: "npm"
           cache-dependency-path: system/package-lock.json
 
       # uv sync silently UPDATES a stale lock rather than failing, so without
@@ -301,7 +314,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: "3.12"
 
       - name: Install uv
         uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1

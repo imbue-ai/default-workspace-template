@@ -50,5 +50,5 @@ mode = "tokens"
 # nothing under data/.apps/, so there is nothing to copy.
 [preview]
 command = ["onboarding-checklist"]
-env = {ONBOARDING_CHECKLIST_PORT = "{port:main}", ONBOARDING_CHECKLIST_HOST = "{host}"}
+env = { ONBOARDING_CHECKLIST_PORT = "{port:main}", ONBOARDING_CHECKLIST_HOST = "{host}" }
 health_path = "/api/health"

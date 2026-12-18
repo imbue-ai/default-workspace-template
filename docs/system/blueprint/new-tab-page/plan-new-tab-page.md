@@ -68,16 +68,16 @@ From top to bottom, inside the same `max-w-4xl` column the page uses today:
    chat whose first message is the tile's prompt, except "Start from a template",
    which scrolls the page to the templates section. The tiles, in order:
 
-   | Title | Description | What it does |
-   |---|---|---|
-   | Build a new app | Work through it together, one stage at a time, with the choices laid out for you. | chat seeded with a build-an-app prompt |
-   | Start from a template | Adopt something another person already built and make it yours. | scrolls to "Start from a template" |
-   | Connect your data | Link an account you already use, so your apps and chats can work from what is in it. | chat seeded with a connect-an-account prompt |
-   | Set up a routine | Something that runs on its own schedule, like a briefing every morning. | chat seeded with a routine prompt |
-   | Delegate a task | Hand something over and walk away. It comes back when the work is done. | chat seeded with a delegation prompt |
-   | Make sense of a pile of stuff | Point at files, an export or an inbox and get something you can actually read. | chat seeded with a make-sense-of-data prompt |
-   | Learn about Mind | Have Mind teach you about all of its different capabilities and features. | chat seeded with a tour prompt (behind "See more") |
-   | Edit Mind itself | Change the interface, theme, chats, etc--Mind can modify itself! | chat seeded with a change-Mind prompt (behind "See more") |
+   | Title                         | Description                                                                          | What it does                                              |
+   | ----------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+   | Build a new app               | Work through it together, one stage at a time, with the choices laid out for you.    | chat seeded with a build-an-app prompt                    |
+   | Start from a template         | Adopt something another person already built and make it yours.                      | scrolls to "Start from a template"                        |
+   | Connect your data             | Link an account you already use, so your apps and chats can work from what is in it. | chat seeded with a connect-an-account prompt              |
+   | Set up a routine              | Something that runs on its own schedule, like a briefing every morning.              | chat seeded with a routine prompt                         |
+   | Delegate a task               | Hand something over and walk away. It comes back when the work is done.              | chat seeded with a delegation prompt                      |
+   | Make sense of a pile of stuff | Point at files, an export or an inbox and get something you can actually read.       | chat seeded with a make-sense-of-data prompt              |
+   | Learn about Mind              | Have Mind teach you about all of its different capabilities and features.            | chat seeded with a tour prompt (behind "See more")        |
+   | Edit Mind itself              | Change the interface, theme, chats, etc--Mind can modify itself!                     | chat seeded with a change-Mind prompt (behind "See more") |
 
    Each tile's glyph is drawn duotone in one of the Mind brand-palette hues (the
    hue darkened for the stroke, a wash of it for the fill); the tile itself stays
@@ -88,6 +88,7 @@ From top to bottom, inside the same `max-w-4xl` column the page uses today:
    `fetch-process-show`, `do-something-new`) match on them; they name no skill.
    With no app on the machine whose action takes a `message`, the tiles are
    disabled and say so in a tooltip.
+
 7. **"Start from a template".** One eyebrow over the whole catalog, then one row
    per category: a heading (the catalog's shelf title) and a sideways rail of cards.
    The rows are the catalog's shelves in the catalog's order ("Most popular" is
@@ -191,6 +192,7 @@ terminal". With no matches at all the page says so under the field.
   unique. Every field but `slug`, `title`, `description`, and `repository_url` has
   a default, and unknown fields are ignored, so a newer catalog never breaks an
   older workspace. A `format` other than 1 is refused.
+
 - `apps` lists the published apps (user apps as shareable repositories,
   `catalog/README.md`), added after this plan was built and read by the Getting
   Started app, which took the catalog over from the shell. An entry carries what

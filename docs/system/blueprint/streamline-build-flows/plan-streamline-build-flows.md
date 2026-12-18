@@ -269,13 +269,13 @@ i'm handling hardening not running separately. similarly, sketches being confusi
   between rounds.
 - Its states:
 
-  | State | What the window shows |
-  |---|---|
-  | Ready | The sketch, with "Looks good" and "Request changes" |
-  | Rebuilding | The avatar working, and "Rebuilding based on your feedback" |
-  | Finalizing | The avatar working, and "Finalizing your app" |
+  | State                | What the window shows                                                 |
+  | -------------------- | --------------------------------------------------------------------- |
+  | Ready                | The sketch, with "Looks good" and "Request changes"                   |
+  | Rebuilding           | The avatar working, and "Rebuilding based on your feedback"           |
+  | Finalizing           | The avatar working, and "Finalizing your app"                         |
   | Real app ready, held | The sketch, with "Ready when you are" and a button "Use the real app" |
-  | Stopped | That the work stopped, with a button back to the chat |
+  | Stopped              | That the work stopped, with a button back to the chat                 |
 
 - Finalizing lasts while the lead or the worker is working. It turns into
   stopped only when neither is, before the app is real.
@@ -347,12 +347,12 @@ i'm handling hardening not running separately. similarly, sketches being confusi
 - No worker starts. The first sketch waits for the user's reaction.
 - What each reaction gets:
 
-  | Their reaction | What the agent does |
-  |---|---|
-  | A yes: the sketch's button, "looks good", "go ahead" | Builds the real thing. |
-  | A yes with a small change | Builds the real thing, with the change in it. |
-  | A small change on its own | Changes nothing yet. Asks whether to build for real or keep sketching. |
-  | A big change, with or without a yes | Shows another sketch, with the change in it. |
+  | Their reaction                                       | What the agent does                                                    |
+  | ---------------------------------------------------- | ---------------------------------------------------------------------- |
+  | A yes: the sketch's button, "looks good", "go ahead" | Builds the real thing.                                                 |
+  | A yes with a small change                            | Builds the real thing, with the change in it.                          |
+  | A small change on its own                            | Changes nothing yet. Asks whether to build for real or keep sketching. |
+  | A big change, with or without a yes                  | Shows another sketch, with the change in it.                           |
 
 - A change is big when it redirects the basic idea, changes something costly
   to rebuild that the agent cannot pin down from what they said, or adds an

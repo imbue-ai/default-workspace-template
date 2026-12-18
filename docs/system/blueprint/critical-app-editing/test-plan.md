@@ -23,13 +23,13 @@ file, one entry per scenario id, so the plan doubles as the run's record.
 fixes or decisions remain from these runs.** The follow-up round verified the recovery
 fix and completed the outstanding command-level live coverage in `minds-staging-criticaltest`.
 
-| Thread | Current disposition |
-|---|---|
-| Incomplete restoration could report rollback success | Fixed in `3e36fbe17`: fail before restarting services, explain the incomplete restoration, and preserve recovery copies. Regression tests and live failure/recovery checks passed. |
-| Remaining live coverage | Completed: preview controls and account protection (C1/C3), refusal diagnostics (B7/C13), freshness and abandoned progress (E1/E13), unhealthy apply recovery (E14), another preview with a kept point (E18), in-flight rollback refusal (E23), real per-app tool restoration and failed recovery (E20/F3/E15/E24), and abandoned-owner takeover (X6). |
-| Shared tmux sessions, extra frontend restarts, observer transients, banner on reload | Accepted behavior under the standard below. Removed the bundle-stamp comparison used solely to minimize frontend rollback restarts; kept build validation and recovery protections. |
-| Concurrent `uv run` environment synchronization during recovery | Outside the supported contract. Recovery commands must serialize through an existing interpreter. The failed-copy handling defect was fixed independently. |
-| Intermittent unlisted-instance browser test | Passed isolated reruns, including the follow-up round. The initial failure remains documented; no speculative timing fix was added. |
+| Thread                                                                               | Current disposition                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Incomplete restoration could report rollback success                                 | Fixed in `3e36fbe17`: fail before restarting services, explain the incomplete restoration, and preserve recovery copies. Regression tests and live failure/recovery checks passed.                                                                                                                                                                     |
+| Remaining live coverage                                                              | Completed: preview controls and account protection (C1/C3), refusal diagnostics (B7/C13), freshness and abandoned progress (E1/E13), unhealthy apply recovery (E14), another preview with a kept point (E18), in-flight rollback refusal (E23), real per-app tool restoration and failed recovery (E20/F3/E15/E24), and abandoned-owner takeover (X6). |
+| Shared tmux sessions, extra frontend restarts, observer transients, banner on reload | Accepted behavior under the standard below. Removed the bundle-stamp comparison used solely to minimize frontend rollback restarts; kept build validation and recovery protections.                                                                                                                                                                    |
+| Concurrent `uv run` environment synchronization during recovery                      | Outside the supported contract. Recovery commands must serialize through an existing interpreter. The failed-copy handling defect was fixed independently.                                                                                                                                                                                             |
+| Intermittent unlisted-instance browser test                                          | Passed isolated reruns, including the follow-up round. The initial failure remains documented; no speculative timing fix was added.                                                                                                                                                                                                                    |
 
 Latest automated verification: **342 update-self tests passed**; all `.agents` tests
 passed on macOS (**770 passed, 8 skipped**) and staging Linux (**777 passed, 1 skipped**).
@@ -115,18 +115,18 @@ things in), but one suffices if the emergency scenarios (E15) are run last.
 
 ## 1. Automated suites (run first, every project the branch touches)
 
-| Project | Command | Notes |
-|---|---|---|
-| `.agents` scripts | `uv run pytest .agents/shared/scripts .agents/skills/update-app/scripts .agents/skills/update-self/scripts .agents/skills/launch-task/scripts` | root pytest recurses into `.agents` |
-| app_manifest | `cd system/libs/app_manifest && uv run pytest` | PreviewSpec validation, built-ins' tables |
-| manifests | `uv run pytest system/test_app_manifests.py system/test_supervisord_layout.py` | every critical built-in's table validates; the observer drop-in |
-| oom_priority | `cd system/services/oom_priority && uv run pytest` | `agent-observer` band ordering |
-| chat | `cd system/apps/chat && uv run pytest` | `test_chat_system.py` runs a real `mngr observe`; confirm it did not skip |
-| shell backend | `cd system/apps/system_interface && uv run pytest` | routes, notice watch, preview refusals |
-| shell e2e (browser) | `cd system/apps/system_interface && uv run pytest --no-cov -m browser imbue/system_interface/test_e2e.py -k "rollback_point or preview"` | a plain `uv run pytest` skips the browser tests |
-| shell frontend | `cd system && npm test` | UpdateNotice, UpdateNoticeBanner, Sidebar, tabMenu, previewShell vitest |
-| terminal | `cd system/apps/terminal && uv run pytest` | `--no-register` boot on two custom ports |
-| vendored mngr | `cd system/vendor/mngr && uv run pytest libs/mngr/imbue/mngr/api/observe_test.py libs/mngr/imbue/mngr/hosts/host_test.py libs/mngr/imbue/mngr/hosts/test_host.py libs/mngr_notifications/imbue/mngr_notifications/cli_test.py` | follower, `initial_branch`, notify's probe |
+| Project             | Command                                                                                                                                                                                                                        | Notes                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| `.agents` scripts   | `uv run pytest .agents/shared/scripts .agents/skills/update-app/scripts .agents/skills/update-self/scripts .agents/skills/launch-task/scripts`                                                                                 | root pytest recurses into `.agents`                                       |
+| app_manifest        | `cd system/libs/app_manifest && uv run pytest`                                                                                                                                                                                 | PreviewSpec validation, built-ins' tables                                 |
+| manifests           | `uv run pytest system/test_app_manifests.py system/test_supervisord_layout.py`                                                                                                                                                 | every critical built-in's table validates; the observer drop-in           |
+| oom_priority        | `cd system/services/oom_priority && uv run pytest`                                                                                                                                                                             | `agent-observer` band ordering                                            |
+| chat                | `cd system/apps/chat && uv run pytest`                                                                                                                                                                                         | `test_chat_system.py` runs a real `mngr observe`; confirm it did not skip |
+| shell backend       | `cd system/apps/system_interface && uv run pytest`                                                                                                                                                                             | routes, notice watch, preview refusals                                    |
+| shell e2e (browser) | `cd system/apps/system_interface && uv run pytest --no-cov -m browser imbue/system_interface/test_e2e.py -k "rollback_point or preview"`                                                                                       | a plain `uv run pytest` skips the browser tests                           |
+| shell frontend      | `cd system && npm test`                                                                                                                                                                                                        | UpdateNotice, UpdateNoticeBanner, Sidebar, tabMenu, previewShell vitest   |
+| terminal            | `cd system/apps/terminal && uv run pytest`                                                                                                                                                                                     | `--no-register` boot on two custom ports                                  |
+| vendored mngr       | `cd system/vendor/mngr && uv run pytest libs/mngr/imbue/mngr/api/observe_test.py libs/mngr/imbue/mngr/hosts/host_test.py libs/mngr/imbue/mngr/hosts/test_host.py libs/mngr_notifications/imbue/mngr_notifications/cli_test.py` | follower, `initial_branch`, notify's probe                                |
 
 Pass: every suite green, and the chat system test and the shell e2e test actually ran
 (not skipped). Record counts.
@@ -200,6 +200,7 @@ stdlib `http.server` for the failure shapes. Run from the repo root.
   store is a real copy (`diff -r` against the live store), and the live store's mtime does
   not change when a session is created through the sidecar's `/_instances`.
   `cat /proc/<pid>/oom_score_adj` of the inner process equals the `user` band.
+
 - **B2 Missing copy source.** Same with `--copy store=data/.apps/nonexistent`: stderr
   carries the "is not a directory; the instance gets an empty" note, the instance boots.
 - **B3 Bad placeholders.** `--env X={port:nope}` and `--env X={copy:nope}` each fail before
@@ -501,30 +502,30 @@ Run them after sections A to F pass, in a clean workspace state (S0.4).
 
 ## 4. Coverage matrix
 
-| Surface | Scenarios |
-|---|---|
-| `serve_isolated_instance.py up` (ports, copies, placeholders, env, health, service, preview, inner path, failures, band) | B1 B2 B3 B4 B7 F1 |
-| `serve_isolated_instance.py refresh` | B5 B6 B10 C11 |
-| `serve_isolated_instance.py down` (escalation, deregistration, idempotence) | B8 B9 |
-| `preview_wrapper_server.py --inner-path` | B4 C1 |
-| `preview_app.py up` (manifest, guard, `--with`, registry copy, `{shell_url}`, key, title, records) | C1 C2 C3 C4 C5 C7 C8 C9 C10 C12 C13 |
-| `preview_app.py refresh` / `down` | C9 C11 |
-| shell `--preview` backend | C3 |
-| shell preview frontend (hidden verbs) | C3 |
-| chat `--secondary`, `--nudge-shell-url`, `CHAT_DATA_DIR` | C1 C4 C5 |
-| terminal `--no-register` | B1 C6 |
-| `agent-observer` program, follower, `agent_events` health | A1 to A6 A9 |
-| `mngr notify` probe, pre-flight | A7 A8 |
-| `create_worker.py --branch`, `read_worker_branch`, destroy, launch-sync | D1 to D6 |
-| mngr `initial_branch`, `checked_out_branch_name`, start hint | D2 D6 |
-| `apply --keep-rollback-point`, touched apps, services-restart classification | E2 E5 E6 E7 E8 E10 E16 |
-| `rollback-last` (all paths) | E4 E5 E8 E9 E11 E12 E13 E15 |
-| `confirm-last` | E3 E12 E13 |
-| `wait_settled` | E14 E17 |
-| shell notice routes, watch, socket seed, band, banner, dialog | E2 to E5 E13 |
-| bands | A9 F1 |
-| manifest `PreviewSpec`, scaffold | F5 F6 |
-| the flow composed | X1 to X6 |
+| Surface                                                                                                                  | Scenarios                           |
+| ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| `serve_isolated_instance.py up` (ports, copies, placeholders, env, health, service, preview, inner path, failures, band) | B1 B2 B3 B4 B7 F1                   |
+| `serve_isolated_instance.py refresh`                                                                                     | B5 B6 B10 C11                       |
+| `serve_isolated_instance.py down` (escalation, deregistration, idempotence)                                              | B8 B9                               |
+| `preview_wrapper_server.py --inner-path`                                                                                 | B4 C1                               |
+| `preview_app.py up` (manifest, guard, `--with`, registry copy, `{shell_url}`, key, title, records)                       | C1 C2 C3 C4 C5 C7 C8 C9 C10 C12 C13 |
+| `preview_app.py refresh` / `down`                                                                                        | C9 C11                              |
+| shell `--preview` backend                                                                                                | C3                                  |
+| shell preview frontend (hidden verbs)                                                                                    | C3                                  |
+| chat `--secondary`, `--nudge-shell-url`, `CHAT_DATA_DIR`                                                                 | C1 C4 C5                            |
+| terminal `--no-register`                                                                                                 | B1 C6                               |
+| `agent-observer` program, follower, `agent_events` health                                                                | A1 to A6 A9                         |
+| `mngr notify` probe, pre-flight                                                                                          | A7 A8                               |
+| `create_worker.py --branch`, `read_worker_branch`, destroy, launch-sync                                                  | D1 to D6                            |
+| mngr `initial_branch`, `checked_out_branch_name`, start hint                                                             | D2 D6                               |
+| `apply --keep-rollback-point`, touched apps, services-restart classification                                             | E2 E5 E6 E7 E8 E10 E16              |
+| `rollback-last` (all paths)                                                                                              | E4 E5 E8 E9 E11 E12 E13 E15         |
+| `confirm-last`                                                                                                           | E3 E12 E13                          |
+| `wait_settled`                                                                                                           | E14 E17                             |
+| shell notice routes, watch, socket seed, band, banner, dialog                                                            | E2 to E5 E13                        |
+| bands                                                                                                                    | A9 F1                               |
+| manifest `PreviewSpec`, scaffold                                                                                         | F5 F6                               |
+| the flow composed                                                                                                        | X1 to X6                            |
 
 ## 5. Second run: scenarios added after the first run
 
@@ -674,16 +675,16 @@ E5, E8, E9, E15, F5, X4), then these. Numbering continues each group's.
 
 ### Coverage of the additions
 
-| Surface | Scenarios |
-|---|---|
-| `serve_isolated_instance.py up` inner-path check, `is_frontend_built` probe | B11 B12 C16 |
-| `preview_app.py` reframe on sibling down / re-up | C14 |
-| unregistered sidecar: no nudge, no discovery event | C15 |
-| bundle stamp comparison, venv re-sync touch | E19 E20 |
-| workspace-only notice, fast-settling rollback answered as under way | E21 |
-| serialized launch, refusal relayed verbatim, refusal scoped to its notice state | E22 E23 |
-| restored-page check, copies kept on failure, `confirm-last` on a touched point | E24 |
-| empty program list, no-op merge | E25 |
+| Surface                                                                         | Scenarios   |
+| ------------------------------------------------------------------------------- | ----------- |
+| `serve_isolated_instance.py up` inner-path check, `is_frontend_built` probe     | B11 B12 C16 |
+| `preview_app.py` reframe on sibling down / re-up                                | C14         |
+| unregistered sidecar: no nudge, no discovery event                              | C15         |
+| bundle stamp comparison, venv re-sync touch                                     | E19 E20     |
+| workspace-only notice, fast-settling rollback answered as under way             | E21         |
+| serialized launch, refusal relayed verbatim, refusal scoped to its notice state | E22 E23     |
+| restored-page check, copies kept on failure, `confirm-last` on a touched point  | E24         |
+| empty program list, no-op merge                                                 | E25         |
 
 ## Findings
 
@@ -706,21 +707,21 @@ apply, rollback, preview, tracker, supervised services, and a private Playwright
 The code was deployed at `d82b937b32e1255f52143b8817737f2f4faab23b` before fixtures.
 The source fix is in template commit `3e36fbe17`.
 
-| Scenario | Additional live evidence |
-|---|---|
-| B7 | A running HTTP fixture returned 404 with a distinctive body; boot refused, quoted that body, retained its diagnostic log and removed active state. |
-| C1 | A private account index supplied a different target account to the preview. A request from the preview page received the explicit account-switch refusal; live chat data stayed identical. A test chat process retained its memory-priority score across the 60-second sweep. |
-| C3 | Tab and rail menus hid mutation verbs; picker and New Tab actions were inert. Pinning persisted in the preview copy with a byte-identical live layout directory. A real supervised chat stop produced the stopped placeholder without Start after the normal liveness sweep; chat was restarted. |
-| C13 | Additional missing-value, unsupported-sibling and conflicting-worktree invocations refused. |
-| E1 | The freshness command was empty against the fixed baseline, named the deliberately changed chat source while it was served, and was empty again after recovery. |
-| E13 | A synthetic abandoned progress record refused rollback; CLI confirm removed the notice and kept its copies. The untouched test record was restored before testing an actual rollback. |
-| E14 | A chat that passed preflight but returned 503 for its instance list exhausted the normal health budget and automatically rolled back: exit 2 after 269.68 seconds, no kept point, healthy pages and instances afterwards. |
-| E18 | A freshly provisioned second worktree booted a composed chat/shell preview while the earlier apply's notice remained available. |
-| E23 | A browser rollback request during the real unhealthy apply returned 409 without launching rollback. Since a fresh apply removes the previous point before writing its marker, the response was “There is no update to roll back.” The scenario now accepts this safe superseded-point refusal. |
-| E24, failed copy | Moving one kept copy aside caused exit 3, an explicit failure in the browser, unchanged service PIDs, retained copies and emergency state. A repeat refused; closing the notice kept the copies. Manual restoration recovered the page. |
-| E20 / F3 | Temporary supervised launch settings put chat, shell and terminal on their real per-app uv tools. A shared manifest update kept the root environment, mngr tool and all three app tools (964,456 KiB total). Rollback removed sentinel files planted in each tool, restarted all three apps, kept the observer PID, and passed health in 22.11 seconds. Confirm removed the point. |
-| E15 / E24, tool variant | Removed Flask from the kept chat tool, then restored it through real rollback. Chat could not boot, rollback returned 3 and kept both copies and emergency state; Close retained them. Reload showed the emergency banner. Restoring the valid tool copy by hand brought chat and its observer-backed instances API back healthy. |
-| X6 | Two disposable command agents exposed real chat instances and supplied distinct tracker identities. The second saw the first's lease and owner after the first stopped. The test's authorized takeover removed the orphan preview, worktree and lease; both test agents were destroyed. |
+| Scenario                | Additional live evidence                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B7                      | A running HTTP fixture returned 404 with a distinctive body; boot refused, quoted that body, retained its diagnostic log and removed active state.                                                                                                                                                                                                                                 |
+| C1                      | A private account index supplied a different target account to the preview. A request from the preview page received the explicit account-switch refusal; live chat data stayed identical. A test chat process retained its memory-priority score across the 60-second sweep.                                                                                                      |
+| C3                      | Tab and rail menus hid mutation verbs; picker and New Tab actions were inert. Pinning persisted in the preview copy with a byte-identical live layout directory. A real supervised chat stop produced the stopped placeholder without Start after the normal liveness sweep; chat was restarted.                                                                                   |
+| C13                     | Additional missing-value, unsupported-sibling and conflicting-worktree invocations refused.                                                                                                                                                                                                                                                                                        |
+| E1                      | The freshness command was empty against the fixed baseline, named the deliberately changed chat source while it was served, and was empty again after recovery.                                                                                                                                                                                                                    |
+| E13                     | A synthetic abandoned progress record refused rollback; CLI confirm removed the notice and kept its copies. The untouched test record was restored before testing an actual rollback.                                                                                                                                                                                              |
+| E14                     | A chat that passed preflight but returned 503 for its instance list exhausted the normal health budget and automatically rolled back: exit 2 after 269.68 seconds, no kept point, healthy pages and instances afterwards.                                                                                                                                                          |
+| E18                     | A freshly provisioned second worktree booted a composed chat/shell preview while the earlier apply's notice remained available.                                                                                                                                                                                                                                                    |
+| E23                     | A browser rollback request during the real unhealthy apply returned 409 without launching rollback. Since a fresh apply removes the previous point before writing its marker, the response was “There is no update to roll back.” The scenario now accepts this safe superseded-point refusal.                                                                                     |
+| E24, failed copy        | Moving one kept copy aside caused exit 3, an explicit failure in the browser, unchanged service PIDs, retained copies and emergency state. A repeat refused; closing the notice kept the copies. Manual restoration recovered the page.                                                                                                                                            |
+| E20 / F3                | Temporary supervised launch settings put chat, shell and terminal on their real per-app uv tools. A shared manifest update kept the root environment, mngr tool and all three app tools (964,456 KiB total). Rollback removed sentinel files planted in each tool, restarted all three apps, kept the observer PID, and passed health in 22.11 seconds. Confirm removed the point. |
+| E15 / E24, tool variant | Removed Flask from the kept chat tool, then restored it through real rollback. Chat could not boot, rollback returned 3 and kept both copies and emergency state; Close retained them. Reload showed the emergency banner. Restoring the valid tool copy by hand brought chat and its observer-backed instances API back healthy.                                                  |
+| X6                      | Two disposable command agents exposed real chat instances and supplied distinct tracker identities. The second saw the first's lease and owner after the first stopped. The test's authorized takeover removed the orphan preview, worktree and lease; both test agents were destroyed.                                                                                            |
 
 The earlier intermittent unlisted-instance browser test passed again in isolation
 (16.82 seconds). No speculative timing change was made. Semantic evaluation of an
@@ -883,89 +884,89 @@ still expose their new tmux sessions to the live terminal list (C15), and overla
 “Partial” identifies a subcriterion or alternate variant not established by this round;
 prior-run results and automated coverage are not substituted for a fresh live observation.
 
-| ID | Round-two result |
-|---|---|
-| S0 | Deployed source, compatible follower, critical services and initial health checked; isolated fixtures prepared. |
-| A1 | Healthy follower and real chat creation/listing observed. |
-| A2 | 60-second observer outage preserved the list; a later outage allowed creation and immediate listing of a new chat. |
-| A3 | Restarted observer recovered without restarting chat; new chat remained listed. |
-| A4 | SIGKILL caused observer respawn, unchanged chat PID; degraded interval not sampled. |
-| A5 | Warm-stream result differs from 503 expectation; see correction above. |
-| A6 | Missing work directory logged the fallback and observer stayed running. |
-| A7 | Notify reused the observer, then started its own when the program was stopped; test watcher shut down and program restored. |
-| A8 | Preflight health served with follower “not been started”; no extra observer. |
-| A9 | Terminal 10, shell 20, observer 24, chat 25. |
-| B1 | Real terminal booted on two assigned ports with a copied store and resolved placeholders. |
-| B2 | Missing source produced an empty copy and booted. |
-| B3 | Unknown port/copy and duplicate declarations refused cleanly. |
-| B4 | Wrapper and inner registrations, path, PIDs and browser framing checked. |
-| B5 | Refresh replaced inner PID and retained wrapper, ports and registrations. |
-| B6 | Failed refresh retained teardown state and wrapper, reported current boot output; valid refresh recovered. |
-| B7 | Immediate `boom` exit retained failure log and removed state; HTTP-404 body variant not repeated. |
-| B8 | TERM-resistant process required SIGKILL after about 15 seconds; teardown succeeded. |
-| B9 | Deregistration, state removal and idempotent teardown passed. |
-| B10 | Refresh without an active instance refused. |
-| B11 | Invalid inner path refused before spawn and left no state. |
-| B12 | HTTP 200 with `is_frontend_built: false` failed with diagnosis; true booted. |
-| C1 | Real transcript and preview send/reply worked; live chat store stayed identical. Account-switch and agent-band sweep subchecks not repeated. |
-| C2 | Missing instance key refused. |
-| C3 | Ten mutation routes returned 403; unknown API returned JSON 404; preview New Tab Chat tile had `aria-disabled=true`. Full menu/drag/stopped-placeholder matrix not repeated. |
-| C4 | Composed shell framed chat from the preview origin; registry remap checked. |
-| C5 | Bringing chat up again refreshed the live shell preview's registry and nested origin; nudger targeted preview shell. |
-| C6 | Terminal preview boot/refresh/create/delete worked; isolation exception is C15. |
-| C7 | Unsupported terminal sibling refused. |
-| C8 | Another worktree could not hijack the existing preview. |
-| C9 | Re-up retained siblings; teardown removed both apps and registrations. |
-| C10 | Missing built chat frontend rejected composed preview. |
-| C11 | Composer edit visibly rendered; chat/shell/terminal refresh state checked. |
-| C12 | Custom preview title visibly rendered. |
-| C13 | Invalid app refused; not every argument variant repeated. |
-| C14 | Removing only chat retargeted the shell's actual iframe to live chat; re-up restored preview origin. |
-| C15 | FAIL: live session list changes despite no live-store write, no discovery append, and no live nudge. |
-| C16 | Unbuilt chat prevented shell boot, diagnosed false frontend health, and left clean teardown state. |
-| D1 | Checked-out branch refused without leaving an agent. |
-| D2 | Real worker launched on the requested existing branch with matching initial branch and reported done. |
-| D3 | Dirty worktree removal refused. |
-| D4 | Destroy preserved adopted branch, including explicit delete-branches invocation. |
-| D5 | Clean synchronous worker completed with done report, correct branch, `timed_out:false`, `destroy_failed:false`. |
-| D6 | Missing work directory restart refused with the correct branch hint. |
-| E1 | Standalone freshness-race command variant not repeated. |
-| E2 | Chat-only kept point, copies, band in two clients, no shell banner. |
-| E3 | Confirm returned 204, cleared both clients and untouched copies; repeat returned 409. |
-| E4 | Actual UI rollback succeeded, one forward rollback commit and clean tree; only chat restarted. |
-| E5 | Shell-only point/banner and scoped rollback passed. |
-| E6 | Shared UI point named chat+shell; rollback restarted those two only. |
-| E7 | Terminal-only rollback restarted only terminal and preserved exact post-apply tmux sessions. |
-| E8 | Startup-only point had no apps/programs and named required services restart in its outcome. |
-| E9 | Drop-in rollback used reread/update without an empty restart command. |
-| E10 | Later kept point replaced earlier point; plain and no-op applies removed prior copies. |
-| E11 | Real rollback lock refused another apply. See E20 environment-race finding. |
-| E12 | Confirm refused during rollback; second rollback of settled point refused. |
-| E13 | Synthetic partway progress refused rollback and hid action verbs. CLI confirm variant not repeated. |
-| E14 | Invalid Python failed preflight, exit 2, forward recovery, no notice and unchanged critical PIDs. Never-healthy instances variant not repeated. |
-| E15 | See E24 bundle variant. |
-| E16 | Plain fast-forward apply kept no point and wrote UPDATED run status. |
-| E17 | Clean repeat succeeded in 26 seconds after a deliberate chat restart reset the settling window; earlier 149-second attempt needed manual repair and is not an independent pass. |
-| E18 | Previews coexisted with kept points, but fresh second-pass boot variant not separately repeated. |
-| E19 | Chat/shell ownership passed; unstamped worker was safely rebuilt, expectation correction above. |
-| E20 | All-app classification/restart passed; overlapping-command environment restore failed, see finding. |
-| E21 | Actual dialog wording verified; fast startup-only rollback returned 202, unchanged PIDs, correct outcome. |
-| E22 | Exactly one 202 and one 409 from two simultaneous dialogs; refusal cleared as progress arrived; both showed outcome. |
-| E23 | Dirty-tree 409 and script's exact explanation appeared in band with no progress; subsequent rollback passed. Real apply-in-flight UI variant not repeated. |
+| ID  | Round-two result                                                                                                                                                                                                                                                                            |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S0  | Deployed source, compatible follower, critical services and initial health checked; isolated fixtures prepared.                                                                                                                                                                             |
+| A1  | Healthy follower and real chat creation/listing observed.                                                                                                                                                                                                                                   |
+| A2  | 60-second observer outage preserved the list; a later outage allowed creation and immediate listing of a new chat.                                                                                                                                                                          |
+| A3  | Restarted observer recovered without restarting chat; new chat remained listed.                                                                                                                                                                                                             |
+| A4  | SIGKILL caused observer respawn, unchanged chat PID; degraded interval not sampled.                                                                                                                                                                                                         |
+| A5  | Warm-stream result differs from 503 expectation; see correction above.                                                                                                                                                                                                                      |
+| A6  | Missing work directory logged the fallback and observer stayed running.                                                                                                                                                                                                                     |
+| A7  | Notify reused the observer, then started its own when the program was stopped; test watcher shut down and program restored.                                                                                                                                                                 |
+| A8  | Preflight health served with follower “not been started”; no extra observer.                                                                                                                                                                                                                |
+| A9  | Terminal 10, shell 20, observer 24, chat 25.                                                                                                                                                                                                                                                |
+| B1  | Real terminal booted on two assigned ports with a copied store and resolved placeholders.                                                                                                                                                                                                   |
+| B2  | Missing source produced an empty copy and booted.                                                                                                                                                                                                                                           |
+| B3  | Unknown port/copy and duplicate declarations refused cleanly.                                                                                                                                                                                                                               |
+| B4  | Wrapper and inner registrations, path, PIDs and browser framing checked.                                                                                                                                                                                                                    |
+| B5  | Refresh replaced inner PID and retained wrapper, ports and registrations.                                                                                                                                                                                                                   |
+| B6  | Failed refresh retained teardown state and wrapper, reported current boot output; valid refresh recovered.                                                                                                                                                                                  |
+| B7  | Immediate `boom` exit retained failure log and removed state; HTTP-404 body variant not repeated.                                                                                                                                                                                           |
+| B8  | TERM-resistant process required SIGKILL after about 15 seconds; teardown succeeded.                                                                                                                                                                                                         |
+| B9  | Deregistration, state removal and idempotent teardown passed.                                                                                                                                                                                                                               |
+| B10 | Refresh without an active instance refused.                                                                                                                                                                                                                                                 |
+| B11 | Invalid inner path refused before spawn and left no state.                                                                                                                                                                                                                                  |
+| B12 | HTTP 200 with `is_frontend_built: false` failed with diagnosis; true booted.                                                                                                                                                                                                                |
+| C1  | Real transcript and preview send/reply worked; live chat store stayed identical. Account-switch and agent-band sweep subchecks not repeated.                                                                                                                                                |
+| C2  | Missing instance key refused.                                                                                                                                                                                                                                                               |
+| C3  | Ten mutation routes returned 403; unknown API returned JSON 404; preview New Tab Chat tile had `aria-disabled=true`. Full menu/drag/stopped-placeholder matrix not repeated.                                                                                                                |
+| C4  | Composed shell framed chat from the preview origin; registry remap checked.                                                                                                                                                                                                                 |
+| C5  | Bringing chat up again refreshed the live shell preview's registry and nested origin; nudger targeted preview shell.                                                                                                                                                                        |
+| C6  | Terminal preview boot/refresh/create/delete worked; isolation exception is C15.                                                                                                                                                                                                             |
+| C7  | Unsupported terminal sibling refused.                                                                                                                                                                                                                                                       |
+| C8  | Another worktree could not hijack the existing preview.                                                                                                                                                                                                                                     |
+| C9  | Re-up retained siblings; teardown removed both apps and registrations.                                                                                                                                                                                                                      |
+| C10 | Missing built chat frontend rejected composed preview.                                                                                                                                                                                                                                      |
+| C11 | Composer edit visibly rendered; chat/shell/terminal refresh state checked.                                                                                                                                                                                                                  |
+| C12 | Custom preview title visibly rendered.                                                                                                                                                                                                                                                      |
+| C13 | Invalid app refused; not every argument variant repeated.                                                                                                                                                                                                                                   |
+| C14 | Removing only chat retargeted the shell's actual iframe to live chat; re-up restored preview origin.                                                                                                                                                                                        |
+| C15 | FAIL: live session list changes despite no live-store write, no discovery append, and no live nudge.                                                                                                                                                                                        |
+| C16 | Unbuilt chat prevented shell boot, diagnosed false frontend health, and left clean teardown state.                                                                                                                                                                                          |
+| D1  | Checked-out branch refused without leaving an agent.                                                                                                                                                                                                                                        |
+| D2  | Real worker launched on the requested existing branch with matching initial branch and reported done.                                                                                                                                                                                       |
+| D3  | Dirty worktree removal refused.                                                                                                                                                                                                                                                             |
+| D4  | Destroy preserved adopted branch, including explicit delete-branches invocation.                                                                                                                                                                                                            |
+| D5  | Clean synchronous worker completed with done report, correct branch, `timed_out:false`, `destroy_failed:false`.                                                                                                                                                                             |
+| D6  | Missing work directory restart refused with the correct branch hint.                                                                                                                                                                                                                        |
+| E1  | Standalone freshness-race command variant not repeated.                                                                                                                                                                                                                                     |
+| E2  | Chat-only kept point, copies, band in two clients, no shell banner.                                                                                                                                                                                                                         |
+| E3  | Confirm returned 204, cleared both clients and untouched copies; repeat returned 409.                                                                                                                                                                                                       |
+| E4  | Actual UI rollback succeeded, one forward rollback commit and clean tree; only chat restarted.                                                                                                                                                                                              |
+| E5  | Shell-only point/banner and scoped rollback passed.                                                                                                                                                                                                                                         |
+| E6  | Shared UI point named chat+shell; rollback restarted those two only.                                                                                                                                                                                                                        |
+| E7  | Terminal-only rollback restarted only terminal and preserved exact post-apply tmux sessions.                                                                                                                                                                                                |
+| E8  | Startup-only point had no apps/programs and named required services restart in its outcome.                                                                                                                                                                                                 |
+| E9  | Drop-in rollback used reread/update without an empty restart command.                                                                                                                                                                                                                       |
+| E10 | Later kept point replaced earlier point; plain and no-op applies removed prior copies.                                                                                                                                                                                                      |
+| E11 | Real rollback lock refused another apply. See E20 environment-race finding.                                                                                                                                                                                                                 |
+| E12 | Confirm refused during rollback; second rollback of settled point refused.                                                                                                                                                                                                                  |
+| E13 | Synthetic partway progress refused rollback and hid action verbs. CLI confirm variant not repeated.                                                                                                                                                                                         |
+| E14 | Invalid Python failed preflight, exit 2, forward recovery, no notice and unchanged critical PIDs. Never-healthy instances variant not repeated.                                                                                                                                             |
+| E15 | See E24 bundle variant.                                                                                                                                                                                                                                                                     |
+| E16 | Plain fast-forward apply kept no point and wrote UPDATED run status.                                                                                                                                                                                                                        |
+| E17 | Clean repeat succeeded in 26 seconds after a deliberate chat restart reset the settling window; earlier 149-second attempt needed manual repair and is not an independent pass.                                                                                                             |
+| E18 | Previews coexisted with kept points, but fresh second-pass boot variant not separately repeated.                                                                                                                                                                                            |
+| E19 | Chat/shell ownership passed; unstamped worker was safely rebuilt, expectation correction above.                                                                                                                                                                                             |
+| E20 | All-app classification/restart passed; overlapping-command environment restore failed, see finding.                                                                                                                                                                                         |
+| E21 | Actual dialog wording verified; fast startup-only rollback returned 202, unchanged PIDs, correct outcome.                                                                                                                                                                                   |
+| E22 | Exactly one 202 and one 409 from two simultaneous dialogs; refusal cleared as progress arrived; both showed outcome.                                                                                                                                                                        |
+| E23 | Dirty-tree 409 and script's exact explanation appeared in band with no progress; subsequent rollback passed. Real apply-in-flight UI variant not repeated.                                                                                                                                  |
 | E24 | Both failure variants retained copies, refused repeats and preserved copies on Close. Conflict aborted cleanly; fresh retry succeeded. Missing bundle returned 3 and kept emergency state; manual restoration and next-apply cleanup passed. Emergency banner required reload; see finding. |
-| E25 | Drop-in and no-op cases passed; prior snapshots removed, no empty restart diagnostic. |
-| F1 | Inner/wrapper memory scores matched user band. |
-| F2 | Zero clients returned HTTP 412; explicit reconnected client opened preview. Two unidentified clients also correctly require `--client`. |
-| F3 | Kept frontend bundle snapshots totaled 1020 KiB in the final chat apply; shared manifest also copied the root venv. |
-| F4 | Registry and actual nested frame used preview origin. |
-| F5 | Scaffolded app imported `os`, validated manifest, booted with copied data and served its page. |
-| F6 | All five invalid manifest shapes rejected with named diagnostics. |
-| X1 | Chat preview/edit, worker handoff, apply, rollback and confirm exercised with controlled fixture changes. |
-| X2 | Shell preview/edit/apply/rollback exercised; semantic hardening by an independent worker not evaluated. |
-| X3 | Shared UI composed preview, apply and rollback exercised. |
-| X4 | Terminal preview/apply/rollback exercised, with C15 failure. |
-| X5 | Abandoned branch could not be recreated with `-b`; resume and clean removal passed. |
-| X6 | Cross-chat stale-lease takeover not repeated. |
+| E25 | Drop-in and no-op cases passed; prior snapshots removed, no empty restart diagnostic.                                                                                                                                                                                                       |
+| F1  | Inner/wrapper memory scores matched user band.                                                                                                                                                                                                                                              |
+| F2  | Zero clients returned HTTP 412; explicit reconnected client opened preview. Two unidentified clients also correctly require `--client`.                                                                                                                                                     |
+| F3  | Kept frontend bundle snapshots totaled 1020 KiB in the final chat apply; shared manifest also copied the root venv.                                                                                                                                                                         |
+| F4  | Registry and actual nested frame used preview origin.                                                                                                                                                                                                                                       |
+| F5  | Scaffolded app imported `os`, validated manifest, booted with copied data and served its page.                                                                                                                                                                                              |
+| F6  | All five invalid manifest shapes rejected with named diagnostics.                                                                                                                                                                                                                           |
+| X1  | Chat preview/edit, worker handoff, apply, rollback and confirm exercised with controlled fixture changes.                                                                                                                                                                                   |
+| X2  | Shell preview/edit/apply/rollback exercised; semantic hardening by an independent worker not evaluated.                                                                                                                                                                                     |
+| X3  | Shared UI composed preview, apply and rollback exercised.                                                                                                                                                                                                                                   |
+| X4  | Terminal preview/apply/rollback exercised, with C15 failure.                                                                                                                                                                                                                                |
+| X5  | Abandoned branch could not be recreated with `-b`; resume and clean removal passed.                                                                                                                                                                                                         |
+| X6  | Cross-chat stale-lease takeover not repeated.                                                                                                                                                                                                                                               |
 
 #### Harness qualifications
 
@@ -1008,7 +1009,6 @@ The archive excludes the 92 MB pre-deployment source tar (still retained in the
 container) and includes the XML, logs, JSON evidence, drivers, and screenshots. Local
 artifact: `.test_output/criticaltest-round2-2026-09-18.tar.gz` in the mngr worktree.
 
-
 ### 2026-09-18 — first `criticaltest` Docker staging acceptance run (historical)
 
 **Result at the time: automated coverage passed after environment corrections; live acceptance
@@ -1033,13 +1033,13 @@ Test-only edits, deliberate failures, and recovery commits were confined to stag
 
 #### Automated suites
 
-| Selection | Result after targeted reruns |
-|---|---|
-| Shared scripts, update-app, update-self, launch-task, app_manifest, manifest/layout checks, oom_priority | 986 passed, 1 skipped |
-| Chat, system_interface, terminal | 2,244 passed, 3 skipped |
-| Vendored mngr observe/host/notification selections | 447 passed |
-| Frontend npm workspaces | 87 + 277 + 648 = 1,012 passed |
-| Explicit shell release `-k "rollback_point or preview"` | 1 passed, 29 deselected; repeats coverage above |
+| Selection                                                                                                | Result after targeted reruns                    |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Shared scripts, update-app, update-self, launch-task, app_manifest, manifest/layout checks, oom_priority | 986 passed, 1 skipped                           |
+| Chat, system_interface, terminal                                                                         | 2,244 passed, 3 skipped                         |
+| Vendored mngr observe/host/notification selections                                                       | 447 passed                                      |
+| Frontend npm workspaces                                                                                  | 87 + 277 + 648 = 1,012 passed                   |
+| Explicit shell release `-k "rollback_point or preview"`                                                  | 1 passed, 29 deselected; repeats coverage above |
 
 That is **4,689 passing tests and 4 skips**, excluding the explicit duplicate
 release run and repeated tests in the targeted reruns. The chat system test and
@@ -1178,64 +1178,64 @@ targeting was subsequently removed as part of the acceptance reassessment.
 “Partial” means the listed assertions were exercised, but the complete scenario
 should not be marked passed. Grouped rows share the stated qualification.
 
-| ID | Status | What was observed |
-|---|---|---|
-| S0 | Pass with environment notes | Source parity, baseline health, initial clean tree, preview worktree/build, tools and pids recorded. |
-| A1 | Pass | Shared healthy observer; chat list and real chat creation work. |
-| A2–A3 | Pass | 60-second observer outage retains a 200 list; create during outage appears in chat's own refreshed list; recovery resumes the follower. |
-| A4 | Pass | SIGKILL respawns observer; chat pid remains stable; health samples recorded. |
-| A5 | Pass | Chat started before observer gives initial-snapshot 503, then 200 after observer starts. |
-| A6 | Pass | Missing observer working directory logs fallback and recovers. |
-| A7 | Pass with tool note | Vendored all-packages mngr notify uses existing observer; with it stopped, starts a fallback observer; cleaned up afterward. Default root CLI lacks notify plugin. |
-| A8–A9 | Pass | Preflight boots without follower; priorities terminal 10, shell 20, observer 24, chat 25. |
-| B1 | Fail / partial substitute | Terminal blocked as above; raw HTTP fixture verified multiport/copy/wrapper behavior. |
-| B2–B5 | Pass with raw fixture | Missing copy source creates empty directory; invalid bindings/placeholders refuse; wrapper inner path works; refresh retains ports/wrapper and changes inner pid. |
-| B6 | Pass on clean retry | Failed refresh exits 1, retains new failure log/pid and same ports/wrapper; subsequent valid refresh recovers. Discarded an earlier harness-interrupted attempt. |
-| B7 | Pass | Failed boot preserves logs; bounded timeout reports the failure. |
-| B8–B10 | Pass | TERM-resistant teardown escalates in 16.22 s; deregisters; repeated down is safe; refresh without up refuses. |
-| C1 | Partial | Real transcript through wrapper; preview send reaches test agent and reply appears live; live chat-data hashes unchanged immediately after preview send; secondary configuration checked. Different-account switching unavailable: only one account exists. |
-| C2 | Pass | Missing required instance key refuses. |
-| C3 | Fail / partial | API mutations blocked, preview meta/inventory true, actual New Tab tile inert, layout isolation verified; unknown API route fails criterion. Not every menu/picker/stopped-app visual state was individually exercised. |
-| C4 | Partial | Sibling boot order/config and rewritten registry checked; nested iframe renders real test chat from preview origin. A separately timed sweep-vs-nudge latency assertion was not collected. |
-| C5 | Gap confirmed | Nudger points at shell preview; registry remains on old chat port. |
-| C6 | Fail | Terminal sidecar manifest mismatch. |
-| C7–C9 | Pass | Unsupported sibling and cross-worktree ownership refuse; re-up preserves sibling association; shell down removes both. |
-| C10 | Fail | Missing chat frontend does not fail sibling boot. |
-| C11 | Partial | Visible chat composer and shell New Tab changes rebuild/refresh successfully; ports and wrapper retained. Terminal refresh blocked by C6. |
-| C12–C13 | Pass | Custom wrapper title checked; nonexistent worktree refuses after removing ownership conflict. |
-| D1–D4 | Pass | Held branch refuses without leftover agent; dirty removal refuses; clean handoff uses intended branch/commit; destroy reports it and preserves caller-created branch, including `--delete-branches`. |
-| D5 | Partial | Correct branch in JSON; timed-out synchronous result, followed by actual done report. |
-| D6 | Pass | Temporarily hid stopped worker's work_dir; start hint names the correct existing branch; restored before destruction. |
-| E1 | Pass | Served chat diff names the injected server change and becomes empty after its recovery. |
-| E2 | Fail on scope | Successful apply, snapshot paths, notice API and two windows checked; includes shell as well as chat. Snapshot size 1,020 KiB; cached worker-bundle apply 28 s. |
-| E3 | Pass | “Everything seems good” returns 204, removes record/copies and buttons in both windows without reload; repeated POST returns 409. |
-| E4 | Fail on concurrency / partial recovery pass | Both concurrent requests accepted; initial commit failure; uncontended browser rollback subsequently succeeds with outcome, reconnection and Close in both windows. Scope is both chat and shell. |
-| E5 | Partial | Shell banner, real dialog, successful browser rollback and reconnection; chat also restarted because both bundles are in the point. |
-| E6 | Pass | Shared UI apply records both apps/programs; rollback restarts both and leaves terminal pid unchanged; outcome and cleanup succeed. |
-| E7 | Pass | Terminal-only band and restart; chat/shell pids unchanged on rollback; tmux session listing identical before/after. |
-| E8 | Partial / UI gap | Classification and CLI rollback correct, pids unchanged, restart instruction present in outcome; empty apps hides the notice/dialog. |
-| E9 | Partial / warning | Drop-in env line reverted and chat reread/update changed its pid; empty restart invocation emits warning. |
-| E10 | Pass on records | Kept apply replaces merge SHA; plain final apply removes prior notice and leaves no new one. Snapshot deletion also checked through E3. |
-| E11 | Pass, deterministic lock test | With actual rollback lock held, apply exits 1 with expected text; HEAD unchanged and no marker created. |
-| E12 | Pass | No-point/already-settled/dirty-tree/lock-held refusals; confirm during rollback refuses; no-point confirm succeeds; rollback while an actual apply pid is alive refuses. |
-| E13 | Pass | Synthetic partway record refuses CLI rollback; both UI verbs disappear; CLI confirm closes record. Restored normal record to exercise E3. |
-| E14 | Pass | Syntax error returns 2 in 14.18 s with all live pids unchanged. Bootable chat with instances API permanently 503 returns 2 in 290.23 s, names failing API, restores healthy services, leaves no point. |
-| E15 | Fail for bundle variant | Empty kept chat bundle yields missing UI but rollback returns 0 and no emergency. Tool-environment sabotage / actual exit-3 recovery was not run: this image's active root-venv launchers are not captured as uv-tool snapshots. |
-| E16 | Partial | Plain `--ff-only` apply succeeds with no notice/marker/snapshots. Direct apply does not create `run.json`; the separate update-self run-status orchestration was not exercised. |
-| E17 | Pass | Restarted chat after all three services were RUNNING and both HTTP probes answered 200. Restart succeeded; apply waited and exited 0 in 40.46 s. First socket-unavailable attempt did not count. |
-| E18 | Pass | A second worktree's preview boots while the previous update notice exists; pending API retains that notice. |
-| F1 | Pass | Preview inner and wrapper pids have oom_score_adj 200 (user band). |
-| F2 | Pass | No connected clients yields 412; same open succeeds after browser reconnects and establishes its socket. |
-| F3 | Recorded | Frontend-only kept snapshots total 1,020 KiB; active uv-tool snapshots were unavailable in this image. |
-| F4 | Partial / plan correction | Shell copy contains preview chat URL/label and browser follows it. `layout.py list` does not report URLs; `forward_port.py --list` is not a supported command. |
-| F5 | Fail | Generated runner missing import; no fix made. |
-| F6 | Pass | All five invalid manifest cases refuse with expected diagnostics. |
-| X1 | Partial, blockers recorded | Lease, edit, preview, refresh, commit, teardown, stand-in worker handoff/report, apply and notice actions exercised. Scope/concurrency failures prevent a clean full-loop pass. |
-| X2 | Partial | Visible shell preview edit/refresh and separate shell apply/rollback/confirm exercised; no separate full hardening run. |
-| X3 | Pass with stand-in qualification | Sibling preview and shared-UI apply/rollback/confirm exercised. |
-| X4 | Blocked / live half passed | Preview blocked by C6; terminal live rollback and tmux survival passed. |
-| X5 | Pass | Abandon/teardown, existing-branch `-b` refusal, resume with existing branch, clean remove. |
-| X6 | Pass | Actual second test chat saw the lease in `tk ready`, inspected/released it, and tore down shell plus chat previews. Orchestrator removed the test worktree. |
+| ID      | Status                                      | What was observed                                                                                                                                                                                                                                           |
+| ------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S0      | Pass with environment notes                 | Source parity, baseline health, initial clean tree, preview worktree/build, tools and pids recorded.                                                                                                                                                        |
+| A1      | Pass                                        | Shared healthy observer; chat list and real chat creation work.                                                                                                                                                                                             |
+| A2–A3   | Pass                                        | 60-second observer outage retains a 200 list; create during outage appears in chat's own refreshed list; recovery resumes the follower.                                                                                                                     |
+| A4      | Pass                                        | SIGKILL respawns observer; chat pid remains stable; health samples recorded.                                                                                                                                                                                |
+| A5      | Pass                                        | Chat started before observer gives initial-snapshot 503, then 200 after observer starts.                                                                                                                                                                    |
+| A6      | Pass                                        | Missing observer working directory logs fallback and recovers.                                                                                                                                                                                              |
+| A7      | Pass with tool note                         | Vendored all-packages mngr notify uses existing observer; with it stopped, starts a fallback observer; cleaned up afterward. Default root CLI lacks notify plugin.                                                                                          |
+| A8–A9   | Pass                                        | Preflight boots without follower; priorities terminal 10, shell 20, observer 24, chat 25.                                                                                                                                                                   |
+| B1      | Fail / partial substitute                   | Terminal blocked as above; raw HTTP fixture verified multiport/copy/wrapper behavior.                                                                                                                                                                       |
+| B2–B5   | Pass with raw fixture                       | Missing copy source creates empty directory; invalid bindings/placeholders refuse; wrapper inner path works; refresh retains ports/wrapper and changes inner pid.                                                                                           |
+| B6      | Pass on clean retry                         | Failed refresh exits 1, retains new failure log/pid and same ports/wrapper; subsequent valid refresh recovers. Discarded an earlier harness-interrupted attempt.                                                                                            |
+| B7      | Pass                                        | Failed boot preserves logs; bounded timeout reports the failure.                                                                                                                                                                                            |
+| B8–B10  | Pass                                        | TERM-resistant teardown escalates in 16.22 s; deregisters; repeated down is safe; refresh without up refuses.                                                                                                                                               |
+| C1      | Partial                                     | Real transcript through wrapper; preview send reaches test agent and reply appears live; live chat-data hashes unchanged immediately after preview send; secondary configuration checked. Different-account switching unavailable: only one account exists. |
+| C2      | Pass                                        | Missing required instance key refuses.                                                                                                                                                                                                                      |
+| C3      | Fail / partial                              | API mutations blocked, preview meta/inventory true, actual New Tab tile inert, layout isolation verified; unknown API route fails criterion. Not every menu/picker/stopped-app visual state was individually exercised.                                     |
+| C4      | Partial                                     | Sibling boot order/config and rewritten registry checked; nested iframe renders real test chat from preview origin. A separately timed sweep-vs-nudge latency assertion was not collected.                                                                  |
+| C5      | Gap confirmed                               | Nudger points at shell preview; registry remains on old chat port.                                                                                                                                                                                          |
+| C6      | Fail                                        | Terminal sidecar manifest mismatch.                                                                                                                                                                                                                         |
+| C7–C9   | Pass                                        | Unsupported sibling and cross-worktree ownership refuse; re-up preserves sibling association; shell down removes both.                                                                                                                                      |
+| C10     | Fail                                        | Missing chat frontend does not fail sibling boot.                                                                                                                                                                                                           |
+| C11     | Partial                                     | Visible chat composer and shell New Tab changes rebuild/refresh successfully; ports and wrapper retained. Terminal refresh blocked by C6.                                                                                                                   |
+| C12–C13 | Pass                                        | Custom wrapper title checked; nonexistent worktree refuses after removing ownership conflict.                                                                                                                                                               |
+| D1–D4   | Pass                                        | Held branch refuses without leftover agent; dirty removal refuses; clean handoff uses intended branch/commit; destroy reports it and preserves caller-created branch, including `--delete-branches`.                                                        |
+| D5      | Partial                                     | Correct branch in JSON; timed-out synchronous result, followed by actual done report.                                                                                                                                                                       |
+| D6      | Pass                                        | Temporarily hid stopped worker's work_dir; start hint names the correct existing branch; restored before destruction.                                                                                                                                       |
+| E1      | Pass                                        | Served chat diff names the injected server change and becomes empty after its recovery.                                                                                                                                                                     |
+| E2      | Fail on scope                               | Successful apply, snapshot paths, notice API and two windows checked; includes shell as well as chat. Snapshot size 1,020 KiB; cached worker-bundle apply 28 s.                                                                                             |
+| E3      | Pass                                        | “Everything seems good” returns 204, removes record/copies and buttons in both windows without reload; repeated POST returns 409.                                                                                                                           |
+| E4      | Fail on concurrency / partial recovery pass | Both concurrent requests accepted; initial commit failure; uncontended browser rollback subsequently succeeds with outcome, reconnection and Close in both windows. Scope is both chat and shell.                                                           |
+| E5      | Partial                                     | Shell banner, real dialog, successful browser rollback and reconnection; chat also restarted because both bundles are in the point.                                                                                                                         |
+| E6      | Pass                                        | Shared UI apply records both apps/programs; rollback restarts both and leaves terminal pid unchanged; outcome and cleanup succeed.                                                                                                                          |
+| E7      | Pass                                        | Terminal-only band and restart; chat/shell pids unchanged on rollback; tmux session listing identical before/after.                                                                                                                                         |
+| E8      | Partial / UI gap                            | Classification and CLI rollback correct, pids unchanged, restart instruction present in outcome; empty apps hides the notice/dialog.                                                                                                                        |
+| E9      | Partial / warning                           | Drop-in env line reverted and chat reread/update changed its pid; empty restart invocation emits warning.                                                                                                                                                   |
+| E10     | Pass on records                             | Kept apply replaces merge SHA; plain final apply removes prior notice and leaves no new one. Snapshot deletion also checked through E3.                                                                                                                     |
+| E11     | Pass, deterministic lock test               | With actual rollback lock held, apply exits 1 with expected text; HEAD unchanged and no marker created.                                                                                                                                                     |
+| E12     | Pass                                        | No-point/already-settled/dirty-tree/lock-held refusals; confirm during rollback refuses; no-point confirm succeeds; rollback while an actual apply pid is alive refuses.                                                                                    |
+| E13     | Pass                                        | Synthetic partway record refuses CLI rollback; both UI verbs disappear; CLI confirm closes record. Restored normal record to exercise E3.                                                                                                                   |
+| E14     | Pass                                        | Syntax error returns 2 in 14.18 s with all live pids unchanged. Bootable chat with instances API permanently 503 returns 2 in 290.23 s, names failing API, restores healthy services, leaves no point.                                                      |
+| E15     | Fail for bundle variant                     | Empty kept chat bundle yields missing UI but rollback returns 0 and no emergency. Tool-environment sabotage / actual exit-3 recovery was not run: this image's active root-venv launchers are not captured as uv-tool snapshots.                            |
+| E16     | Partial                                     | Plain `--ff-only` apply succeeds with no notice/marker/snapshots. Direct apply does not create `run.json`; the separate update-self run-status orchestration was not exercised.                                                                             |
+| E17     | Pass                                        | Restarted chat after all three services were RUNNING and both HTTP probes answered 200. Restart succeeded; apply waited and exited 0 in 40.46 s. First socket-unavailable attempt did not count.                                                            |
+| E18     | Pass                                        | A second worktree's preview boots while the previous update notice exists; pending API retains that notice.                                                                                                                                                 |
+| F1      | Pass                                        | Preview inner and wrapper pids have oom_score_adj 200 (user band).                                                                                                                                                                                          |
+| F2      | Pass                                        | No connected clients yields 412; same open succeeds after browser reconnects and establishes its socket.                                                                                                                                                    |
+| F3      | Recorded                                    | Frontend-only kept snapshots total 1,020 KiB; active uv-tool snapshots were unavailable in this image.                                                                                                                                                      |
+| F4      | Partial / plan correction                   | Shell copy contains preview chat URL/label and browser follows it. `layout.py list` does not report URLs; `forward_port.py --list` is not a supported command.                                                                                              |
+| F5      | Fail                                        | Generated runner missing import; no fix made.                                                                                                                                                                                                               |
+| F6      | Pass                                        | All five invalid manifest cases refuse with expected diagnostics.                                                                                                                                                                                           |
+| X1      | Partial, blockers recorded                  | Lease, edit, preview, refresh, commit, teardown, stand-in worker handoff/report, apply and notice actions exercised. Scope/concurrency failures prevent a clean full-loop pass.                                                                             |
+| X2      | Partial                                     | Visible shell preview edit/refresh and separate shell apply/rollback/confirm exercised; no separate full hardening run.                                                                                                                                     |
+| X3      | Pass with stand-in qualification            | Sibling preview and shared-UI apply/rollback/confirm exercised.                                                                                                                                                                                             |
+| X4      | Blocked / live half passed                  | Preview blocked by C6; terminal live rollback and tmux survival passed.                                                                                                                                                                                     |
+| X5      | Pass                                        | Abandon/teardown, existing-branch `-b` refusal, resume with existing branch, clean remove.                                                                                                                                                                  |
+| X6      | Pass                                        | Actual second test chat saw the lease in `tk ready`, inspected/released it, and tore down shell plus chat previews. Orchestrator removed the test worktree.                                                                                                 |
 
 #### Harness and plan corrections
 
@@ -1256,7 +1256,6 @@ should not be marked passed. Grouped rows share the stated qualification.
 - A synthetic marker initially used a plain Python pid, which is correctly
   ignored by the Linux command-line/PID-reuse guard. `E12-actual-live-apply` is
   the valid test, performed against a real running update-self process.
-
 
 #### Cleanup verification
 

@@ -34,7 +34,7 @@ id = "browser"
 label = "Browser"
 path = "/launch/browser"
 method = "POST"
-params = [{name = "url", label = "Start page", required = false}]
+params = [{ name = "url", label = "Start page", required = false }]
 
 # No [preview] table, on purpose: the Screen owns the workspace's one X display (:99), its PulseAudio
 # sink and its neko stream, so a second instance cannot run beside the live one; a change to the Screen

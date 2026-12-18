@@ -51,4 +51,3 @@ tools = ["mngr"]
 package = "imbue-mngr-autocompact"
 subdirectory = "libs/mngr_autocompact"
 tools = ["mngr"]
-

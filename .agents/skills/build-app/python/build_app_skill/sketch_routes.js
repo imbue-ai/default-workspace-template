@@ -47,10 +47,19 @@ export function answerRoutes(routes) {
     for (const route of table) {
       const match = route.method === request.method ? route.path.exec(url.pathname) : null;
       if (match === null) continue;
-      const params = Object.fromEntries(route.names.map((name, index) => [name, decodeURIComponent(match[index + 1])]));
+      const params = Object.fromEntries(
+        route.names.map((name, index) => [name, decodeURIComponent(match[index + 1])]),
+      );
       const text = await request.text();
-      const answer = await route.handler({ params, query: url.searchParams, body: text === "" ? undefined : JSON.parse(text) });
-      const { status, value } = answer !== null && typeof answer === "object" && answer[RESPONSE] === true ? answer : { status: 200, value: answer };
+      const answer = await route.handler({
+        params,
+        query: url.searchParams,
+        body: text === "" ? undefined : JSON.parse(text),
+      });
+      const { status, value } =
+        answer !== null && typeof answer === "object" && answer[RESPONSE] === true
+          ? answer
+          : { status: 200, value: answer };
       if (value === undefined) return new Response(null, { status });
       return new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
     }

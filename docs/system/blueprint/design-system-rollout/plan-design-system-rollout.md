@@ -3,6 +3,7 @@
 ## Refined prompt
 
 I have a new design system specced out and outlined in studio-design-system/design-spec (locally here and as open PR) — let's bring this into Studio template. The birds eye view of the goals:
+
 * Supersedes the #1120 draft: start fresh from main on the new spec, reuse its useful pieces (theme migration, workspace-colour wiring, System Monitor rebuild) and lean on its sister mngr-internal#3004 for Studio sending the colour; close #1120
 * Scope is the workspace only; Imbue Studio's own screens and Datalib stay as they are
 * Ships in one release: tokens, library, every app and the migrations together
@@ -11,19 +12,29 @@ I have a new design system specced out and outlined in studio-design-system/desi
 * Reviewed both ways: a before/after gallery of every app and surface (Standard plus both retro themes, a few workspace colours) and live in a staging workspace
 * Phone and touch layouts are converted and reviewed alongside desktop
 * The agent guidance moves with it: build-app and update-app teach the new tokens and components (user apps stay in the system by default), create-theme writes against the new names and colour keys, and the themeable-apps and app-icons docs are updated
+
 1. 99.99% of the usage of custom or inline styling across Studio apps and surfaces
+
 * Two rules: the apps Studio's authors build are held strictly to the system; apps users build, and users' changes to Studio, follow the system by default but may leave it when the user says so
 * How a user's choice to diverge is recorded is deferred until the base is in; a line-level "intended" mark is the likely shape
 * The strict check runs only in the template's own testing, never in users' workspaces, so users never meet our rules
 * The strict check is a test that reads the source and fails on any raw value outside the tokens, with a central allowlist file giving each exception's reason
+
 2. make sure most of the components apps use come from a common library shared across all of the studio apps (ofc that means add new components likely)
+
 * The library grows beyond the spec's primitives to shared patterns (page header, list/table row, empty state, sidebar, toolbar, stat tile, switch) as apps come in; order: convert to the new system, then a big cleanup of what already uses the library, then the remaining pieces and how they break into reusable parts
+
 3. convert the apps that have not been built with components into using components
+
 * Screen, System Monitor, Terminal's wrapper pages and the page kit for user-built apps are all converted; Terminal goes last
 * The page kit dresses plain HTML as the same components (classes and parts, no JavaScript); moving individual plain apps to Mithril is decided one by one later
+
 4. seriously double check that we're not letting any custom sizings colors shapes through for no reason
+
 * The spec's open items (shadows, chat bubble and composer radii, icon strokes, focus on a filled segment, the launcher's right edge) are decided during the work and written back into SPEC.md as they're settled
+
 5. make sure themes and users custom changes survive this update
+
 * The primary colour is Studio's workspace colour; Courage brown is the default until it arrives
 * Only the default theme takes the workspace colour; any theme may opt in, and Classic Mac and Windows 2000 don't
 * The default theme is shown as "Imbue"; its id stays `standard`

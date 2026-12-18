@@ -66,7 +66,12 @@ test("a join's proof signs the five fields one to a line, and verifies under the
   // The same vector is in the gateway's own tests (agent_access_test.py), which holds the two builders to one layout.
   const vectorKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c";
   assert.equal(
-    helper.joinProofMessage("https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFH", vectorKey + " agent@laptop", 1792087200),
+    helper.joinProofMessage(
+      "https://auth-x8k2.alpha.example.test",
+      "7K3M-QX9A-2PFH",
+      vectorKey + " agent@laptop",
+      1792087200,
+    ),
     [
       "imbue-workspace-agent-join-v1",
       "https://auth-x8k2.alpha.example.test",
@@ -83,23 +88,37 @@ test("a join's proof signs the five fields one to a line, and verifies under the
   assert.equal(signature.length, 64);
   const isSignedFor = (audience, code, publicKeyLine) => {
     const message = Buffer.from(helper.joinProofMessage(audience, code, keypair.publicKeyLine, 1792087200), "utf8");
-    const spki = Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(publicKeyLine.split(" ")[1], "base64").subarray(-32)]);
+    const spki = Buffer.concat([
+      Buffer.from("302a300506032b6570032100", "hex"),
+      Buffer.from(publicKeyLine.split(" ")[1], "base64").subarray(-32),
+    ]);
     return crypto.verify(null, message, crypto.createPublicKey({ key: spki, format: "der", type: "spki" }), signature);
   };
   assert.equal(isSignedFor("https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFH", keypair.publicKeyLine), true);
   assert.equal(isSignedFor("https://auth-evil.other.example.test", "7K3M-QX9A-2PFH", keypair.publicKeyLine), false);
   assert.equal(isSignedFor("https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFX", keypair.publicKeyLine), false);
-  assert.equal(isSignedFor("https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFH", helper.generateKeypair().publicKeyLine), false);
+  assert.equal(
+    isSignedFor("https://auth-x8k2.alpha.example.test", "7K3M-QX9A-2PFH", helper.generateKeypair().publicKeyLine),
+    false,
+  );
 });
 
 test("a file is asked of the gateway with the admission token and nothing else", async () => {
   await withServer(
     () => ({ status: 200, body: JSON.stringify({ written: true }) }),
     async (origin, seen) => {
-      const answer = await helper.workspaceJson(workspaceConfig(origin), "/_agent/files/write", { path: "data/a.txt", content_b64: "aGk=" });
+      const answer = await helper.workspaceJson(workspaceConfig(origin), "/_agent/files/write", {
+        path: "data/a.txt",
+        content_b64: "aGk=",
+      });
       assert.deepEqual(answer, { status: 200, isOk: true, body: { written: true }, detail: '{"written":true}' });
       assert.deepEqual(seen, [
-        { method: "POST", url: "/_agent/files/write", authorization: "Bearer tok-123", body: '{"path":"data/a.txt","content_b64":"aGk="}' },
+        {
+          method: "POST",
+          url: "/_agent/files/write",
+          authorization: "Bearer tok-123",
+          body: '{"path":"data/a.txt","content_b64":"aGk="}',
+        },
       ]);
     },
   );
@@ -107,14 +126,27 @@ test("a file is asked of the gateway with the admission token and nothing else",
 
 test("a command is asked of the gateway with the admission token, and its stream is read as it is sent", async () => {
   await withServer(
-    () => ({ status: 200, type: "application/x-ndjson", chunks: ['{"type":"stdout","data":"hi\\n"}\n', '{"type":"exit","code":0}\n'] }),
+    () => ({
+      status: 200,
+      type: "application/x-ndjson",
+      chunks: ['{"type":"stdout","data":"hi\\n"}\n', '{"type":"exit","code":0}\n'],
+    }),
     async (origin, seen) => {
       const stdout = sink();
-      const stream = await helper.openRunStream(workspaceConfig(origin), { command: ["echo", "hi"], timeout_seconds: 5 }, 5000);
+      const stream = await helper.openRunStream(
+        workspaceConfig(origin),
+        { command: ["echo", "hi"], timeout_seconds: 5 },
+        5000,
+      );
       assert.equal(await helper.consumeRunStream(stream, stdout, sink()), 0);
       assert.deepEqual(stdout.written, ["hi\n"]);
       assert.deepEqual(seen, [
-        { method: "POST", url: "/_agent/run", authorization: "Bearer tok-123", body: '{"command":["echo","hi"],"timeout_seconds":5}' },
+        {
+          method: "POST",
+          url: "/_agent/run",
+          authorization: "Bearer tok-123",
+          body: '{"command":["echo","hi"],"timeout_seconds":5}',
+        },
       ]);
     },
   );
@@ -130,8 +162,14 @@ test("an access to named apps is told it cannot run commands or move files befor
         assert.match(error.message, /named apps only/);
         return true;
       };
-      await assert.rejects(helper.openRunStream(workspaceConfig(origin, ["chat"]), { command: ["ls"] }, 5000), isUsageError);
-      await assert.rejects(helper.workspaceJson(workspaceConfig(origin, ["chat"]), "/_agent/files/read", { path: "a" }), isUsageError);
+      await assert.rejects(
+        helper.openRunStream(workspaceConfig(origin, ["chat"]), { command: ["ls"] }, 5000),
+        isUsageError,
+      );
+      await assert.rejects(
+        helper.workspaceJson(workspaceConfig(origin, ["chat"]), "/_agent/files/read", { path: "a" }),
+        isUsageError,
+      );
       assert.deepEqual(seen, []);
     },
   );
@@ -148,7 +186,10 @@ test("a 403 from the gateway is a refused access, which the self-heal then check
         return true;
       };
       await assert.rejects(helper.openRunStream(workspaceConfig(origin), { command: ["ls"] }, 5000), isRefused);
-      await assert.rejects(helper.workspaceJson(workspaceConfig(origin), "/_agent/files/read", { path: "a" }), isRefused);
+      await assert.rejects(
+        helper.workspaceJson(workspaceConfig(origin), "/_agent/files/read", { path: "a" }),
+        isRefused,
+      );
     },
   );
 });
@@ -157,12 +198,15 @@ test("a run the gateway calls wrong is a usage error that carries the gateway's 
   await withServer(
     () => ({ status: 400, body: JSON.stringify({ error: "cwd must be a string" }) }),
     async (origin) => {
-      await assert.rejects(helper.openRunStream(workspaceConfig(origin), { command: ["ls"], cwd: 5 }, 5000), (error) => {
-        assert.ok(error instanceof helper.HelperError);
-        assert.equal(error.exitCode, 64);
-        assert.equal(error.message, "run answered 400: cwd must be a string");
-        return true;
-      });
+      await assert.rejects(
+        helper.openRunStream(workspaceConfig(origin), { command: ["ls"], cwd: 5 }, 5000),
+        (error) => {
+          assert.ok(error instanceof helper.HelperError);
+          assert.equal(error.exitCode, 64);
+          assert.equal(error.message, "run answered 400: cwd must be a string");
+          return true;
+        },
+      );
     },
   );
 });
@@ -217,7 +261,10 @@ test("a run whose answer stays silent longer than it is allowed is given up on",
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const origin = `http://127.0.0.1:${server.address().port}`;
-    await assert.rejects(helper.openRunStream(workspaceConfig(origin), { command: ["ls"] }, 50), /nothing arrived for 0 seconds/);
+    await assert.rejects(
+      helper.openRunStream(workspaceConfig(origin), { command: ["ls"] }, 50),
+      /nothing arrived for 0 seconds/,
+    );
   } finally {
     server.closeAllConnections();
     server.close();
@@ -232,11 +279,21 @@ test("a refusal's detail is the gateway's error, or the text of an answer that i
     detail: "path must be a non-empty string",
   });
   assert.equal(helper.jsonAnswer(404, JSON.stringify({ exists: false })).body.exists, false);
-  assert.deepEqual(helper.jsonAnswer(404, "<h1>Not Found</h1>"), { status: 404, isOk: false, body: {}, detail: "<h1>Not Found</h1>" });
+  assert.deepEqual(helper.jsonAnswer(404, "<h1>Not Found</h1>"), {
+    status: 404,
+    isOk: false,
+    body: {},
+    detail: "<h1>Not Found</h1>",
+  });
   const read = helper.jsonAnswer(200, JSON.stringify({ exists: true, content_b64: "aGk=" }));
   assert.equal(read.isOk, true);
   assert.equal(read.body.content_b64, "aGk=");
-  assert.deepEqual(helper.jsonAnswer(502, '"a bare string"'), { status: 502, isOk: false, body: {}, detail: '"a bare string"' });
+  assert.deepEqual(helper.jsonAnswer(502, '"a bare string"'), {
+    status: 502,
+    isOk: false,
+    body: {},
+    detail: '"a bare string"',
+  });
 });
 
 test("a request the gateway calls wrong is a usage error, and any other refusal may be retried", () => {
@@ -266,12 +323,15 @@ test("a run's stream is written out as it arrives and ends with the command's ex
 
 test("a run's stream that ends without the exit is an error the self-heal must not answer by running again", async () => {
   const stdout = sink();
-  await assert.rejects(helper.consumeRunStream(streamOf('{"type":"stdout","data":"partial\\n"}\n'), stdout, sink()), (error) => {
-    assert.ok(error instanceof helper.HelperError);
-    assert.equal(error.isRetryable, false);
-    assert.match(error.message, /ended before the command's exit was reported/);
-    return true;
-  });
+  await assert.rejects(
+    helper.consumeRunStream(streamOf('{"type":"stdout","data":"partial\\n"}\n'), stdout, sink()),
+    (error) => {
+      assert.ok(error instanceof helper.HelperError);
+      assert.equal(error.isRetryable, false);
+      assert.match(error.message, /ended before the command's exit was reported/);
+      return true;
+    },
+  );
   assert.deepEqual(stdout.written, ["partial\n"]);
 });
 
@@ -298,8 +358,13 @@ test("a command with no exit code of its own ends as 1 and says why", () => {
   assert.equal(helper.runExitCode({ type: "exit", code: null, timed_out: true }, timedOut), 1);
   assert.deepEqual(timedOut.written, ["wsvisit: the command ran out of time and was stopped\n"]);
   const notStarted = sink();
-  assert.equal(helper.runExitCode({ type: "exit", code: null, error: "No such file or directory: 'nope'" }, notStarted), 1);
-  assert.deepEqual(notStarted.written, ["wsvisit: the command could not be started: No such file or directory: 'nope'\n"]);
+  assert.equal(
+    helper.runExitCode({ type: "exit", code: null, error: "No such file or directory: 'nope'" }, notStarted),
+    1,
+  );
+  assert.deepEqual(notStarted.written, [
+    "wsvisit: the command could not be started: No such file or directory: 'nope'\n",
+  ]);
 });
 
 test("parseArgs splits options, positionals, and the command after --", () => {
@@ -313,7 +378,10 @@ test("the run timeout is the default, a positive number of seconds capped at an 
   assert.equal(helper.runTimeoutSeconds({ timeout: "30" }), 30);
   assert.equal(helper.runTimeoutSeconds({ timeout: "7200" }), 3600);
   for (const timeout of [true, "5m", "0", "-1"]) {
-    assert.throws(() => helper.runTimeoutSeconds({ timeout }), (error) => error instanceof helper.HelperError && error.exitCode === 64);
+    assert.throws(
+      () => helper.runTimeoutSeconds({ timeout }),
+      (error) => error instanceof helper.HelperError && error.exitCode === 64,
+    );
   }
 });
 
@@ -322,7 +390,10 @@ test("the invite's grant lifetime is absent, a positive number of days, or a usa
   assert.equal(helper.inviteGrantLifetimeDays({ "expires-in-days": "7" }), 7);
   assert.equal(helper.inviteGrantLifetimeDays({ "expires-in-days": "0.5" }), 0.5);
   for (const days of [true, "a week", "0", "-3"]) {
-    assert.throws(() => helper.inviteGrantLifetimeDays({ "expires-in-days": days }), (error) => error instanceof helper.HelperError && error.exitCode === 64);
+    assert.throws(
+      () => helper.inviteGrantLifetimeDays({ "expires-in-days": days }),
+      (error) => error instanceof helper.HelperError && error.exitCode === 64,
+    );
   }
 });
 
@@ -350,11 +421,23 @@ test("get names an app by its name or takes a URL on one of the workspace's orig
     workspace: { auth_origin: "https://auth-x.alpha.example.com" },
     apps: [{ name: "files", origin: "https://files-f1.alpha.example.com" }],
   };
-  assert.equal(String(helper.resolveGetUrl(config, "files/__files/api/schema")), "https://files-f1.alpha.example.com/__files/api/schema");
+  assert.equal(
+    String(helper.resolveGetUrl(config, "files/__files/api/schema")),
+    "https://files-f1.alpha.example.com/__files/api/schema",
+  );
   assert.equal(String(helper.resolveGetUrl(config, "files")), "https://files-f1.alpha.example.com/");
-  assert.equal(String(helper.resolveGetUrl(config, "https://files-f1.alpha.example.com/x?json")), "https://files-f1.alpha.example.com/x?json");
-  assert.equal(String(helper.resolveGetUrl(config, "https://auth-x.alpha.example.com/_agent/me")), "https://auth-x.alpha.example.com/_agent/me");
-  assert.throws(() => helper.resolveGetUrl(config, "https://evil.example.com/"), /not one of this workspace's origins/);
+  assert.equal(
+    String(helper.resolveGetUrl(config, "https://files-f1.alpha.example.com/x?json")),
+    "https://files-f1.alpha.example.com/x?json",
+  );
+  assert.equal(
+    String(helper.resolveGetUrl(config, "https://auth-x.alpha.example.com/_agent/me")),
+    "https://auth-x.alpha.example.com/_agent/me",
+  );
+  assert.throws(
+    () => helper.resolveGetUrl(config, "https://evil.example.com/"),
+    /not one of this workspace's origins/,
+  );
   assert.throws(() => helper.resolveGetUrl(config, "chat/api/x"), /no app named chat.*files/);
   assert.throws(() => helper.resolveGetUrl(config, ""), /usage: wsvisit get/);
 });
@@ -385,7 +468,12 @@ test("get waits for an app that answers 503 while it starts, then returns its an
   try {
     const url = `http://127.0.0.1:${server.address().port}/api/schema`;
     const origins = new Set([`http://127.0.0.1:${server.address().port}`]);
-    const response = await helper.fetchWaitingForTheApp(url, { headers: { Authorization: "Bearer t" } }, 5000, origins);
+    const response = await helper.fetchWaitingForTheApp(
+      url,
+      { headers: { Authorization: "Bearer t" } },
+      5000,
+      origins,
+    );
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { seen: "Bearer t" });
     assert.equal(calls, 3);
@@ -445,7 +533,10 @@ test("get follows a redirect within the workspace's origins and refuses one that
     const followed = await helper.fetchWithinOrigins(`${appOrigin}/old`, init, 5000, origins);
     assert.equal(followed.status, 200);
     assert.deepEqual(await followed.json(), { path: "/new", seen: "Bearer t" });
-    await assert.rejects(helper.fetchWithinOrigins(`${appOrigin}/away`, init, 5000, origins), /not one of this workspace's origins/);
+    await assert.rejects(
+      helper.fetchWithinOrigins(`${appOrigin}/away`, init, 5000, origins),
+      /not one of this workspace's origins/,
+    );
     assert.deepEqual(elsewhereSaw, []);
     await assert.rejects(helper.fetchWithinOrigins(`${appOrigin}/loop`, init, 5000, origins), /redirected more than/);
   } finally {
@@ -460,7 +551,10 @@ test("a joined workspace's state is refused unless its directory is private", ()
   try {
     const dir = path.join(root, "alpha.example.com");
     fs.mkdirSync(dir, { mode: 0o755 });
-    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ public_key_line: "ssh-ed25519 AAAA", token: "t" }));
+    fs.writeFileSync(
+      path.join(dir, "config.json"),
+      JSON.stringify({ public_key_line: "ssh-ed25519 AAAA", token: "t" }),
+    );
     fs.writeFileSync(path.join(dir, "key.pem"), "pem");
     assert.throws(() => helper.loadConfig("alpha.example.com"), /expected 700/);
     fs.chmodSync(dir, 0o700);
@@ -515,19 +609,27 @@ const CHAT_APP = { name: "chat", origin: "https://chat-c1.alpha.example.com" };
 const FILES_APP = { name: "files", origin: "https://files-f1.alpha.example.com" };
 
 test("an app-scope agent is told it cannot invite, not that it was revoked, once its access is read again", async () => {
-  await withJoinedWorkspace(["chat"], [CHAT_APP], () => meAnswer(["chat"], [CHAT_APP]), async (config, seen) => {
-    await assert.rejects(helper.commandInvite(config, {}), (error) => {
-      assert.ok(error instanceof helper.HelperError);
-      assert.equal(error.exitCode, 64);
-      assert.match(error.message, /whole workspace/);
-      return true;
-    });
-    assert.deepEqual(seen, ["GET /_agent/me"]);
-  });
+  await withJoinedWorkspace(
+    ["chat"],
+    [CHAT_APP],
+    () => meAnswer(["chat"], [CHAT_APP]),
+    async (config, seen) => {
+      await assert.rejects(helper.commandInvite(config, {}), (error) => {
+        assert.ok(error instanceof helper.HelperError);
+        assert.equal(error.exitCode, 64);
+        assert.match(error.message, /whole workspace/);
+        return true;
+      });
+      assert.deepEqual(seen, ["GET /_agent/me"]);
+    },
+  );
 });
 
 test("an app the held access does not name is asked for again once the workspace says the access has it", async () => {
-  const respond = (url) => (url.pathname === "/_agent/me" ? meAnswer(["chat", "files"], [CHAT_APP, FILES_APP]) : new Response("the page", { status: 200 }));
+  const respond = (url) =>
+    url.pathname === "/_agent/me"
+      ? meAnswer(["chat", "files"], [CHAT_APP, FILES_APP])
+      : new Response("the page", { status: 200 });
   await withJoinedWorkspace(["chat"], [CHAT_APP], respond, async (config, seen, output) => {
     assert.equal(await helper.commandGet(config, ["files/index"]), 0);
     assert.deepEqual(seen, ["GET /_agent/me", "GET /index"]);
@@ -538,7 +640,8 @@ test("an app the held access does not name is asked for again once the workspace
 });
 
 test("an app the owner took away is reported from the access as it now stands, not as a revoked access", async () => {
-  const respond = (url) => (url.pathname === "/_agent/me" ? meAnswer(["chat"], [CHAT_APP]) : new Response("forbidden", { status: 403 }));
+  const respond = (url) =>
+    url.pathname === "/_agent/me" ? meAnswer(["chat"], [CHAT_APP]) : new Response("forbidden", { status: 403 });
   await withJoinedWorkspace(["chat", "files"], [CHAT_APP, FILES_APP], respond, async (config, seen) => {
     await assert.rejects(helper.commandGet(config, ["files/index"]), (error) => {
       assert.equal(error.exitCode, 64);
@@ -551,11 +654,16 @@ test("an app the owner took away is reported from the access as it now stands, n
 
 test("a request refused again after the access was read again is about what the access covers", async () => {
   const respond = (url) =>
-    url.pathname === "/_agent/me" ? meAnswer(["chat"], [CHAT_APP]) : new Response(JSON.stringify({ error: "agents may not see this" }), { status: 403 });
+    url.pathname === "/_agent/me"
+      ? meAnswer(["chat"], [CHAT_APP])
+      : new Response(JSON.stringify({ error: "agents may not see this" }), { status: 403 });
   await withJoinedWorkspace(["chat"], [CHAT_APP], respond, async (config, seen) => {
     await assert.rejects(helper.commandGet(config, ["chat/private"]), (error) => {
       assert.equal(error.exitCode, 1);
-      assert.equal(error.message, "your access (these apps: chat) does not cover this request: agents may not see this");
+      assert.equal(
+        error.message,
+        "your access (these apps: chat) does not cover this request: agents may not see this",
+      );
       return true;
     });
     assert.deepEqual(seen, ["GET /private", "GET /_agent/me", "GET /private"]);
@@ -563,34 +671,53 @@ test("a request refused again after the access was read again is about what the 
 });
 
 test("a refused request whose access is gone is reported as revoked", async () => {
-  await withJoinedWorkspace(["chat"], [CHAT_APP], () => new Response("{}", { status: 403 }), async (config) => {
-    await assert.rejects(helper.commandGet(config, ["files/index"]), (error) => {
-      assert.equal(error.exitCode, 77);
-      assert.equal(error.message, "your access to this workspace was revoked");
-      return true;
-    });
-  });
+  await withJoinedWorkspace(
+    ["chat"],
+    [CHAT_APP],
+    () => new Response("{}", { status: 403 }),
+    async (config) => {
+      await assert.rejects(helper.commandGet(config, ["files/index"]), (error) => {
+        assert.equal(error.exitCode, 77);
+        assert.equal(error.message, "your access to this workspace was revoked");
+        return true;
+      });
+    },
+  );
 });
 
 test("skills and changes say they are not available with app access, and ask the workspace for neither", async () => {
-  await withJoinedWorkspace(["chat"], [CHAT_APP], () => meAnswer(["chat"], [CHAT_APP]), async (config, seen, output) => {
-    assert.equal(await helper.commandSkills(config, {}), 0);
-    assert.equal(await helper.commandChanges(config, {}), 0);
-    assert.deepEqual(seen, ["GET /_agent/me", "GET /_agent/me"]);
-    assert.match(output.stdout, /^The skills index is not available with app access.*\nThe changes feed is not available with app access/);
-    output.stdout = "";
-    assert.equal(await helper.commandSkills(config, { json: true }), 0);
-    const answer = JSON.parse(output.stdout);
-    assert.deepEqual(answer.skills, []);
-    assert.match(answer.note, /not available with app access/);
-    assert.equal(config.skills_fetched_at, undefined);
-  });
+  await withJoinedWorkspace(
+    ["chat"],
+    [CHAT_APP],
+    () => meAnswer(["chat"], [CHAT_APP]),
+    async (config, seen, output) => {
+      assert.equal(await helper.commandSkills(config, {}), 0);
+      assert.equal(await helper.commandChanges(config, {}), 0);
+      assert.deepEqual(seen, ["GET /_agent/me", "GET /_agent/me"]);
+      assert.match(
+        output.stdout,
+        /^The skills index is not available with app access.*\nThe changes feed is not available with app access/,
+      );
+      output.stdout = "";
+      assert.equal(await helper.commandSkills(config, { json: true }), 0);
+      const answer = JSON.parse(output.stdout);
+      assert.deepEqual(answer.skills, []);
+      assert.match(answer.note, /not available with app access/);
+      assert.equal(config.skills_fetched_at, undefined);
+    },
+  );
 });
 
 test("skills are fetched once the workspace says an access the helper held as app access is now the whole workspace", async () => {
   const respond = (url) => {
     if (url.pathname === "/_agent/me") return meAnswer("workspace", [CHAT_APP]);
-    return new Response(JSON.stringify({ template_ref: "v1", skills: [{ name: "build-app", description: "Build", path: "p", sha256: "1" }] }), { status: 200 });
+    return new Response(
+      JSON.stringify({
+        template_ref: "v1",
+        skills: [{ name: "build-app", description: "Build", path: "p", sha256: "1" }],
+      }),
+      { status: 200 },
+    );
   };
   await withJoinedWorkspace(["chat"], [CHAT_APP], respond, async (config, seen, output) => {
     assert.equal(await helper.commandSkills(config, {}), 0);
@@ -600,8 +727,14 @@ test("skills are fetched once the workspace says an access the helper held as ap
 });
 
 test("a join says what the agent now holds, and that an earlier join's access is part of it", () => {
-  assert.equal(helper.joinedAccessNotice({ scope: "workspace" }), "wsvisit: your access now covers the whole workspace");
-  assert.equal(helper.joinedAccessNotice({ scope: ["chat"], is_merged: false }), "wsvisit: your access now covers these apps: chat");
+  assert.equal(
+    helper.joinedAccessNotice({ scope: "workspace" }),
+    "wsvisit: your access now covers the whole workspace",
+  );
+  assert.equal(
+    helper.joinedAccessNotice({ scope: ["chat"], is_merged: false }),
+    "wsvisit: your access now covers these apps: chat",
+  );
   const merged = helper.joinedAccessNotice({ scope: ["chat", "files"], is_merged: true });
   assert.match(merged, /^wsvisit: your access now covers these apps: chat, files \(this machine had already joined/);
   assert.match(merged, /the invite was added to the access it had\)$/);

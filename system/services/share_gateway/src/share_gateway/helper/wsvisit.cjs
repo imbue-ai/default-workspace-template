@@ -132,7 +132,9 @@ const JOIN_PROOF_CONTEXT = "imbue-workspace-agent-join-v1";
 
 function joinProofMessage(audience, code, publicKeyLine, createdAt) {
   const codeSha256 = crypto.createHash("sha256").update(code, "utf8").digest("hex");
-  return [JOIN_PROOF_CONTEXT, audience, codeSha256, fingerprintOfPublicKeyLine(publicKeyLine), String(createdAt)].join("\n");
+  return [JOIN_PROOF_CONTEXT, audience, codeSha256, fingerprintOfPublicKeyLine(publicKeyLine), String(createdAt)].join(
+    "\n",
+  );
 }
 
 // The proof a join carries that this helper holds the private half of the key
@@ -180,7 +182,10 @@ function loadConfig(domain) {
   if (!fs.existsSync(configPath)) return null;
   requirePrivateDir(dir);
   const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-  config.keypair = { privateKeyPem: fs.readFileSync(path.join(dir, "key.pem"), "utf8"), publicKeyLine: config.public_key_line };
+  config.keypair = {
+    privateKeyPem: fs.readFileSync(path.join(dir, "key.pem"), "utf8"),
+    publicKeyLine: config.public_key_line,
+  };
   return config;
 }
 
@@ -202,8 +207,12 @@ function resolveConfig(options) {
   const domains = joinedDomains();
   const domain = options.workspace || (domains.length === 1 ? domains[0] : null);
   if (!domain) {
-    if (domains.length === 0) throw new HelperError("no workspace joined yet; run: wsvisit join <auth-origin> <code>", EXIT_USAGE);
-    throw new HelperError(`several workspaces are joined; pick one with --workspace: ${domains.join(", ")}`, EXIT_USAGE);
+    if (domains.length === 0)
+      throw new HelperError("no workspace joined yet; run: wsvisit join <auth-origin> <code>", EXIT_USAGE);
+    throw new HelperError(
+      `several workspaces are joined; pick one with --workspace: ${domains.join(", ")}`,
+      EXIT_USAGE,
+    );
   }
   const config = loadConfig(domain);
   if (!config) throw new HelperError(`no workspace ${domain} is joined`, EXIT_USAGE);
@@ -235,7 +244,8 @@ function gatewayOrigin(config) {
 
 async function gatewayJson(config, method, routePath, body, query) {
   const url = new URL(routePath, gatewayOrigin(config));
-  if (query) for (const [key, value] of Object.entries(query)) if (value !== undefined) url.searchParams.set(key, value);
+  if (query)
+    for (const [key, value] of Object.entries(query)) if (value !== undefined) url.searchParams.set(key, value);
   const response = await fetchWithTimeout(
     url,
     {
@@ -312,7 +322,9 @@ function postForStream(url, headers, body, idleTimeoutMs) {
   return new Promise((resolve, reject) => {
     const transport = url.protocol === "https:" ? https : http;
     const request = transport.request(url, { method: "POST", headers }, resolve);
-    request.setTimeout(idleTimeoutMs, () => request.destroy(new Error(`nothing arrived for ${Math.round(idleTimeoutMs / 1000)} seconds`)));
+    request.setTimeout(idleTimeoutMs, () =>
+      request.destroy(new Error(`nothing arrived for ${Math.round(idleTimeoutMs / 1000)} seconds`)),
+    );
     // Probes keep a network path that forgets idle connections from forgetting a quiet command's.
     request.on("socket", (socket) => socket.setKeepAlive(true, RUN_KEEPALIVE_DELAY_MS));
     request.on("error", reject);
@@ -355,7 +367,11 @@ async function openRunStream(config, payload, idleTimeoutMs) {
 // retried unless `isRetryable` says that asking again could repeat its work.
 function refusalError(what, answer, isRetryable = true) {
   const isCallersToFix = answer.status === 400 || answer.status === 413;
-  return new HelperError(`${what} answered ${answer.status}: ${answer.detail}`, isCallersToFix ? EXIT_USAGE : 1, isRetryable);
+  return new HelperError(
+    `${what} answered ${answer.status}: ${answer.detail}`,
+    isCallersToFix ? EXIT_USAGE : 1,
+    isRetryable,
+  );
 }
 
 // The access as the workspace holds it now, kept on disk. A 403 from `me`
@@ -401,7 +417,9 @@ async function withRecovery(config, action) {
     }
     warnIfHelperDiffers(me.helper);
     if (!error.isRetryable) {
-      process.stderr.write("wsvisit: refreshed what the workspace says about this access; the next command will use it\n");
+      process.stderr.write(
+        "wsvisit: refreshed what the workspace says about this access; the next command will use it\n",
+      );
       throw error;
     }
     process.stderr.write("wsvisit: refreshed what the workspace says about this access and retrying\n");
@@ -452,7 +470,8 @@ function describeSkillChanges(previous, current) {
   const lines = [];
   for (const name of Object.keys(current)) if (!(name in previous)) lines.push(`  new skill: ${name}`);
   for (const name of Object.keys(previous)) if (!(name in current)) lines.push(`  removed skill: ${name}`);
-  for (const name of Object.keys(current)) if (name in previous && previous[name] !== current[name]) lines.push(`  changed skill: ${name}`);
+  for (const name of Object.keys(current))
+    if (name in previous && previous[name] !== current[name]) lines.push(`  changed skill: ${name}`);
   return lines;
 }
 
@@ -467,7 +486,9 @@ async function refreshSkills(config, isForced) {
   const changeLines = describeSkillChanges(previous, current);
   let changesCount = 0;
   if (config.skills_fetched_at) {
-    const feed = JSON.parse(await gatewayJson(config, "GET", "/_agent/changes", undefined, { since: config.skills_fetched_at }));
+    const feed = JSON.parse(
+      await gatewayJson(config, "GET", "/_agent/changes", undefined, { since: config.skills_fetched_at }),
+    );
     changesCount = (feed.commits || []).length;
   }
   config.skill_hashes = current;
@@ -477,7 +498,8 @@ async function refreshSkills(config, isForced) {
     const banner = ["wsvisit: the skills index was refreshed (it was older than a day)."];
     if (changeLines.length) banner.push(...changeLines);
     else banner.push("  no skill changed");
-    if (changesCount) banner.push(`  ${changesCount} change(s) in the workspace since you last looked; see: wsvisit changes`);
+    if (changesCount)
+      banner.push(`  ${changesCount} change(s) in the workspace since you last looked; see: wsvisit changes`);
     banner.push("  read a changed skill before doing the work it covers: wsvisit skills");
     process.stderr.write(banner.join("\n") + "\n");
   }
@@ -514,7 +536,8 @@ function parseArgs(argv) {
 
 async function commandJoin(positional, options) {
   const [authOrigin, code] = positional;
-  if (!authOrigin || !code) throw new HelperError("usage: wsvisit join <auth-origin> <code> [--name <name>]", EXIT_USAGE);
+  if (!authOrigin || !code)
+    throw new HelperError("usage: wsvisit join <auth-origin> <code> [--name <name>]", EXIT_USAGE);
   const audience = new URL(authOrigin).origin;
   const origin = (process.env.WSVISIT_GATEWAY_ORIGIN || audience).replace(/\/+$/, "");
   const domain = new URL(audience).hostname.split(".").slice(1).join(".");
@@ -552,7 +575,9 @@ async function commandJoin(positional, options) {
   saveConfig(config);
   warnIfHelperDiffers(answer.helper);
   await refreshSkills(config, true);
-  process.stderr.write(`wsvisit: joined ${config.workspace.display_name || domain} as ${config.name} (${config.agent_id})\n`);
+  process.stderr.write(
+    `wsvisit: joined ${config.workspace.display_name || domain} as ${config.name} (${config.agent_id})\n`,
+  );
   process.stderr.write(joinedAccessNotice(answer) + "\n");
   process.stdout.write(await gatewayJson(config, "GET", "/_agent/primer"));
 }
@@ -588,7 +613,8 @@ function inviteGrantLifetimeDays(options) {
 }
 
 async function commandRun(config, options, rest) {
-  if (!rest.length) throw new HelperError("usage: wsvisit run [--cwd <dir>] [--timeout <seconds>] -- <command...>", EXIT_USAGE);
+  if (!rest.length)
+    throw new HelperError("usage: wsvisit run [--cwd <dir>] [--timeout <seconds>] -- <command...>", EXIT_USAGE);
   await refreshSkills(config, false);
   const timeoutSeconds = runTimeoutSeconds(options);
   const payload = { command: rest, timeout_seconds: timeoutSeconds };
@@ -632,7 +658,11 @@ async function consumeRunStream(stream, stdout, stderr) {
   }
   if (pending.length) handleLine(pending);
   if (exitEvent === null) {
-    throw new HelperError("the run's stream ended before the command's exit was reported; its output above may be incomplete", 1, false);
+    throw new HelperError(
+      "the run's stream ended before the command's exit was reported; its output above may be incomplete",
+      1,
+      false,
+    );
   }
   return runExitCode(exitEvent, stderr);
 }
@@ -678,7 +708,9 @@ async function commandWrite(config, positional, options) {
 }
 
 async function commandPrimer(config) {
-  process.stdout.write(await gatewayJson(config, "GET", "/_agent/primer", undefined, { since: config.skills_fetched_at }));
+  process.stdout.write(
+    await gatewayJson(config, "GET", "/_agent/primer", undefined, { since: config.skills_fetched_at }),
+  );
   return 0;
 }
 
@@ -701,7 +733,9 @@ async function commandSkills(config, options) {
     process.stdout.write(JSON.stringify(index, null, 2) + "\n");
     return 0;
   }
-  const lines = [`Skills of ${config.workspace.display_name || config.workspace.domain} (template ${index.template_ref}):`];
+  const lines = [
+    `Skills of ${config.workspace.display_name || config.workspace.domain} (template ${index.template_ref}):`,
+  ];
   for (const skill of index.skills || []) lines.push(`  ${skill.name}: ${skill.description}  [${skill.path}]`);
   lines.push("Read a skill with: wsvisit read <path>");
   process.stdout.write(lines.join("\n") + "\n");
@@ -774,7 +808,9 @@ async function fetchWithinOrigins(url, init, timeoutMs, origins) {
     if (hop >= GET_MAX_REDIRECTS) throw new HelperError(`GET ${url} redirected more than ${GET_MAX_REDIRECTS} times`);
     const next = new URL(location, current);
     if (!origins.has(next.origin)) {
-      throw new HelperError(`GET ${current} redirects to ${next.origin}, which is not one of this workspace's origins, so your access is not sent there`);
+      throw new HelperError(
+        `GET ${current} redirects to ${next.origin}, which is not one of this workspace's origins, so your access is not sent there`,
+      );
     }
     current = next;
   }
@@ -797,13 +833,17 @@ async function commandGet(config, positional) {
     const url = resolveGetUrl(current, positional[0]);
     const response = await fetchWaitingForTheApp(
       url,
-      { method: "GET", headers: { Authorization: `Bearer ${current.token}`, Accept: "application/json, text/*;q=0.9, */*;q=0.8" } },
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${current.token}`, Accept: "application/json, text/*;q=0.9, */*;q=0.8" },
+      },
       REQUEST_TIMEOUT_MS,
       workspaceOrigins(current),
     );
     const body = Buffer.from(await response.arrayBuffer());
     if (response.status === 403) throw refusedError(jsonAnswer(403, body.toString("utf8")).detail);
-    if (!response.ok) throw new HelperError(`GET ${url} answered ${response.status}: ${body.toString("utf8").slice(0, 300)}`);
+    if (!response.ok)
+      throw new HelperError(`GET ${url} answered ${response.status}: ${body.toString("utf8").slice(0, 300)}`);
     process.stdout.write(body);
     return 0;
   });
@@ -824,7 +864,11 @@ async function sendInvite(config, options) {
     throw heldAccessError("inviting needs access to the whole workspace; this access covers named apps only");
   }
   const body = {};
-  if (options.scope && options.scope !== "workspace") body.scope = String(options.scope).split(",").map((name) => name.trim()).filter(Boolean);
+  if (options.scope && options.scope !== "workspace")
+    body.scope = String(options.scope)
+      .split(",")
+      .map((name) => name.trim())
+      .filter(Boolean);
   else body.scope = "workspace";
   const expiresInDays = inviteGrantLifetimeDays(options);
   if (expiresInDays !== undefined) body.expires_in_days = expiresInDays;

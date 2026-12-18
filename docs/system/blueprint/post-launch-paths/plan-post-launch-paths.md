@@ -26,16 +26,16 @@ The principles of the workspace app model hold: one owner per fact; the shell is
 
 ## 2. Glossary
 
-| Term | Meaning |
-|---|---|
-| Launch path | A way of starting something an app declares in its manifest (concepts.md 2.6); now either a GET launch path (a pure page path with optional query params) or a POST launch path (a route the shell posts to, which answers a page path) |
-| Preset | A fixed name-value pair a launch path's manifest entry declares; the shell sends it with every launch of that path |
-| Envelope | The fields the shell adds to every POST launch beside the params: the requesting client, its desktop, and the path of the window being launched into |
-| Launch target | Where the shell puts the page the launch answers: a new window, an existing window at that path (focus), a named window this client points at it, or wherever the `show` op's rule puts it (show) |
-| Intake | The chat app's one request for text arriving from outside a chat page: the text, how the receiving chat is chosen, and whether it is sent or drafted |
-| Intake target | How the receiving chat is chosen: `new_chat`, `main_chat`, `current_chat`, `chat_selector`, `lounge` (the chat titled Lounge; the multiplayer spec, section 7.5), `app_chat` (the chat about an app, by its `app_chat` label, else its title "<app> Chat"; section 9.2; with a text, an ask from a page of the app, which goes where `main_chat` chooses when that chat cannot take it), or `chat` (an explicit id) |
-| Pending intake | An intake the chat app could not complete on the server (a draft, or a choice the user has to make), held under a one-time token until the chat root applies it |
-| Provisional chat | A chat the chat app has minted whose first agent does not exist yet (`ProvisionalChat` today); the `awaiting_first_send` phase now covers unseeded chats too |
+| Term             | Meaning                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Launch path      | A way of starting something an app declares in its manifest (concepts.md 2.6); now either a GET launch path (a pure page path with optional query params) or a POST launch path (a route the shell posts to, which answers a page path)                                                                                                                                                                             |
+| Preset           | A fixed name-value pair a launch path's manifest entry declares; the shell sends it with every launch of that path                                                                                                                                                                                                                                                                                                  |
+| Envelope         | The fields the shell adds to every POST launch beside the params: the requesting client, its desktop, and the path of the window being launched into                                                                                                                                                                                                                                                                |
+| Launch target    | Where the shell puts the page the launch answers: a new window, an existing window at that path (focus), a named window this client points at it, or wherever the `show` op's rule puts it (show)                                                                                                                                                                                                                   |
+| Intake           | The chat app's one request for text arriving from outside a chat page: the text, how the receiving chat is chosen, and whether it is sent or drafted                                                                                                                                                                                                                                                                |
+| Intake target    | How the receiving chat is chosen: `new_chat`, `main_chat`, `current_chat`, `chat_selector`, `lounge` (the chat titled Lounge; the multiplayer spec, section 7.5), `app_chat` (the chat about an app, by its `app_chat` label, else its title "<app> Chat"; section 9.2; with a text, an ask from a page of the app, which goes where `main_chat` chooses when that chat cannot take it), or `chat` (an explicit id) |
+| Pending intake   | An intake the chat app could not complete on the server (a draft, or a choice the user has to make), held under a one-time token until the chat root applies it                                                                                                                                                                                                                                                     |
+| Provisional chat | A chat the chat app has minted whose first agent does not exist yet (`ProvisionalChat` today); the `awaiting_first_send` phase now covers unseeded chats too                                                                                                                                                                                                                                                        |
 
 ## 3. The model
 
@@ -76,10 +76,10 @@ The synthesized `open` launch path of an app that declares none stays a GET at `
 
 A POST launch is one request from the shell backend to `<app url><path>`, over loopback, with a JSON object body: the presets, then the caller's params (a param the caller supplies for a name the launch path does not declare is refused before anything is posted), then the envelope:
 
-| Field | Value |
-|---|---|
-| `client_id` | The requesting client's id; absent for an op with no client |
-| `desktop_id` | The desktop the launch is for; absent for an op with no client |
+| Field         | Value                                                                                                                                         |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `client_id`   | The requesting client's id; absent for an op with no client                                                                                   |
+| `desktop_id`  | The desktop the launch is for; absent for an op with no client                                                                                |
 | `window_path` | The path of the window the launch is aimed at, as the requesting client sees it (section 3.3's `window` target); absent for the other targets |
 
 These three names are reserved: a manifest that declares a param or preset by one of them fails to load.
@@ -117,17 +117,17 @@ A `desktops.json` written by the previous release carries `is_settling` on each 
 
 `POST /api/chats/intake` takes one JSON object (`IntakeRequest`):
 
-| Field | Type | Meaning |
-|---|---|---|
-| `message` | string | The text; may be empty for a `new_chat` that starts with nothing |
-| `target` | `new_chat` \| `main_chat` \| `current_chat` \| `chat_selector` \| `lounge` \| `app_chat` \| `chat` | How the receiving chat is chosen |
-| `chat_id` | string, default `""` | The chat, when `target` is `chat` |
-| `is_draft` | bool, default false | Put the text in the chat's composer, unsent, instead of sending it |
-| `account_id` | string, default `""` | The account a new chat starts on; empty picks the default, as a create does |
-| `is_delivery_awaited` | bool, default false | Answer only once the send has been accepted by the harness (or refused), instead of as soon as the receiving chat is decided |
-| `client_id`, `desktop_id` | string, default `""` | The client the text came from, for the shell's client-activity attribution; both or neither |
-| `window_path` | string, default `""` | The path of the window the text was typed into, which `current_chat` reads |
-| `app`, `app_display_name` | string, default `""` | The registered name and the display name of the app an `app_chat` intake is about; the display name titles its chat and words the composer's hint (the multiplayer spec, section 9.2) |
+| Field                     | Type                                                                                               | Meaning                                                                                                                                                                               |
+| ------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `message`                 | string                                                                                             | The text; may be empty for a `new_chat` that starts with nothing                                                                                                                      |
+| `target`                  | `new_chat` \| `main_chat` \| `current_chat` \| `chat_selector` \| `lounge` \| `app_chat` \| `chat` | How the receiving chat is chosen                                                                                                                                                      |
+| `chat_id`                 | string, default `""`                                                                               | The chat, when `target` is `chat`                                                                                                                                                     |
+| `is_draft`                | bool, default false                                                                                | Put the text in the chat's composer, unsent, instead of sending it                                                                                                                    |
+| `account_id`              | string, default `""`                                                                               | The account a new chat starts on; empty picks the default, as a create does                                                                                                           |
+| `is_delivery_awaited`     | bool, default false                                                                                | Answer only once the send has been accepted by the harness (or refused), instead of as soon as the receiving chat is decided                                                          |
+| `client_id`, `desktop_id` | string, default `""`                                                                               | The client the text came from, for the shell's client-activity attribution; both or neither                                                                                           |
+| `window_path`             | string, default `""`                                                                               | The path of the window the text was typed into, which `current_chat` reads                                                                                                            |
+| `app`, `app_display_name` | string, default `""`                                                                               | The registered name and the display name of the app an `app_chat` intake is about; the display name titles its chat and words the composer's hint (the multiplayer spec, section 9.2) |
 
 The receiving chat resolves in this order:
 
@@ -161,11 +161,11 @@ It is not persisted: a chat-app restart drops it, and the chat root then finds n
 
 Three routes, all for the chat root:
 
-| Route | Answer |
-|---|---|
-| `GET /api/chats/intakes/<token>` | `{"message", "is_draft", "needs_pick", "chat_id"}`: the text, whether it is a draft, whether the root has to offer the picker, and the chat it resolved to (`null` for a choice); `404` once applied, dismissed, expired, or never minted |
-| `POST /api/chats/intakes/<token>/apply` with `{"chat_id"?}` | Consumes the token and finishes the intake: `{"path", "chat_id", "composer_text", "first_message"}` (section 3.6.1); `400` when a choice names no chat or a chat that is not an agent; `404` as above |
-| `DELETE /api/chats/intakes/<token>` | Drops the intake unapplied (the picker was dismissed); `204`, also for an unknown token |
+| Route                                                       | Answer                                                                                                                                                                                                                                    |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/chats/intakes/<token>`                            | `{"message", "is_draft", "needs_pick", "chat_id"}`: the text, whether it is a draft, whether the root has to offer the picker, and the chat it resolved to (`null` for a choice); `404` once applied, dismissed, expired, or never minted |
+| `POST /api/chats/intakes/<token>/apply` with `{"chat_id"?}` | Consumes the token and finishes the intake: `{"path", "chat_id", "composer_text", "first_message"}` (section 3.6.1); `400` when a choice names no chat or a chat that is not an agent; `404` as above                                     |
+| `DELETE /api/chats/intakes/<token>`                         | Drops the intake unapplied (the picker was dismissed); `204`, also for an unknown token                                                                                                                                                   |
 
 #### 3.6.1 What apply answers
 
@@ -188,14 +188,14 @@ Discarding it before its first send drops it; it has no record, so a chat-app re
 
 ### 3.8 Ownership
 
-| Fact or verb | Owner |
-|---|---|
-| Whether a launch path is a GET or a POST, its presets, and which param takes drafted text | The app's manifest, through the registry |
-| Making the POST, validating the params, reading the path, opening or navigating the window | The shell backend, in its launch route and the op route's `open` |
-| Which chat receives a text, whether it is sent or drafted, and when a choice is the user's | The chat app, in its intake route |
-| Holding a draft or a choice until the page can act on it | The chat app, in its pending intakes |
-| Putting a draft into a composer, offering the picker, launching or drafting a first message | The chat root, on applying a pending intake |
-| Creating a tmux session or a browser and naming its page | The terminal and browser apps, in their `POST /new` |
+| Fact or verb                                                                                | Owner                                                            |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Whether a launch path is a GET or a POST, its presets, and which param takes drafted text   | The app's manifest, through the registry                         |
+| Making the POST, validating the params, reading the path, opening or navigating the window  | The shell backend, in its launch route and the op route's `open` |
+| Which chat receives a text, whether it is sent or drafted, and when a choice is the user's  | The chat app, in its intake route                                |
+| Holding a draft or a choice until the page can act on it                                    | The chat app, in its pending intakes                             |
+| Putting a draft into a composer, offering the picker, launching or drafting a first message | The chat root, on applying a pending intake                      |
+| Creating a tmux session or a browser and naming its page                                    | The terminal and browser apps, in their `POST /new`              |
 
 ### 3.9 Invariants
 
