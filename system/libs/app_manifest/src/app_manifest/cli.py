@@ -7,6 +7,9 @@ from typing import assert_never
 import click
 from pydantic import Field
 
+from app_manifest.critical_reach import find_critical_reach
+from app_manifest.critical_reach import find_critical_reach_for_diff
+from app_manifest.critical_reach import render_critical_reach
 from app_manifest.errors import AppManifestError
 from app_manifest.frontends import InstallAction
 from app_manifest.frontends import ensure_frontends
@@ -345,6 +348,50 @@ def select_tests(
         raise click.ClickException(str(e)) from e
     rendered = render_selection_json(selection) if output_format == "json" else render_selection(selection)
     click.echo(rendered, nl=False)
+
+
+@app_manifest_cli.command("critical-reach")
+@click.argument("paths", nargs=-1)
+@_repo_root_option
+@click.option(
+    "--diff-base",
+    "diff_base",
+    default=None,
+    help="A git ref; the changed paths are what the ref changed since it forked from this one, instead of PATHS.",
+)
+@click.option(
+    "--diff-ref",
+    "diff_ref",
+    default=None,
+    help="The ref the diff runs to (default HEAD); only meaningful with --diff-base.",
+)
+def critical_reach(
+    paths: tuple[str, ...], repo_root: Path | None, diff_base: str | None, diff_ref: str | None
+) -> None:
+    """Print each critical app that a change to PATHS (repo-root-relative files or directories) reaches.
+
+    One line per app and what of it the change touched, `<app> <- <path> (<how>)`, judged by the
+    tree at the repo root; nothing at all when the change reaches no critical app. `<app>` is
+    the app's registered name, which its editing lease is named after. A path that is not
+    repo-root-relative fails the command.
+    """
+    if paths and diff_base is not None:
+        raise click.UsageError("pass either PATHS or --diff-base, not both")
+    if diff_ref is not None and diff_base is None:
+        raise click.UsageError("--diff-ref only says where a --diff-base diff runs to; pass both")
+    if not paths and diff_base is None:
+        raise click.UsageError("pass the changed PATHS, or --diff-base")
+    resolved_repo_root = _resolved_repo_root(repo_root)
+    try:
+        if diff_base is not None:
+            reaches = find_critical_reach_for_diff(
+                resolved_repo_root, diff_base, diff_ref if diff_ref is not None else "HEAD"
+            )
+        else:
+            reaches = find_critical_reach(resolved_repo_root, paths)
+    except AppManifestError as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(render_critical_reach(reaches), nl=False)
 
 
 @app_manifest_cli.command("ensure-frontends")

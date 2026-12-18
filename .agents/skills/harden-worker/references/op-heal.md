@@ -29,15 +29,19 @@ it, and you report `done` when the fix is verified.
 
 ## Critical-app exception
 
-When the creation is a critical app (the shell, the
-chat, the terminal, or an app whose manifest says so; see `type-app.md`,
-"Critical apps"), your `done` is not applied as it stands: the user approves
-the fix through the lead's live preview. Run Stages 1-5 as written,
-then -- once the fix is implemented and verified per `type-app.md` -- report
-`done` with a body that summarizes the work so the lead can frame the preview:
+When your fix reaches a critical app (the shell, the chat, the terminal, or an
+app whose manifest says so; see `type-app.md`, "Critical apps"), the lead
+lands it through the update apply rather than a merge. A fix reaches one when,
+with every commit made,
+`uv run --no-sync app-manifest critical-reach --diff-base <the task's diff_base>`
+prints a line, as it always does for a fix inside a critical app's own tree,
+whatever creation the task names. Run Stages 1-5 as written and follow
+`type-app.md`'s "Critical apps" (build every bundle, report your work_dir),
+then report `done` with a body that summarizes the work for the lead:
 
 ```
-Fixed <app> on branch `<branch>`. Ready to preview.
+Fixed <app> on branch `<branch>`. Reaches a critical app.
+- Reach: <each line critical-reach printed>
 - Change: <one-sentence (root cause + fix)>
 - Frontend / backend: <which, and the files touched>
 - Tests run: <the test gate's commands (select-tests) and Playwright -- all pass>

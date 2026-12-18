@@ -331,9 +331,10 @@ guard with `imbue.app_sdk.app_testing`'s
 
 The shell (`system/apps/system_interface`), the chat (`system/apps/chat`), the
 terminal (`system/apps/terminal`), and any app whose `app.toml` says
-`critical = true` reach you only through the careful flow's handoff
-(`op-update.md`, "Critical-app handoff"): the lead built the change in a
-worktree, previewed it to the user, and handed you the branch at approval.
+`critical = true` reach you through the careful flow's handoff
+(`op-update.md`, "Critical-app handoff"), where the lead built the change in a
+worktree, previewed it to the user, and handed you the branch at approval, or
+through a heal whose fix reaches one (`op-heal.md`, "Critical-app exception").
 What differs for you:
 
 - **Build every bundle at the npm workspace root** (`uv run --no-sync
