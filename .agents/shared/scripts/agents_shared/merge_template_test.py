@@ -254,3 +254,19 @@ def test_land_and_discard_refuse_a_worktree_the_trial_did_not_make(
     assert discarded.returncode == 2, discarded.stderr
     assert _git(workspace, "rev-parse", "HEAD") == before
     assert (other / "notes.md").is_file()
+
+
+def test_a_discard_git_cannot_carry_out_says_so(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    fetched = _fetch(workspace, _template(tmp_path))
+    trial = _run(
+        workspace, "trial", "--fetched", fetched, "--allow-unrelated-histories"
+    )
+    trial_worktree = json.loads(trial.stdout)["worktree"]
+    _git(workspace, "worktree", "lock", trial_worktree)
+
+    discarded = _run(workspace, "discard", "--worktree", trial_worktree)
+
+    assert discarded.returncode == 1, discarded.stderr
+    assert "worktree remove" in discarded.stderr
+    assert Path(trial_worktree).is_dir()

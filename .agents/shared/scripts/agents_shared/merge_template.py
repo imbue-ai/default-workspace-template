@@ -77,7 +77,20 @@ def _repo_root() -> Path:
 
 
 def _remove_worktree(repo: Path, worktree: Path) -> None:
-    _git(repo, "worktree", "remove", "--force", str(worktree))
+    _git_out(repo, "worktree", "remove", "--force", str(worktree))
+
+
+def _remove_worktree_after(repo: Path, worktree: Path) -> None:
+    """Remove the worktree once the outcome is settled: a failure here is reported
+    without replacing that outcome."""
+    try:
+        _remove_worktree(repo, worktree)
+    except MergeTemplateError as e:
+        print(
+            f"merge_template: warning: {worktree} was left behind ({e}); remove it with "
+            "`git worktree remove --force`",
+            file=sys.stderr,
+        )
 
 
 def _conflicted_paths(worktree: Path) -> list[str]:
@@ -141,7 +154,7 @@ def trial(repo: Path, fetched: str, is_unrelated_allowed: bool) -> dict[str, str
                 "program (see the reason above)",
             )
     except MergeTemplateError:
-        _remove_worktree(repo, worktree)
+        _remove_worktree_after(repo, worktree)
         raise
     return {
         "worktree": str(worktree),
@@ -174,7 +187,7 @@ def land(repo: Path, worktree: Path) -> list[str]:
             f"{worktree} has uncommitted changes; commit them there, or discard the trial",
         )
     if not realizes_programs(worktree):
-        _remove_worktree(repo, worktree)
+        _remove_worktree_after(repo, worktree)
         raise MergeTemplateError(
             5,
             "the merged tree does not boot: system/supervisord.conf realizes no program "
@@ -189,7 +202,7 @@ def land(repo: Path, worktree: Path) -> list[str]:
             "trial, or holds uncommitted changes the merge would overwrite. The trial "
             f"worktree is kept. git said: {landed.stderr.strip()}",
         )
-    _remove_worktree(repo, worktree)
+    _remove_worktree_after(repo, worktree)
     return stamp_exemptions(repo)
 
 
