@@ -112,4 +112,7 @@ if command -v pi >/dev/null 2>&1; then
         merge_pi_settings "seed the pi default model" \
             'if has("defaultProvider") or has("defaultModel") then . else . + {defaultProvider: "openrouter", defaultModel: "z-ai/glm-5.3"} end'
     fi
+    # The env.d unit runs only once services are up, after the welcome chat may have started.
+    bash "$(dirname "$0")/env.d/1150-pi-home-settings.sh" \
+        || echo "seed_home_skeleton: warning: failed to set pi's home settings" >&2
 fi
