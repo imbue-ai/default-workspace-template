@@ -19,12 +19,15 @@ record the outcome before the next one. The `weekly_note` entries come last.
 
 ## Recording an outcome
 
-Every problem ends in one of two records:
+Every problem you work on ends in one of two records:
 
 ```bash
 uv run --no-sync caretaker finding <key> resolved
 uv run --no-sync caretaker finding <key> failed
 ```
+
+A third, `dismissed`, is for a problem the user explained or said to leave:
+`references/memory.md` ("When the user explains or waves off a problem") has it.
 
 - `resolved`: you put it right and checked. If it is still there tomorrow, the
   check wakes you again.
@@ -178,12 +181,20 @@ never fixed here.
 
 ## A nearly full disk
 
-Kind `DISK`, key `disk`. Work out what is using the space (`uv run --no-sync
-disk-headroom`, then `du` over the largest directories) and say it in the
-summary, largest first, in the user's terms ("the recordings your meeting app
-keeps"). **Delete nothing**, however safe it looks. Record it as `failed`: it
+Kind `DISK`, key `disk`: the space the workspace can still write is at or
+below the level the resource gauge warns at, and the summary names both. Work
+out what is using the space (`uv run --no-sync disk-headroom`, then `du` over
+the largest directories) and say it in the summary, largest first, in the
+user's terms ("the recordings your meeting app keeps"). When the workspace's
+own files are a small part of what is used, the disk is shared with whatever
+else the machine holds (a workspace in a container on the user's computer):
+say so, instead of suggesting they free their own files. Give the space left
+in GB and the level, and say they can change the level, or turn the warning
+off, by right-clicking the resource gauge in the taskbar and choosing
+"Resource gauge settings...".
+**Delete nothing**, however safe it looks. Record it as `failed`: it
 is the user's to decide, and the check tells you again when the disk gets
-fuller.
+critically short of space.
 
 ## Processes left running
 

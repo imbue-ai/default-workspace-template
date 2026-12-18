@@ -1356,6 +1356,7 @@ def _prepare_boot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _StubSubpr
     monkeypatch.setattr("bootstrap.manager.subprocess.run", stub.run)
     for name in (
         "_migrate_legacy_claude_state_best_effort",
+        "_migrate_legacy_minds_state_best_effort",
         "_write_update_recovery_cron_entry",
         "_write_routines_tick_cron_entry",
         "_ensure_supervisor_log_dir",

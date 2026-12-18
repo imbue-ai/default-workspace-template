@@ -1,0 +1,1 @@
+New `disk_headroom.warning_level`: the disk warning level the user picks in the resource gauge ("Warn when disk space left falls to N GB", 5 GB by default), read from the shell's settings file, and whether what the workspace can still write is low or critical against it. The shell's gauge and the Caretaker's nightly check both judge the disk through it.
