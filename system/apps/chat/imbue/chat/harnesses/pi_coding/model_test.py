@@ -59,6 +59,9 @@ def test_reasoning_model_no_map_drops_xhigh_and_max() -> None:
 
 # catalog build (efforts are verbatim strings)
 
+# Entries copied verbatim from the openrouter provider data of pi-ai 1.10.0: chat, image and classifier models.
+_PI_AI_1_10_0_PROVIDER_DATA = Path(__file__).parent / "testdata" / "pi_ai_1_10_0_provider_data"
+
 
 def _write_provider(data_dir: Path, provider: str, models: dict[str, Any]) -> None:
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -110,24 +113,17 @@ def test_build_catalog_takes_the_model_id_from_the_model_when_its_key_carries_th
     assert [option.id for option in build_catalog(data_dir).options] == ["zai/glm-4.7"]
 
 
-def test_build_catalog_offers_only_chat_models(tmp_path: Path) -> None:
-    data_dir = tmp_path / "data"
-    _write_provider(
-        data_dir,
-        "openrouter",
-        {
-            "image:vendor/draws-and-talks": {"id": "vendor/draws-and-talks", "type": "image"},
-            "chat:vendor/draws-and-talks": {"id": "vendor/draws-and-talks", "type": "chat", "reasoning": True},
-            "image:vendor/only-draws": {"id": "vendor/only-draws", "type": "image"},
-            "classifier:vendor/only-sorts": {"id": "vendor/only-sorts", "type": "classifier"},
-        },
-    )
+def test_build_catalog_offers_only_the_chat_models_of_pi_ai_1_10_0_provider_data() -> None:
+    efforts_by_tag = {
+        option.id: [effort.level for effort in option.efforts]
+        for option in build_catalog(_PI_AI_1_10_0_PROVIDER_DATA).options
+    }
 
-    (option,) = build_catalog(data_dir).options
-
-    assert option.id == "openrouter/vendor/draws-and-talks"
-    # The chat model's thinking levels, not the single "off" of the image model that shares its id.
-    assert [effort.level for effort in option.efforts] == ["off", "minimal", "low", "medium", "high"]
+    # gemini-3-pro-image is also an image model there; these are its chat model's thinking levels.
+    assert efforts_by_tag == {
+        "openrouter/~anthropic/claude-haiku-latest": ["off", "low", "medium", "high", "xhigh", "max"],
+        "openrouter/google/gemini-3-pro-image": ["minimal", "low", "medium", "high"],
+    }
 
 
 def test_the_pi_catalog_is_read_from_the_pi_on_path_even_after_another_pi_was_read(
