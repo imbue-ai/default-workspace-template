@@ -24,6 +24,8 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    # The inbox app and its contract cases, for the tests that replay the cases and deliver to the real app.
+    "inbox-app",
     "pytest>=8.0",
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
     "ty==1.0.0",

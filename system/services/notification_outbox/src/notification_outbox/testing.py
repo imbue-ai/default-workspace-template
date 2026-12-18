@@ -1,4 +1,5 @@
-"""Stand-ins for the inbox app, the shell's inventory and the clock, for the package's tests."""
+"""Stand-ins for the inbox app, the shell's inventory and the clock, and the real inbox app served in process, for the
+package's tests."""
 
 import http.client
 import socket
@@ -13,8 +14,15 @@ from datetime import timedelta
 from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from typing import Final
 
+import httpx
+from flask import Flask
+from inbox_app.contract_cases import format_settings_toml
+from inbox_app.server import SETTINGS_FILE_NAME
+from inbox_app.server import create_app
+from inbox_app.server import open_inbox_store
 from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import PrivateAttr
@@ -22,6 +30,7 @@ from pydantic import PrivateAttr
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
 from notification_outbox.errors import OutboxStoreError
+from notification_outbox.inbox_client import HttpInboxClient
 from notification_outbox.inbox_client import InboxAnswer
 from notification_outbox.inbox_client import InboxClientInterface
 from notification_outbox.inbox_client import InboxOperation
@@ -36,6 +45,8 @@ from notification_sender.sender import Notification
 # 12:00:00 UTC, where every drainer test's clock starts.
 TEST_NOON: Final[datetime] = datetime(2026, 12, 16, 12, 0, 0, tzinfo=UTC)
 TEST_INBOX_URL: Final[str] = "http://127.0.0.1:8471"
+# The inbox app's owner listing, which also answers a caller inside the workspace.
+_OWNER_LISTING_PATH: Final[str] = "/api/notifications/v1/entries"
 # How long a held request waits to be released before it answers anyway, so a broken test cannot hang.
 _HELD_REQUEST_TIMEOUT_SECONDS: Final[float] = 5.0
 # How long a test waits for the outbox service's answer.
@@ -179,6 +190,52 @@ class StandInResolver(MutableModel):
         if self.error is not None:
             raise self.error
         return self.url
+
+
+def real_inbox_app(data_directory: Path, settings: Mapping[str, int | float]) -> Flask:
+    """The workspace's inbox app itself, keeping its inbox in ``data_directory``, with ``settings`` (when any) as its
+    ``settings.toml``."""
+    if settings:
+        data_directory.mkdir(parents=True, exist_ok=True)
+        (data_directory / SETTINGS_FILE_NAME).write_text(format_settings_toml(settings))
+    return create_app(open_inbox_store(data_directory))
+
+
+class InboxAppTransport(httpx.BaseTransport):
+    """The inbox app served in process, as a sender reaches it over loopback. It keeps the response the app gave the
+    last request, and refuses every connection while ``is_refusing_connections``, as an app that is down does."""
+
+    def __init__(self, app: Flask) -> None:
+        self._to_the_app = httpx.WSGITransport(app=app)
+        self.is_refusing_connections = False
+        self.last_response: httpx.Response | None = None
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        self.last_response = None
+        if self.is_refusing_connections:
+            raise httpx.ConnectError("Connection refused", request=request)
+        response = self._to_the_app.handle_request(request)
+        response.read()
+        self.last_response = response
+        return response
+
+
+def inbox_client_over(transport: httpx.BaseTransport, clock: FakeClock) -> HttpInboxClient:
+    """The outbox's own inbox client, finding the app at the stand-in URL and reaching it over ``transport``, built
+    at ``clock``'s time."""
+    return HttpInboxClient(
+        resolve_url=StandInResolver().resolve,
+        transport=transport,
+        monotonic=clock.monotonic,
+        started_at=clock.monotonic(),
+    )
+
+
+def listed_entries(app: Flask) -> list[dict[str, Any]]:
+    """Every entry the inbox app's owner listing holds, listed from the start by a caller inside the workspace."""
+    answer = app.test_client().get(_OWNER_LISTING_PATH)
+    assert answer.status_code == 200, answer.get_data(as_text=True)
+    return answer.get_json()["entries"]
 
 
 class RecordedInboxCall(FrozenModel):

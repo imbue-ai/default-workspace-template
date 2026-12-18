@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from flask import Flask
 from loguru import logger
 
 from notification_outbox.drainer import OutboxDrainer
@@ -11,7 +12,10 @@ from notification_outbox.server import build_server
 from notification_outbox.store import OutboxStore
 from notification_outbox.testing import FakeClock
 from notification_outbox.testing import FakeInbox
+from notification_outbox.testing import InboxAppTransport
 from notification_outbox.testing import TEST_NOON
+from notification_outbox.testing import inbox_client_over
+from notification_outbox.testing import real_inbox_app
 from notification_outbox.testing import served_on_a_thread
 from notification_sender.outbox_client import OUTBOX_DIR
 
@@ -75,4 +79,34 @@ def socket_path() -> Iterator[Path]:
 def served_socket_path(socket_path: Path, drainer: OutboxDrainer) -> Iterator[Path]:
     """The outbox service's socket, served on a thread for the test over the ``drainer`` fixture."""
     with served_on_a_thread(build_server(socket_path, drainer)):
+        yield socket_path
+
+
+@pytest.fixture
+def inbox_app(tmp_path: Path) -> Flask:
+    """The workspace's inbox app itself, on an empty inbox with its shipped settings."""
+    return real_inbox_app(tmp_path / "inbox", settings={})
+
+
+@pytest.fixture
+def inbox_app_transport(inbox_app: Flask) -> InboxAppTransport:
+    """The way to the ``inbox_app`` fixture, which reaches it until the test refuses connections."""
+    return InboxAppTransport(inbox_app)
+
+
+@pytest.fixture
+def real_inbox_drainer(
+    outbox_store: OutboxStore, inbox_app_transport: InboxAppTransport, fake_clock: FakeClock
+) -> OutboxDrainer:
+    """The outbox service's rules over the workspace's outbox and the fake clock, delivering through its own inbox
+    client to the ``inbox_app`` fixture."""
+    return OutboxDrainer(
+        store=outbox_store, inbox=inbox_client_over(inbox_app_transport, fake_clock), clock=fake_clock.now
+    )
+
+
+@pytest.fixture
+def real_inbox_socket_path(socket_path: Path, real_inbox_drainer: OutboxDrainer) -> Iterator[Path]:
+    """The outbox service's socket, served on a thread for the test over the ``real_inbox_drainer`` fixture."""
+    with served_on_a_thread(build_server(socket_path, real_inbox_drainer)):
         yield socket_path
