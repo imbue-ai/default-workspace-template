@@ -3445,7 +3445,7 @@ def test_the_watchers_route_lists_the_owners_watching_page_and_not_a_visitors() 
 
 
 def test_a_visitors_page_neither_marks_the_chat_read_nor_counts_as_a_watcher() -> None:
-    """The notification inbox spec's "Only the owner's look counts": with only a visitor looking at the chat, a
+    """Only the owner's look counts: with only a visitor looking at the chat, a
     message sent now is not stored as already viewed, and nothing of the owner's is cleared."""
     with _client_reporting_chat_reads() as (client, gateway, outbox):
         client.post(

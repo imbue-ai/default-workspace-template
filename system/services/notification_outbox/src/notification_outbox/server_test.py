@@ -174,7 +174,7 @@ def test_a_body_whose_declared_length_cannot_be_read_is_refused_and_nothing_is_q
         "/other",
         "/notifications/extra",
         "/notifications?kind=agent_message",
-        # Breaks: a sender still reports settled permission requests, which nothing holds any more.
+        # Breaks: a sender reports settled permission requests, which nothing holds.
         "/permission-requests/settled",
     ],
 )

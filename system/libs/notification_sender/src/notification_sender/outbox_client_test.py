@@ -36,7 +36,7 @@ def test_the_outbox_lives_under_data_system_because_nothing_can_rebuild_it() -> 
 
 
 def test_the_outbox_has_no_route_for_settled_permission_requests() -> None:
-    # Breaks: a sender still reports settled permission requests, which the inbox app has no route for.
+    # Breaks: a sender reports settled permission requests, which the inbox app has no route for.
     assert {route.value for route in OutboxRoute} == {"/notifications", "/chat-reads"}
 
 

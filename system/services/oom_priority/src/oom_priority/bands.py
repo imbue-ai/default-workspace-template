@@ -160,13 +160,7 @@ CHAT_ENGAGEMENT: Final[ChatEngagement] = ChatEngagement(
 # services.
 #
 # The services are ordered from least- to most-expendable by how much losing one
-# hurts: the terminal, the authority path into the workspace, comes first,
-# then the UI and the chat app, then the sharing stack,
-# then the runtime-state sync (github-sync, opt-in), the host backup and the
-# backups' own setup, then the notification outbox, then the job scheduler, then the Screen service (the stack
-# it starts sits far above, at SCREEN_STACK), then the Files app, then the two
-# single-page apps (Getting Started, then System Monitor), and last the System
-# Monitor's resource sampler.
+# hurts; each entry's comment says why it sits where it does.
 # ``user`` is the single band every *user-created* service shares;
 # it sits above every built-in service so a user's own service is shed before any
 # built-in one, while staying below USER_AGENT.

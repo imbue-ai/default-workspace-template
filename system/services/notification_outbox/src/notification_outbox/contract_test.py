@@ -61,7 +61,7 @@ def _is_posted_by_the_outbox(
     body: Any, side: CallSide, method: HttpMethod, version: str, operation: str
 ) -> TypeGuard[dict[str, Any]]:
     """Whether a call is one the outbox makes: a sender's POST to a v1 route it posts to, carrying a JSON object,
-    which is all it ever posts. The rest (the owner's calls, views, which no sender reports yet, another version or
+    which is all it ever posts. The rest (the owner's calls, views, which no sender reports, another version or
     route, and a body that is no object) go to the app directly, so the inbox holds what the sequence expects."""
     return (
         isinstance(body, dict)

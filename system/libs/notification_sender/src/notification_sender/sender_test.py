@@ -124,7 +124,7 @@ def test_an_agent_message_refuses_an_id_the_inbox_would_refuse() -> None:
 def test_the_inbox_body_is_exactly_the_contracts_seven_members_and_a_watched_message_is_watched() -> (
     None
 ):
-    # Breaks: the add carries a member the inbox app's contract does not name, such as the old `kind`.
+    # Breaks: the add carries a member the inbox app's contract does not name.
     body = _message(watched_by=("p1",)).inbox_body()
 
     assert set(body) == {
@@ -612,7 +612,7 @@ def test_a_send_runs_the_desktop_post_and_the_outbox_hand_off_at_once() -> None:
 
 
 def test_the_sender_offers_nothing_for_permission_requests() -> None:
-    # Breaks: a caller can still file a permission request as an inbox entry, which the inbox app does not hold.
+    # Breaks: a caller can file a permission request as an inbox entry, which the inbox app does not hold.
     assert not hasattr(sender_module, "file_permission_request")
     assert not hasattr(sender_module, "report_permission_requests_settled")
     assert not hasattr(sender_module, "NotificationKind")

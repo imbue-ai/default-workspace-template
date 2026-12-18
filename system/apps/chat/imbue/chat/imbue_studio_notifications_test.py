@@ -158,7 +158,7 @@ def test_an_unreachable_gateway_is_ignored_at_debug_and_the_inbox_is_still_told(
     finally:
         client.shutdown()
     assert [delivery.route for delivery in outbox.deliveries] == [OutboxRoute.CHAT_READS, OutboxRoute.NOTIFICATIONS]
-    # Not a warning, as before the shared sender: a desktop that is away is no fault.
+    # Not a warning: a desktop that is away is no fault.
     assert [record for record in loguru_records if record.startswith("WARNING")] == []
     unreachable = [
         record for record in loguru_records if record.startswith("DEBUG Could not reach the Imbue Studio app")

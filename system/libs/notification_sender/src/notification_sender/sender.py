@@ -1,8 +1,8 @@
 """The one sender of the workspace's notifications.
 
 A notification gets an id when it is made. Sending it posts it to the desktop through the latchkey gateway's
-``minds-api-proxy``, as each sender did before, and at the same time hands its inbox copy to the notification outbox
-service, which delivers it to the workspace's inbox app and retries. It counts as sent when either took it.
+``minds-api-proxy`` and at the same time hands its inbox copy to the notification outbox service, which delivers
+it to the workspace's inbox app and retries. It counts as sent when either took it.
 
 Stdlib-only: the notify skill imports it under a bare ``python3`` with no venv.
 """

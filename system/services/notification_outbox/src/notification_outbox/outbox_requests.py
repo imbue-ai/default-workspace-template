@@ -54,7 +54,7 @@ def _checked_id(value: str) -> str:
 
 
 def _checked_chat_id(value: str) -> str:
-    # A sender that is no chat (the routines runner, the resource gauge) names none.
+    # A sender that is no chat names none.
     return value if value == "" else _checked_id(value)
 
 
