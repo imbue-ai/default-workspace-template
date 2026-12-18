@@ -22,6 +22,7 @@ from workspace_layout.answers import InventoryApp
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import IfPresent
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import ShowOutcome
 from workspace_layout.primitives import UserId
 from workspace_layout.primitives import WindowId
@@ -259,6 +260,34 @@ class ThemeChoices(FrozenModel):
     theme_by_desktop_id: dict[DesktopId, ThemeId] = Field(description="Each desktop that wears its own theme")
 
 
+class ShortcutsDocument(FrozenModel):
+    """The whole of ``shortcuts.json``: every person's shortcuts (the per-person desktop icons plan).
+
+    Kept beside ``desktops.json`` rather than in it: a shell from before per-person shortcuts still reads that file
+    after a rollback, and its records refuse a key they do not know.
+    """
+
+    version: int = Field(description="The file format version")
+    people: dict[ParticipantKey, tuple[DesktopShortcut, ...]] = Field(
+        description="Each person's shortcuts, at most one per (app, launch), in insertion order: under ``owner`` for "
+        "the workspace owner, else under the person's own key"
+    )
+
+
+class ShortcutsChangeOutcome(FrozenModel):
+    """What an edit over every person's shortcuts that may change nothing came to."""
+
+    lists: dict[ParticipantKey, tuple[DesktopShortcut, ...]] = Field(description="Every person's list after the edit")
+    is_written: bool = Field(description="Whether the edit changed a list and the file was written")
+
+
+class ShortcutsEditOutcome(FrozenModel):
+    """What an edit of one person's shortcuts that may change nothing came to."""
+
+    shortcuts: tuple[DesktopShortcut, ...] = Field(description="The person's list after the edit")
+    is_written: bool = Field(description="Whether the edit changed the list and the file was written")
+
+
 class ShortcutNames(FrozenModel):
     """What a shortcut's app and launch path were called while the app was registered."""
 
@@ -269,9 +298,9 @@ class ShortcutNames(FrozenModel):
 
 
 class ShortcutNamesDocument(FrozenModel):
-    """The whole of ``shortcut_names.json``: what each shortcut on a desktop was called while its app was
-    registered. Kept beside ``desktops.json`` rather than in it: a shell from before these names still reads that file,
-    and its records refuse a key they do not know."""
+    """The whole of ``shortcut_names.json``: what each shortcut in somebody's list was called while its app was
+    registered. Kept in a file of its own rather than on the shortcut records: a shell a rollback can put back
+    refuses a record with a key it does not know."""
 
     version: int = Field(description="The file format version")
     shortcuts: tuple[ShortcutNames, ...] = Field(description="One entry per shortcut target, sorted by app and launch")
@@ -282,11 +311,11 @@ class DefaultShortcutsOfferedDocument(FrozenModel):
 
     version: int = Field(description="The file format version")
     targets: tuple[ShortcutTarget, ...] = Field(
-        description="The target of every default shortcut the shell has put on a desktop or found there, sorted"
+        description="The target of every default shortcut the shell has put in a person's list or found there, sorted"
     )
 
 
-# CLEANUP: drop ``AppsOfferedDocument`` and its read in ``DesktopStore._read_offered_unlocked`` once every workspace
+# CLEANUP: drop ``AppsOfferedDocument`` and its read in ``ShortcutStore._read_offered_unlocked`` once every workspace
 # has taken the release after minds-v0.10.0; the first shell read after that update rewrites the record.
 class AppsOfferedDocument(FrozenModel):
     """``default_shortcuts_offered.json`` as it was while an app had at most one default shortcut: the apps offered."""
@@ -618,21 +647,25 @@ def window_view(window: Window, client_paths: Mapping[ClientId, WindowPath]) -> 
 
 @pure
 def desktop_view(
-    desktop: Desktop,
-    client_paths: Mapping[WindowId, Mapping[ClientId, WindowPath]],
-    theme: ThemeId | None,
-    names_by_target: Mapping[ShortcutTarget, ShortcutNames],
+    desktop: Desktop, client_paths: Mapping[WindowId, Mapping[ClientId, WindowPath]], theme: ThemeId | None
 ) -> DesktopView:
     """The ``desktop`` object of desktop contracts.md section 5.2: the record of section 4.1 with each window
     carrying ``client_paths``, the path each client's page of an independent window is at (empty for a linked
-    window, and for a client at the home path), so a reader of the shell's windows sees what every client shows;
-    each shortcut carrying what its app and launch path were called (``names_by_target``); and ``theme``, the
-    desktop's own theme, or None when it wears the workspace's default."""
+    window, and for a client at the home path), so a reader of the shell's windows sees what every client shows; and
+    ``theme``, the desktop's own theme, or None when it wears the workspace's default."""
     windows = tuple(window_view(window, client_paths.get(window.id, {})) for window in desktop.windows)
-    shortcuts = tuple(_shortcut_view(shortcut, names_by_target.get(shortcut.target)) for shortcut in desktop.shortcuts)
     return DesktopView.model_validate(
-        {**dict(desktop), "shortcuts": shortcuts, "windows": windows, "theme": None if theme is None else str(theme)}
+        {**dict(desktop), "windows": windows, "theme": None if theme is None else str(theme)}
     )
+
+
+@pure
+def shortcut_views(
+    shortcuts: Sequence[DesktopShortcut], names_by_target: Mapping[ShortcutTarget, ShortcutNames]
+) -> tuple[ShortcutView, ...]:
+    """A person's shortcuts as an answer or a push carries them (desktop contracts.md section 5.2): each record with
+    what its app and launch path were called (``names_by_target``), None for one never recorded."""
+    return tuple(_shortcut_view(shortcut, names_by_target.get(shortcut.target)) for shortcut in shortcuts)
 
 
 @pure
