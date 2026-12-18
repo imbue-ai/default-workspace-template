@@ -1,6 +1,6 @@
 # The desktop interface: V1
 
-This is the spec for turning the system interface from a tabbed dock into a desktop: desktops that hold windows and shortcuts over a wallpaper, a taskbar with a launcher and a system tray, and apps that own what is inside them.
+This is the spec for turning the system interface from a tabbed dock into a desktop: desktops that hold windows over a wallpaper and show their owner's shortcuts, a taskbar with a launcher and a system tray, and apps that own what is inside them.
 It is written for the people and agents implementing it, and it is the reference the implementation is judged against.
 The vocabulary is [concepts.md](concepts.md) beside this file, which also records the decisions this spec builds on; the exact schemas, routes, messages, and file formats are in [contracts.md](contracts.md).
 Implementation happens in this repository as the ordered phases of section 14, each leaving the repository green, with a hard cutover: the old layout files are ignored, and migration is deferred.
@@ -21,20 +21,20 @@ Two more are specific to this design:
 
 The full definitions are in [concepts.md](concepts.md); this table is the vocabulary code and documentation use.
 
-| Term                     | Meaning                                                                             |
-| ------------------------ | ----------------------------------------------------------------------------------- |
-| Desktop                  | A named, shared collection of windows and shortcuts, with a wallpaper               |
-| Window                   | One app page on one desktop: app, path, title; shared                               |
-| Placement                | One client's frame, state, and minimized flag for one window                        |
-| Layout                   | One client's ordered placements for one desktop; the order is the stack             |
-| Backdrop                 | The wallpaper and shortcut grid behind a desktop's windows                          |
-| Shortcut                 | A grid cell on the backdrop that runs a launch path                                 |
-| Launch path              | A path under an app's origin that the manifest declares as a way to start something |
-| Taskbar                  | The bottom bar: launcher field, window entries, system tray                         |
-| Launcher                 | The taskbar's text field and the menu it opens                                      |
-| Tray widget              | One component of the system tray; V1: Desktops                                      |
-| Live page                | The one iframe a client keeps for one window                                        |
-| Phone layout, touch mode | Render policies from the viewport's size and the pointer type                       |
+| Term | Meaning |
+|---|---|
+| Desktop | A named, shared collection of windows, with a wallpaper |
+| Window | One app page on one desktop: app, path, title; shared |
+| Placement | One client's frame, state, and minimized flag for one window |
+| Layout | One client's ordered placements for one desktop; the order is the stack |
+| Backdrop | The wallpaper and shortcut grid behind a desktop's windows |
+| Shortcut | A grid cell on the backdrop that runs a launch path; a person's, drawn on every desktop they own |
+| Launch path | A path under an app's origin that the manifest declares as a way to start something |
+| Taskbar | The bottom bar: launcher field, window entries, system tray |
+| Launcher | The taskbar's text field and the menu it opens |
+| Tray widget | One component of the system tray; V1: Desktops |
+| Live page | The one iframe a client keeps for one window |
+| Phone layout, touch mode | Render policies from the viewport's size and the pointer type |
 
 Retired: project, view, Everything, tab, panel, pane, instance (in the shell), address, dock (both senses), rail, New Tab page, seed layout, device kind.
 
@@ -54,21 +54,22 @@ It carries no lists of anything inside an app.
 
 ### 3.2 Desktops
 
-A desktop is `{id, name, color, glyph, wallpaper, shortcuts, windows}`, stored in `desktops.json` in creation order.
+A desktop is `{id, name, color, glyph, wallpaper, windows}`, stored in `desktops.json` in creation order.
 The id is the slugified name and never changes; two names that shorten to one id conflict.
 Every desktop is shared: a window holds a resource (a terminal, a browser) for everyone, so a desktop that only one person could see would still be everyone's, and there is no private mode. What keeps users out of each other's way is that each arriving user gets a desktop of their own (3.10).
-A fresh workspace, and a workspace whose state directory holds no `desktops.json`, gets one desktop named `Home` with the theme's default wallpaper and the seeded shortcuts of 3.6.
-It is created on the first read of the desktops after the inventory has read the registry once, so its shortcuts are seeded from the apps that are actually registered rather than from an empty registry at boot.
-Apps register one at a time as their programs finish starting, so an app may register after `Home` was seeded; its default shortcut is added then rather than waited for.
-The shell records the `(app, launch)` target of every default shortcut it has offered in `default_shortcuts_offered.json`: those each new desktop was seeded with, and every one added as follows.
-On every read of the desktops and after every change of the registry's rows, each default shortcut (3.6) whose target is not recorded is added to every desktop, and is then recorded.
-A desktop that already holds a shortcut of that `(app, launch)` gets nothing.
-A desktop whose shortcuts are exactly the seed of the recorded targets is seeded again from every registered app, so it reads in launcher order however late each app registered.
-Any other desktop gets the shortcut at the first free cell in reading order, and nothing on it moves.
-A recorded target is never added again: a shortcut the user removed stays removed when its app registers again, on every boot and across restarts. An app that declares a further default shortcut is offered only that one.
-The same pass drops every shortcut of an app no registry row names, since nothing would run it: the update that retires an app removes its row, and a preview's teardown removes its own. The dropped shortcuts' targets leave the record, so an app that registers again is offered them again; a default shortcut the user had already taken off every desktop has nothing dropped and stays recorded. A registry with no rows drops nothing.
-A state directory holding `desktops.json` but no record counts the first default shortcut of every app with a shortcut on any desktop as recorded, which is also how a record written while an app had at most one default shortcut (a list of apps) is read.
-A desktop created when no other desktop stands, such as `Home` seeded over a missing or unusable `desktops.json`, starts the record over from the shortcuts it is seeded with.
+A fresh workspace, and a workspace whose state directory holds no `desktops.json`, gets one desktop named `Home` with the theme's default wallpaper.
+A desktop holds no shortcuts: its backdrop draws its owner's (3.6).
+`Home` is created on the first read of the desktops after the inventory has read the registry once, and a fresh workspace's owner is given the seeded shortcuts of 3.6 on that same read, so they are seeded from the apps that are actually registered rather than from an empty registry at boot.
+Apps register one at a time as their programs finish starting, so an app may register after the shortcuts were seeded; its default shortcut is added then rather than waited for.
+The shell records the `(app, launch)` target of every default shortcut it has offered in `default_shortcuts_offered.json`: those the workspace owner's list was seeded with, and every one added as follows.
+On every read of the desktops and after every change of the registry's rows, each default shortcut (3.6) whose target is not recorded is added to every person's list, and is then recorded.
+A list that already holds a shortcut of that `(app, launch)` gets nothing.
+A list that is exactly the seed of the recorded targets is seeded again from every registered app, so it reads in launcher order however late each app registered.
+Any other list gets the shortcut at the first free cell in reading order, and nothing in it moves.
+A recorded target is never added again: a shortcut a person removed stays removed when its app registers again, on every boot and across restarts. An app that declares a further default shortcut is offered only that one.
+The same pass drops, from every person's list, every shortcut of an app no registry row names, since nothing would run it: the update that retires an app removes its row, and a preview's teardown removes its own. The dropped shortcuts' targets leave the record, so an app that registers again is offered them again, to every person; a default shortcut every person had already removed has nothing dropped and stays recorded. A registry with no rows drops nothing.
+A state directory holding people's shortcuts but no record counts the first default shortcut of every app with a shortcut in any person's list as recorded, which is also how a record written while an app had at most one default shortcut (a list of apps) is read.
+Seeding the workspace owner's list, which happens only while no person has one, starts the record over from the shortcuts it is seeded with.
 Deleting the last desktop is refused with `409`.
 Deleting a desktop closes its windows (their pages are destroyed in every client) and removes every client's layout of it; clients on it switch to the first remaining desktop.
 
@@ -111,14 +112,17 @@ A client whose active desktop no longer exists is moved to the first desktop on 
 
 A shortcut is `{target, mode, cell}` where `target` is `{kind: "launch", app, launch}` (the only V1 kind), `mode` is `focus` or `new`, and `cell` is `{column, row}` with both at least zero.
 `focus` raises the most recently focused window of that app in this client's layout of this desktop (restoring it when minimized) and runs the launch path only when there is none. A POST launch path of a one-window app (an unpinned app whose first default shortcut focuses, such as the Screen) does something the window alone does not (the Screen's Browser opens the browser), so `focus` always runs it into that app's window, as its launcher row does. `new` always runs it.
-A desktop holds at most one shortcut per `(app, launch)`.
+A shortcut belongs to a person, not to a desktop: each person has one list, stored in `shortcuts.json` (contracts.md section 4.1c), holding at most one shortcut per `(app, launch)`.
+A backdrop draws the list of its desktop's owner, so a person's shortcuts are the same on every desktop they own, and a desktop whose owner has no list on file (one a visiting agent created) draws the workspace owner's.
+A person edits only their own list. The reasoning is `docs/system/blueprint/per-person-desktop-icons/plan-per-person-desktop-icons.md`; the one-time conversion of a workspace that kept a list per desktop is contracts.md section 4.1c.
 
 Every registered, non-internal app has its manifest's default shortcuts when it declares any (one `default_shortcut` table, or several as `[[default_shortcut]]`, in order), each whether or not its launch path takes typed or drafted text (none for one naming a launch path the app does not offer); otherwise, when its row names a `program`, its first launch path that takes no text and no mention (one declaring none of `text_param`, `draft_param`, and `mention_param`), or its first launch path when every one takes one, in `focus` mode. A shortcut of a launch path that takes text runs it with no text.
 A row naming no program and declaring no `default_shortcut` has none: such a row is a preview frame, an isolated test server, or an app registered before manifests without `forward_port.py --program`, while an app built from a manifest names one, and so does an app registered before manifests with `--program`.
-A new desktop is seeded from every app's default shortcuts, in launcher order and each app's own order (by `launcher_rank`, lowest first, then the apps that declare none; registry order breaks every tie), laid out in reading order from the grid origin.
-An app that registers after a desktop was made is added to it as 3.2 says.
+A fresh workspace's owner is seeded with every app's default shortcuts, in launcher order and each app's own order (by `launcher_rank`, lowest first, then the apps that declare none; registry order breaks every tie), laid out in reading order from the grid origin.
+A new desktop is seeded with nothing, since it shows its owner's shortcuts, and a person with no list of their own is shown the workspace owner's until their first edit starts theirs from it (3.10).
+An app that registers after the seeding is added to every person's list as 3.2 says.
 The grid is `columns = max(1, floor((width - inset) / cell_width))` by `rows = max(1, floor((height - inset) / cell_height))` over the backdrop, with the cell size and inset from the theme (contracts.md section 10).
-An internal app is offered no shortcut (a new app built through `build-app` is internal until it goes real, so its shortcut is added then). Rendering skips a shortcut a desktop already holds of an app the registry marks internal at the moment, which keeps its cell (save that a shortcut dropped there displaces it, as it would any occupant) and is drawn again once the app is an ordinary one; it places every other shortcut that has a free cell inside the grid at its cell, then the rest at the nearest free cell to their clamped cell (Euclidean distance in cell units, ties by column then row); no two shortcuts ever draw in one cell, and nothing is written.
+An internal app is offered no shortcut (a new app built through `build-app` is internal until it goes real, so its shortcut is added then). Rendering skips a shortcut a person already holds of an app the registry marks internal at the moment, which keeps its cell (save that a shortcut dropped there displaces it, as it would any occupant) and is drawn again once the app is an ordinary one; it places every other shortcut that has a free cell inside the grid at its cell, then the rest at the nearest free cell to their clamped cell (Euclidean distance in cell units, ties by column then row); no two shortcuts ever draw in one cell, and nothing is written.
 Dragging a shortcut writes its cell; dropping it on an occupied cell moves the occupant to the nearest free cell (that occupant's cell is written too).
 
 ### 3.7 Wallpaper and backdrop
@@ -130,18 +134,19 @@ The backdrop draws the wallpaper with `cover` fit, centred, over the theme's bac
 
 ### 3.8 Ownership
 
-| Fact or verb                                                                    | Owner                                          |
-| ------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Which apps exist, their display name, icon, launch paths, criticality, priority | Manifest, mirrored into the registry           |
-| Whether an app is running; Stop, Start, and Quit                                | Shell, via supervisord                         |
-| What is inside an app, and its own verbs on those things                        | The app, in its pages                          |
-| Desktops: name, colour, glyph, wallpaper, shortcuts and cells                   | Shell, shared                                  |
-| Which desktop was made for which user                                           | Shell, in `users.json`                         |
-| Which default shortcuts have been offered                                       | Shell, in `default_shortcuts_offered.json`     |
-| Which windows a desktop holds; each window's path and title                     | Shell, shared; the page reports path and title |
-| Each client's placements and stacking order; the active desktop                 | Shell, per client                              |
-| Taskbar entries, tray widgets, the launcher's contents                          | Derived in the browser                         |
-| Workspace-level facts minds needs                                               | Minds, through its own contract, untouched     |
+| Fact or verb | Owner |
+|---|---|
+| Which apps exist, their display name, icon, launch paths, criticality, priority | Manifest, mirrored into the registry |
+| Whether an app is running; Stop, Start, and Quit | Shell, via supervisord |
+| What is inside an app, and its own verbs on those things | The app, in its pages |
+| Desktops: name, colour, glyph, wallpaper | Shell, shared |
+| Each person's shortcuts and their cells | Shell, shared, in `shortcuts.json` |
+| Which desktop was made for which user | Shell, in `users.json` |
+| Which default shortcuts have been offered | Shell, in `default_shortcuts_offered.json` |
+| Which windows a desktop holds; each window's path and title | Shell, shared; the page reports path and title |
+| Each client's placements and stacking order; the active desktop | Shell, per client |
+| Taskbar entries, tray widgets, the launcher's contents | Derived in the browser |
+| Workspace-level facts minds needs | Minds, through its own contract, untouched |
 
 ### 3.9 Invariants
 
@@ -155,11 +160,12 @@ The backdrop draws the wallpaper with `cover` fit, centred, over the theme's bac
 ### 3.10 Users and their desktops
 
 The shell learns who is asking from the `X-Imbue-Identity` header every request carries (the share identity spec): an `owner` flag, and a `user_id` with an `email` when the workspace is shared and the requester is signed in; what to call them and their profile picture is the account's profile, fetched from imbue_cloud (contracts.md section 5.1).
-A page's first act is to post its arrival (`POST /api/browsers/<browser_id>/arrive`), and the answer is the client the page is (one per person in a browser, contracts.md section 1) and the desktop that client lands on; it then reads the inventory (`GET /api/inventory`: the desktops, the apps, and the clients in one answer), so it knows every app before it draws a shortcut, and the socket carries the changes from then on.
+A page's first act is to post its arrival (`POST /api/browsers/<browser_id>/arrive`), and the answer is the client the page is (one per person in a browser, contracts.md section 1) and the desktop that client lands on; it then reads the inventory (`GET /api/inventory`: the desktops, every person's shortcuts, the apps, and the clients in one answer), so it knows every app before it draws a shortcut, and the socket carries the changes from then on.
 The owner, and any request without a `user_id`, land as before: the client's stored desktop, else the first.
-A **visiting user** (`owner` false with a `user_id`) landing on someone else's desktop would open and close that person's windows, so on their first arrival the shell makes them a desktop: named after them (display name, else the email's local part, else `Guest`, made unique), with the next free glyph and its colour, seeded from the first desktop (its shortcuts, its wallpaper, and a new window at the path of each of its windows, so they see what is open without touching the originals).
+A **visiting user** (`owner` false with a `user_id`) landing on someone else's desktop would open and close that person's windows, so on their first arrival the shell makes them a desktop: named after them (display name, else the email's local part, else `Guest`, made unique), with the next free glyph and its colour, seeded from the first desktop (its wallpaper, and a new window at the path of each of its windows, so they see what is open without touching the originals).
+The arrival gives them no shortcuts: with no list of their own they are shown the workspace owner's, following its changes, and their first edit starts their own list from it, independent from then on.
 The shell remembers it in `users.json` and stamps the client's record with the `user_id`; every later client of that user lands on that desktop, and a returning client keeps the desktop it was on.
-If the desktop was deleted meanwhile, the next arrival seeds another and the page shows a notice naming the deleted one once.
+If the desktop was deleted meanwhile, the next arrival seeds another and the page shows a notice naming the deleted one once; the user's shortcuts are their own and are kept.
 Every desktop stays shared and visible to everyone in the switcher; the user's desktop is theirs by convention, not by access control.
 Visitors granted a single app never load the shell and are not concerned.
 
@@ -249,7 +255,8 @@ Creating switches the creating client to the new desktop.
 ### 4.9 Shortcut gestures
 
 Single click selects; double click, Enter, or Space runs; on touch a tap runs, since a finger has no double tap worth asking for and nothing to select for; a drag beyond the threshold lifts the icon, shows the target cell, and drops it there; right-click or long-press opens the shortcut menu (Open; the other mode's action once, "New window" or "Open last used"; a "Default" row stating the mode, whose submenu lists "Open last used" and "Open new" with a check on the current one; Remove from desktop).
-Adding a shortcut: the right-click menu of the launcher row of each of an app's default shortcuts (3.6), and of a taskbar entry of the app (for its first), offers "Add to desktop", placed at the first free cell in reading order in the shortcut's mode, or "Remove from desktop" when the active desktop holds it (launcher plan section 4.2); no other launch path is offered.
+Adding a shortcut: the right-click menu of the launcher row of each of an app's default shortcuts (3.6), and of a taskbar entry of the app (for its first), offers "Add to desktop", placed at the first free cell in reading order in the shortcut's mode, or "Remove from desktop" when the shortcuts the active desktop shows hold it (launcher plan section 4.2); no other launch path is offered.
+Every one of these edits is to the viewer's own list (3.6), so it shows on all their desktops at once. While viewing somebody else's desktop the backdrop draws that person's shortcuts, following their changes live, and running, adding, moving, and removing one are refused.
 
 ### 4.10 The taskbar
 
@@ -290,7 +297,7 @@ Window cycling and keyboard move and resize are deferred.
 
 ### 5.1 State files
 
-Under `data/.state/system_interface/`: `desktops.json`, `default_shortcuts_offered.json` (the default shortcuts the shell has offered, 3.2), `placements/<desktop_id>/<client_id>.json`, `clients.json`, `users.json` (the desktop made for each visiting user, 3.10), and the client-activity event log as today.
+Under `data/.state/system_interface/`: `desktops.json`, `shortcuts.json` (each person's shortcuts, 3.6), `default_shortcuts_offered.json` (the default shortcuts the shell has offered, 3.2), `placements/<desktop_id>/<client_id>.json`, `clients.json`, `users.json` (the desktop made for each visiting user, 3.10), and the client-activity event log as today.
 Under `data/.apps/system_interface/`: `wallpapers/`.
 The old `projects.json`, `layouts/`, and `migrated.json` are ignored and left in place; a `CLEANUP:` note names them for deletion once migration lands.
 The boot-time `migrate_workspace_layouts.py` is removed from bootstrap and the apply, and deleted.
@@ -299,19 +306,20 @@ Exact shapes: contracts.md section 4.
 ### 5.2 Routes and the WebSocket
 
 The full tables are contracts.md sections 5 and 6.
-In brief: desktops (list, create, settings, delete, shortcuts, wallpaper), windows (open, close, location), placements (read, save), clients, inventory, wallpapers, the app-level Stop, Start, and Quit, the templates catalog, client activity, health, the contract module, the op route, and the socket carrying `apps_updated`, `desktops_updated`, `placements_updated`, `active_desktop_changed`, and `layout_op`.
+In brief: desktops (list, create, settings, delete, wallpaper), the requester's own shortcuts (read, set, move, remove), windows (open, close, location), placements (read, save), clients, inventory, wallpapers, the app-level Stop, Start, and Quit, the templates catalog, client activity, health, the contract module, the op route, and the socket carrying `apps_updated`, `desktops_updated`, `shortcuts_updated`, `placements_updated`, `active_desktop_changed`, and `layout_op`.
 Gone: every `/_instances` relay route, `/api/tabs/<id>/instance`, `/api/apps/<name>/changed`, `/api/projects/*`, `/api/layouts/*`.
 
 ### 5.3 The pure document editor
 
 `shell/desktop_document.py` replaces `dockview_document.py`: pure functions over the frozen `Desktop`, `Window`, `Layout`, and `Placement` models that both the routes and the agent ops use: open, close, focus, minimize, restore, maximize, snap, place, move a shortcut, and the cascade, fit, and nearest-free-cell rules.
+Its shortcut editors work on one person's list rather than on a desktop; `shell/shortcuts.py` stores the lists and the offered record, as `shell/desktops.py` stores the desktops.
 Every rule that the frontend also applies (cascade, fit, nearest free cell) is written once in Python and once in TypeScript against the same constants and the same test vectors (a JSON file of cases both suites read), so the two never disagree.
 
 ### 5.4 Agent ops
 
 `system/scripts/layout.py` keeps its shape (one op per call, posted to the loopback-only op route, applied by the shell to the files, answered with the resulting state) and speaks the new verbs; contracts.md section 8 lists them.
 Targeting is unchanged: `--client`, else the client that most recently messaged the requester, else the one connected client, else `412`.
-`--desktop <name>` names the desktop an op edits and switches the client to it.
+`--desktop <name>` names the desktop an op edits and switches the client to it; the shortcut verbs take none and switch nobody, since they edit the shortcuts of the person behind the target client.
 `self` resolves to the window of the requester's app whose path carries the requester's marker.
 
 ### 5.5 Recovery and updates
@@ -329,7 +337,7 @@ The update apply's post-restart probes change from "every critical app's instanc
 - `model/`: the TypeScript mirrors of the shell's records (`Desktop`, `Window`, `Placement`, `Layout`, `Shortcut`, `AppRecord`, `Client`) and the wire parsers.
 - `geometry/`: pure functions with no DOM: `frames.ts` (fractions to pixels, fit, nudge, min size, snap zones, cascade), `grid.ts` (cells, nearest free cell, reading order), `stack.ts` (raise, focus, the missing-placement default).
 - `reducers/`: pure state transitions over one `DesktopState` record: every verb of section 4 as `(state, event) -> state`, plus the URL-following decision.
-- `store/`: the one implementation class, `DesktopStore`, holding the client's state (desktops, apps, the active desktop's layout, live pages, the gesture in progress, the open overlay), applying reducers, saving with debounce and conflict handling, and subscribing to the socket. Nothing else holds mutable state.
+- `store/`: the one implementation class, `DesktopStore`, holding the client's state (desktops, every person's shortcuts, apps, the active desktop's layout, live pages, the gesture in progress, the open overlay), applying reducers, saving with debounce and conflict handling, and subscribing to the socket. Nothing else holds mutable state.
 - `pages/`: the live-page layer (`livePages.ts`), keyed by window id: create once, position, show and hide, make inert, raise the window a page's focus lands in, navigate, destroy.
 - `gestures/`: `pointerGestures.ts`, the one module that listens to pointer events for window drag, resize, and shortcut drag, behind a `GestureSource` interface that yields `{begin, move, end}` with deltas, so it can be swapped for interact.js without touching a reducer.
 - `views/`: Mithril components, each a pure function of records and callbacks: `Backdrop`, `ShortcutIcon`, `Window`, `TitleBar`, `WindowMenu`, `Taskbar`, `TaskbarEntry`, `LauncherField`, `LauncherOverlay` (hosting today's New Tab sections), `SystemTray`, `OverviewButton`, `Overview`, `WallpaperChooserDialog`, `SnapPreview`, and the shared `Popover` and `Menu` (today's `placeMenu` rule, moved).

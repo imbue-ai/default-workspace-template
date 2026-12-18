@@ -2,8 +2,9 @@
 
 Both print JSON.
 
-**`desktops`** prints every desktop with its windows and shortcuts, and every
-client.
+**`desktops`** prints every desktop with its windows, and every client. It
+lists no shortcuts: those are a person's, read with `shortcuts`
+(`shortcuts-and-wallpaper.md`).
 
 Each window has:
 

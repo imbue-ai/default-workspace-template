@@ -88,10 +88,10 @@ The `focus` browser and chat shortcuts raise this client's most recent window of
 
 ### 3.4 Existing desktops
 
-Shortcuts are seeded when a desktop is created; afterwards a desktop gains only a default shortcut never offered before, loses only the shortcuts of an app no registry row names, and a workspace from before the offered record counts the first default shortcut of every app with a shortcut on a desktop as offered ([plan 3.2](../blueprint/desktop-interface/plan-desktop-interface.md)).
-So an existing desktop keeps its stored shortcuts (the chat's at `(chat, new)` in `new` mode, the others in `focus` mode).
+Shortcuts are a person's, one list drawn on every desktop the person owns ([per-person desktop icons](../blueprint/per-person-desktop-icons/plan-per-person-desktop-icons.md)), and a list is seeded once, when the person first has one; afterwards it gains only a default shortcut never offered before, loses only the shortcuts of an app no registry row names, and a workspace from before the offered record counts the first default shortcut of every app with a shortcut in a person's list as offered ([plan 3.2](../blueprint/desktop-interface/plan-desktop-interface.md)).
+So an existing workspace keeps its stored shortcuts (the chat's at `(chat, new)` in `new` mode, the others in `focus` mode).
 There is no automatic migration in this release, as for every other desktop-file change (plan section 15).
-A user flips a shortcut from its context menu ("Change shortcut to ...") or makes a new desktop; an agent runs `uv run --no-sync workspace-layout shortcut remove chat new` and `uv run --no-sync workspace-layout shortcut set chat root --mode new --cell <column,row>`.
+A user flips a shortcut from its context menu ("Change shortcut to ..."); an agent runs `uv run --no-sync workspace-layout shortcut remove chat new` and `uv run --no-sync workspace-layout shortcut set chat root --mode new --cell <column,row>`, which edit the shortcuts of the person behind the target client.
 The changelog entry says so.
 
 ## 4. Part B: window-bound resources
