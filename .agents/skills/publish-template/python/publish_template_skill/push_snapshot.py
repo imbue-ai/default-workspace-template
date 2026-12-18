@@ -101,7 +101,7 @@ def _push(worktree: Path, repo: str, refspec: str) -> None:
 def _require_linked_worktree(worktree: Path) -> None:
     """Refuse a repo's main worktree: the assembly always runs in a linked one.
 
-    The same check `build_template.sh` makes. An unset `$WT` passed as
+    The same check `build_template.py` makes. An unset `$WT` passed as
     `--worktree ""` resolves to the cwd, which is usually the live workspace.
     """
     if not worktree.is_dir():

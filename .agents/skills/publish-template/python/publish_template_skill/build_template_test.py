@@ -1,9 +1,8 @@
-"""What `build_template.sh` actually writes into a published snapshot.
+"""What `build_template.py` actually writes into a published snapshot.
 
-The assembly script had no test at all, which is how a workspace-wiping hazard
-survived in it. These run the real script over a real repo and assert on the
-files a publisher ships, because every one of them is read by someone who is
-not the publisher: a human browsing GitHub reads the generated README.
+These run the real assembly over a real repo and assert on the files a publisher
+ships, because every one of them is read by someone who is not the publisher: a
+human browsing GitHub reads the generated README.
 """
 
 import os
@@ -16,11 +15,7 @@ import pytest
 from update_self_skill.update_ledger import VERSION_HISTORY_STARTER
 
 _SKILL_DIR = Path(__file__).resolve().parents[2]
-_SCRIPTS_DIR = _SKILL_DIR / "scripts"
 _REPO_ROOT = _SKILL_DIR.parents[2]
-_SCHEMA = (
-    _REPO_ROOT / "system/services/env_converge/src/env_converge/template_manifest.py"
-)
 _RESOLVE_TEMPLATE_BASE = _REPO_ROOT / ".agents/shared/scripts/agents_shared/resolve_template_base.py"
 # The scan is a hard gate with no fallback: both binaries are baked into the
 # workspace image, so their absence means a dev box rather than a real failure.
@@ -31,8 +26,8 @@ _needs_scanners = pytest.mark.skipif(
     reason=f"needs the workspace image's secret scanners ({', '.join(_SCANNERS)})",
 )
 
-# A test that assembles for real runs both scanners, two `uv run --no-project`
-# resolutions and a boot smoke-check in one subprocess. `timeout_func_only`
+# A test that assembles for real runs both scanners and a boot smoke-check in one
+# subprocess. `timeout_func_only`
 # leaves the `built_snapshot` fixture's assembly unclocked, but a test that
 # calls the script from its own body is clocked against the suite's 10s
 # unit-test budget, which a loaded box does overrun. Only the tests that reach
@@ -58,13 +53,7 @@ def _make_source_repo(root: Path, *, has_base_ledger: bool = True) -> tuple[Path
     _git("init", "-q", ".", cwd=source)
     _git("config", "user.email", "t@t.t", cwd=source)
     _git("config", "user.name", "T", cwd=source)
-    for relative in (
-        "system",
-        "system/supervisord.conf.d",
-        "docs",
-        ".agents/skills/publish-template/scripts",
-        "system/services/env_converge/src/env_converge",
-    ):
+    for relative in ("system", "system/supervisord.conf.d", "docs"):
         (source / relative).mkdir(parents=True, exist_ok=True)
     (source / "pyproject.toml").write_text('[project]\nname="x"\n')
     # A base the assembly accepts as bootable: it must name the drop-in
@@ -84,21 +73,6 @@ def _make_source_repo(root: Path, *, has_base_ledger: bool = True) -> tuple[Path
     for name in ("__init__.py", "update_ledger.py", "update_runtime.py"):
         shutil.copy(_REPO_ROOT / ledger_package / name, source / ledger_package)
     (source / ".gitignore").write_text("data/*\n")
-    scripts = source / ".agents/skills/publish-template/scripts"
-    for name in (
-        "build_template.sh",
-        "scan_secrets.sh",
-        "betterleaks.toml",
-        "validate_template.py",
-        "write_template_manifest.py",
-    ):
-        shutil.copy(_SCRIPTS_DIR / name, scripts / name)
-    shutil.copytree(
-        _SKILL_DIR / "python" / "publish_template_skill",
-        scripts.parent / "python" / "publish_template_skill",
-        ignore=shutil.ignore_patterns("*_test.py", "__pycache__"),
-    )
-    shutil.copy(_SCHEMA, source / "system/services/env_converge/src/env_converge")
     _git("add", "-A", cwd=source)
     _git("commit", "-qm", "Template release one", cwd=source)
     _git("commit", "-q", "--allow-empty", "-m", "Initial workspace commit", cwd=source)
@@ -185,18 +159,16 @@ def _assemble(
     live_workspace: Path | None = None,
     includes: tuple[str, ...] = ("system/apps/demo", "mcp-servers.json"),
 ) -> subprocess.CompletedProcess[str]:
-    """Run the real script. `live_workspace` is where it reads data paths from."""
+    """Run the real assembly, as the worker does: from the publishing workspace's
+    environment, in the worktree. `live_workspace` is where it reads data paths from."""
     env = dict(os.environ)
-    # The assembly's `uv run --no-project` would otherwise run in this test's venv,
-    # where publish_template_skill is installed, so the tooling it snapshots out of
-    # the worktree would go untested.
-    env.pop("VIRTUAL_ENV", None)
     if live_workspace is not None:
         env["ENV_CONVERGE_WORKSPACE_DIR"] = str(live_workspace)
     return subprocess.run(
         [
-            "bash",
-            ".agents/skills/publish-template/scripts/build_template.sh",
+            sys.executable,
+            "-m",
+            "publish_template_skill.build_template",
             "--base-ref",
             base_ref,
             "--slug",

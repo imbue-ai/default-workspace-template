@@ -26,25 +26,26 @@ deleted, your task file included. So first, from your worktree root:
 eval "$(uv run --no-sync .agents/shared/scripts/agents_shared/parse_task_frontmatter.py data/.tasks/launch-task/<slug>/task.md)"
 LEAD_WORKTREE="${LEAD_WORK_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")}"
 PT="$LEAD_WORKTREE/.agents/skills/publish-template/scripts"
-echo "PT=$PT LEAD_WORKTREE=$LEAD_WORKTREE FINISH_REPORT_PATH=$FINISH_REPORT_PATH"
+PTM="$LEAD_WORKTREE/.agents/skills/publish-template/python/publish_template_skill"
+echo "PT=$PT PTM=$PTM LEAD_WORKTREE=$LEAD_WORKTREE FINISH_REPORT_PATH=$FINISH_REPORT_PATH"
 ```
 
-`$PT` is the publishing workspace's own copy of this skill's tools. Use it for
-every tool after step 1: the base your checkout becomes may carry older copies,
+`$PT` and `$PTM` are the publishing workspace's own copy of this skill's tools.
+Use them for every tool: the base your checkout becomes may carry older copies,
 or none. The same goes for this guide: after step 1, re-read it at
 `$PT/../references/assembly-worker.md`.
 
-Note the three values that prints. Every command runs in a fresh shell, and after
+Note the four values that prints. Every command runs in a fresh shell, and after
 step 1 the task file is gone, so they cannot be worked out again: set the ones a
 command uses at its start (`PT=...; bash "$PT/scan_secrets.sh" ...`).
 
 ## 1. Assemble
 
-Run the assembly script from your worktree root, with the values from your task
-file:
+Run the assembly from your worktree root, in the publishing workspace's
+environment, with the values from your task file:
 
 ```bash
-bash .agents/skills/publish-template/scripts/build_template.sh \
+uv run --no-sync --project "$LEAD_WORKTREE" "$PTM/build_template.py" \
     --base-ref <BASE_REF> \
     --slug <slug> \
     --title "<title>" \
@@ -140,7 +141,7 @@ validator fails the publish if the two disagree.
 **Front matter is YAML.** `title:` and `description:` are the user's words: wrap
 any value containing a `"`, a `: `, or a leading `#`/`&`/`*`/`%` in double
 quotes, escaping inner quotes (`title: "The \"Daily\" Digest: v2"`).
-`build_template.sh` already writes them this way; a hand edit must match, or the
+`build_template.py` already writes them this way; a hand edit must match, or the
 front matter stops agreeing with the TOML.
 
 ## 4. Write the README

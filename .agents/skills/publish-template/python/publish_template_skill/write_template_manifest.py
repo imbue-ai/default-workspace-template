@@ -1,6 +1,6 @@
 """Generate `template.toml` for a snapshot being assembled.
 
-Called by `build_template.sh` after it has assembled the tree. Writes the
+Called by `build_template.py` after it has assembled the tree. Writes the
 machine-readable half of the manifest: identity, the derivation recipe, the
 lineage inherited from whatever manifest this snapshot overrides, and the
 `[[requirements.secret]]` entries aggregated from what the included apps and
@@ -27,20 +27,9 @@ say, so a declaration that lies breaks adoption silently. The aggregated lines
 are also written to `--secret-lines-output` so `template.md` carries the matching
 `requires_secret:` lines.
 
-It runs in the assembly worker's post-reset worktree, where there is no venv,
-so it needs only the standard library plus the pydantic the schema module
-imports (`uv run --no-project --with 'pydantic>=2'`). Strings are emitted with
-`json.dumps`, whose escaping is a valid subset of TOML's
-basic-string escaping -- and any mistake is caught immediately, because
-`build_template.sh` validates the file it just wrote.
-
-Usage (from the assembled repo root):
-
-    uv run --no-project --with 'pydantic>=2' python .agents/skills/publish-template/scripts/write_template_manifest.py \\
-        --slug S --title T --description D \\
-        --version v1 --include PATH [--include PATH ...] \\
-        [--data-include PATH ...] [--previous-manifest PATH] \\
-        [--workspace-dir PATH] [--secret-lines-output PATH] --output PATH
+Strings are emitted with `json.dumps`, whose escaping is a valid subset of
+TOML's basic-string escaping -- and any mistake is caught immediately, because
+`build_template.py` validates the file it just wrote.
 """
 
 import argparse
@@ -109,8 +98,8 @@ def _toml_string_array(values: list[str]) -> str:
 def read_inherited_lineage(previous_manifest_path: Path) -> list[dict[str, str]]:
     """The lineage entries a new manifest inherits from the one it overrides.
 
-    Mirrors `env_converge.template_manifest.lineage_after_override`, in
-    stdlib form because this script cannot import the schema module: the
+    Mirrors `env_converge.template_manifest.lineage_after_override`, read from the
+    raw TOML because the strict schema refuses a manifest of another format: the
     predecessor's own chain first (oldest first), then the predecessor itself
     when its `[origin]` gives an address to record.
     """

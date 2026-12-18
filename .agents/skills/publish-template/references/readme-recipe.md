@@ -1,7 +1,7 @@
 # Writing a template's README
 
 The published repo's `README.md` is its landing page -- the first thing a person
-sees on github.com and what convinces them to boot it. `build_template.sh`
+sees on github.com and what convinces them to boot it. `build_template.py`
 generates the structure; this is what goes in the FILL-IN blocks.
 
 ## The order, and why

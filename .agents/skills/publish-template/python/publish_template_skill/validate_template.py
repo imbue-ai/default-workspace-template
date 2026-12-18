@@ -22,16 +22,13 @@ Run from the repo root being validated:
     uv run --no-project --with 'pydantic>=2' python \\
         .agents/skills/publish-template/scripts/validate_template.py [REPO_ROOT]
 
-`--no-project` is load-bearing. This runs inside the assembly worker's
-worktree, which `build_template.sh` has reset with `git read-tree -u --reset`
-+ `git clean -fdxq` -- deleting the gitignored `.venv`. Resolving the workspace
-project there would be slow on a cold base and can fail outright on an
-unrelated build error, aborting a publish that is otherwise fine (the same
-reasoning the assembly script's boot smoke-check documents). So this script (its
-entry file in `scripts/` and the `publish_template_skill` package in `python/`
-beside it) and its schema module are snapshotted out of the tree BEFORE that reset, exactly as
-`scan_secrets.sh` and `betterleaks.toml` already are, and the schema module
-imports only pydantic and the standard library.
+`--no-project` is load-bearing. The worker runs this in its assembly worktree,
+which `build_template.py` has reset with `git read-tree -u --reset` + `git clean
+-fdxq` -- deleting the gitignored `.venv`. Resolving the workspace project there
+would be slow on a cold base and can fail outright on an unrelated build error,
+aborting a publish that is otherwise fine. So the worker and the lead run the
+publishing workspace's copy of this script, and its schema module imports only
+pydantic and the standard library.
 
 Exit codes: 0 = valid; 1 = problems found (they are printed); 2 = usage error.
 """
@@ -49,7 +46,7 @@ _IN_REPO_SCHEMA_PATH = Path(
     "system/services/env_converge/src/env_converge/template_manifest.py"
 )
 _APT_RESOLVE_TIMEOUT_SECONDS = 120.0
-# Written by build_template.sh into the README's Open in Imbue Studio link and its
+# Written by build_template.py into the README's Open in Imbue Studio link and its
 # copyable fallback; replaced with <owner>/<repo> once the repo exists.
 REPO_URL_PLACEHOLDER = "MINDS_TEMPLATE_REPO_URL"
 
@@ -66,8 +63,7 @@ class SchemaModuleNotFoundError(ValidateTemplateError, FileNotFoundError):
         super().__init__(
             "Cannot find template_manifest.py (searched: "
             + ", ".join(str(path) for path in searched)
-            + "). It is snapshotted beside the publish_template_skill package by build_template.sh; "
-            "without it there is no validation and no fallback."
+            + "). Without it there is no validation and no fallback."
         )
 
 
@@ -88,30 +84,18 @@ class AptUnavailableError(ValidateTemplateError, OSError):
 
 
 def _schema_module_candidates(module_path: Path) -> tuple[Path, ...]:
-    """Where the schema module might be, relative to THIS MODULE.
+    """Where the schema module might be: under each ancestor of THIS MODULE.
 
-    Never relative to the tree being validated: that is an assembled snapshot
-    and does not necessarily carry a usable copy of the schema.
-
-    The copy beside this module's package directory comes first -- that is the
-    copy `build_template.sh` snapshots out of the worktree ahead of its reset,
-    and in that mode this module lives in a shallow mktemp dir like
-    `/tmp/tmp.XXXXXX/python/publish_template_skill/`. Walking
-    every ancestor for the in-repo path (rather than indexing a fixed number of
-    levels up) is what keeps that case working: a fixed `parents[4]` raises
-    IndexError on a path that shallow, and it did -- failing every real
-    publish while passing tests that happened to run from a deeply-nested
-    directory.
+    Never relative to the tree being validated: that is an assembled snapshot and
+    does not necessarily carry a usable copy of the schema. Walking every ancestor,
+    rather than indexing a fixed number of levels up, keeps the lookup working
+    wherever the skill's copy sits.
     """
-    candidates = [module_path.parents[1] / f"{_SCHEMA_MODULE_NAME}.py"]
-    candidates.extend(
-        ancestor / _IN_REPO_SCHEMA_PATH for ancestor in module_path.parents
-    )
-    return tuple(candidates)
+    return tuple(ancestor / _IN_REPO_SCHEMA_PATH for ancestor in module_path.parents)
 
 
 def load_schema_module(module_path: Path) -> ModuleType:
-    """Load the shared schema module from the snapshot dir or this module's repo."""
+    """Load the shared schema module from this module's repo."""
     candidates = _schema_module_candidates(module_path)
     for candidate in candidates:
         if not candidate.is_file():
@@ -176,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             "Permit FILL-IN blocks and the placeholder thumbnail. Only for the "
-            "check build_template.sh runs on the skeleton it just generated; "
+            "check build_template.py runs on the skeleton it just generated; "
             "never for the worker's or the lead's pre-push run."
         ),
     )

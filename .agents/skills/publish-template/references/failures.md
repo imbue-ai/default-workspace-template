@@ -6,7 +6,7 @@ smaller": no hand-assembled subset, no `gh api` file upload, no `git init` of
 just the app, no force-push. A template that does not boot is worse than no
 template.
 
-## The assembly script (`build_template.sh`, reported by the worker as `stuck`)
+## The assembly script (`build_template.py`, reported by the worker as `stuck`)
 
 | Exit | Meaning | What to do |
 |---|---|---|

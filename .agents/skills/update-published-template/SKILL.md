@@ -43,9 +43,9 @@ format) and a template's own publish count. See
 > finished "What it is" / "How it works" / "Requirements"
 > prose in `template.md`, the bespoke `template.svg`
 > thumbnail, and the adopters' "Adaptation history". A naive re-run of
-> `build_template.sh` RESETS to the raw `BASE_REF` and REGENERATES all of that
+> `build_template.py` RESETS to the raw `BASE_REF` and REGENERATES all of that
 > from scratch (FILL-IN placeholders, the generic placeholder SVG, an empty
-> adaptation history) -- it would DESTROY every one of those. **NEVER run `build_template.sh` for an update,
+> adaptation history) -- it would DESTROY every one of those. **NEVER run `build_template.py` for an update,
 > and never reset the assembly worktree to `BASE_REF`.** The update worker resets
 > to the PUBLISHED TIP's tree (fetched from the repo) and overlays ONLY the
 > user-confirmed changed paths on top of it, so everything hand-crafted survives
@@ -301,15 +301,15 @@ that implements the update: a `launch-task` sub-agent on its own worktree
 (`mngr/<slug>`). Per `launch-task`, the whole delegation is ONE step in your
 timeline.
 
-**There is no `build_template.sh --update` mode** -- the assembly script only
+**There is no `build_template.py --update` mode** -- the assembly script only
 knows how to reset to `BASE_REF` and regenerate everything, which is exactly what
 an update must NOT do. So the worker performs the re-assembly with explicit git
-steps (mirroring `build_template.sh`'s mechanics -- stage-before-reset,
+steps (mirroring `build_template.py`'s mechanics -- stage-before-reset,
 `read-tree`/`clean`, `rsync` overlay, hard secret scan, boot smoke-check, single
 `commit-tree`) but with the reset target and the overlay set changed.
 
 **3a. Hand the worker the published tip while keeping it OFFLINE.** The worker
-must assemble from the published tip's tree, but -- like `build_template.sh` --
+must assemble from the published tip's tree, but -- like `build_template.py` --
 it does no network fetch itself. Bundle the tip you already fetched in §2 and
 stage it into the worker via `launch-task`'s `source_artifacts_dir` mechanism (a
 gitignored file pushed into the worker's worktree):
@@ -323,7 +323,7 @@ git tag -d "_pub-tip-<slug>"
 
 Doing the fetch + integrity check in the lead (§2, in chat) and handing the tip
 over as a frozen bundle is deliberate: it keeps the worker offline (matching
-`build_template.sh`'s no-fetch invariant), keeps all user-facing GitHub auth
+`build_template.py`'s no-fetch invariant), keeps all user-facing GitHub auth
 in the lead (matching `publish-template`), and lets divergence (§2b) be
 surfaced in chat rather than discovered deep inside the worker.
 
@@ -366,7 +366,7 @@ the bundle is pushed to the worker. The task body directs the worker to:
    test "$(git rev-parse refs/tags/_pub-tip-<slug>)" = "<PUBLISHED_TIP>"   # abort if not
    ```
 3. **Stage the approved changed paths BEFORE resetting** (the reset removes the
-   current-source versions from the worktree, exactly as `build_template.sh`
+   current-source versions from the worktree, exactly as `build_template.py`
    stages includes first): `rsync -aR` every ADDED/MODIFIED approved path (from
    the current-HEAD checkout) into a stage dir. Enumerate individual files even
    when the user approved a whole directory. Record the DELETED approved paths
@@ -374,7 +374,7 @@ the bundle is pushed to the worker. The task body directs the worker to:
 4. **Reset the worktree to the PUBLISHED TIP -- never `BASE_REF`.** Confirm you
    are in the throwaway worktree before you run it. `clean -fdxq` deletes
    untracked AND gitignored files, so these two lines in the live workspace
-   destroy `data/`, `.mngr/`, and the secrets. `build_template.sh` refuses that
+   destroy `data/`, `.mngr/`, and the secrets. `build_template.py` refuses that
    outright; here nothing does, so make the check explicit:
    ```bash
    # Must print a path under .git/worktrees/. If it does not, you are in the
@@ -426,11 +426,11 @@ the bundle is pushed to the worker. The task body directs the worker to:
    thumbnail as published unless the lead's task says the user wants it changed.
    Front matter is YAML: double-quote any value containing a `"`, a `: `, or a
    leading `#`/`&`/`*`/`%`, escaping inner quotes -- matching what
-   `build_template.sh` emits, or validation fails.
+   `build_template.py` emits, or validation fails.
 9. **Boot smoke-check** the result -- validate `system/supervisord.conf` via the
    supervisor lib (`ServerOptions().realize()` / `process_config()`), NEVER
    `supervisord -t` (which launches the daemon), the same method
-   `build_template.sh` step 9 uses. Like step 9, a clean parse is not enough:
+   `build_template.py` uses. As there, a clean parse is not enough:
    `configroot.supervisord.process_group_configs` must be non-empty, since every
    program lives in a `supervisord.conf.d` drop-in and an `[include]` glob that
    matches nothing yields a valid config with no services. If it fails, report

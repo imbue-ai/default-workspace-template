@@ -26,15 +26,15 @@ the environment record -- apt, npm globals, uv tools, cargo -- plus the `env.d`
 units for what has no package database to be recorded from. A template declares
 its needs in the same terms the machine already records its own.
 
-**Why it imports only pydantic and the standard library.** The gate runs inside
-a worker's worktree that `build_template.sh` has just reset with
+**Why it imports only pydantic and the standard library.** The gate runs in a
+worker's worktree that `build_template.py` has just reset with
 `git read-tree -u --reset` + `git clean -fdxq`, which deletes the gitignored
-`.venv` -- so both the validator and this module are snapshotted out of the
-tree before that reset and re-run under `uv run --no-project --with pydantic`.
-That deliberately resolves no workspace project (the assembly script documents
-why: building the full environment on a cold base is slow and can fail on an
-unrelated build error, aborting an otherwise fine publish), which means no
-workspace package is importable here.
+`.venv` -- so the worker and the lead run the publishing workspace's copy of the
+validator under `uv run --no-project --with pydantic`, which loads this module by
+its path. That deliberately resolves no workspace project (building the full
+environment on a cold base is slow and can fail on an unrelated build error,
+aborting an otherwise fine publish), which means no workspace package is
+importable here.
 
 That is why the frozen base below is declared locally instead of using
 `imbue.imbue_common.frozen_model.FrozenModel`, which the style guide would
@@ -108,7 +108,7 @@ class TemplateManifestParseError(TemplateManifestError, ValueError):
         super().__init__(f"Invalid template manifest at {path}: {reason}")
 
 
-# Matches the slug rule the publish flow and `build_template.sh` enforce:
+# Matches the slug rule the publish flow and `build_template.py` enforce:
 # ^[A-Za-z0-9._-]+$ with no leading '-'. Encoded as one pattern so the
 # no-leading-dash rule is part of the type rather than a separate check.
 Slug = Annotated[str, Field(pattern=r"^[A-Za-z0-9._][A-Za-z0-9._-]*$")]
@@ -795,7 +795,7 @@ def validate_template_tree(
     """Every problem with the template published at `repo_root`, or ().
 
     `is_unfinished_allowed` is for the one caller that runs immediately after
-    generation: `build_template.sh` writes the FILL-IN blocks and the
+    generation: `build_template.py` writes the FILL-IN blocks and the
     placeholder thumbnail on purpose and then checks that the skeleton it just
     produced is well-formed, so flagging its own placeholders would fail every
     publish at step one. Every later run -- the worker's, and the lead's before
