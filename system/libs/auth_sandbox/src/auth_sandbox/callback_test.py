@@ -41,6 +41,8 @@ def test_parse_callback_parameters_reads_the_query_as_the_names_and_values_it_ho
         {"parameters": ["code=1"]},
         {"parameters": ""},
         {"parameters": "c" * (MAX_CALLBACK_PARAMETERS_LENGTH + 1)},
+        # A lone surrogate, which JSON can carry and UTF-8 cannot.
+        {"parameters": "code=c&state=\ud800"},
     ],
 )
 def test_parse_callback_parameters_refuses_a_body_that_names_no_query_string(

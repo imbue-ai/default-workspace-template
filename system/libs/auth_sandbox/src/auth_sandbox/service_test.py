@@ -1161,7 +1161,14 @@ def test_a_callback_is_refused_unless_a_sign_in_in_the_owners_own_browser_is_run
 
 
 @pytest.mark.parametrize(
-    "body", [{}, {"parameters": None}, {"parameters": 7}, {"parameters": ""}]
+    "body",
+    [
+        {},
+        {"parameters": None},
+        {"parameters": 7},
+        {"parameters": ""},
+        {"parameters": "code=c&state=\ud800"},
+    ],
 )
 def test_a_callback_that_names_no_query_string_is_refused(
     own_browser_client: FlaskClient, body: dict[str, object]

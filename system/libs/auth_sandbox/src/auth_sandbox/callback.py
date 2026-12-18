@@ -45,6 +45,12 @@ def parse_callback_parameters(document: Mapping[str, object]) -> CallbackParamet
         or len(parameters) > MAX_CALLBACK_PARAMETERS_LENGTH
     ):
         raise RequestBodyError("'parameters' must be a query string")
+    try:
+        # A JSON string may hold a lone surrogate, which neither the comparison of the ``state`` nor the request
+        # to latchkey's server can encode.
+        parameters.encode("utf-8")
+    except UnicodeEncodeError as e:
+        raise RequestBodyError("'parameters' must be a query string") from e
     return tuple(parse_qsl(parameters, keep_blank_values=True))
 
 
