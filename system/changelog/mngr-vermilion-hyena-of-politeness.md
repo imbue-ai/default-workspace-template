@@ -1,0 +1,1 @@
+The image installs the pinned opencode from its sha256-verified GitHub release tarball instead of opencode's installer, which no longer serves 1.x versions on Linux (it now resolves only the 2.x npm packages), so image builds with the pinned 1.19.5 work again. An x86_64 CPU without AVX2 still gets the baseline build.

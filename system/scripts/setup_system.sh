@@ -287,12 +287,27 @@ if [ ! -x "${codex_native_binary}" ]; then
     exit 1
 fi
 
-# OpenCode CLI (pinned; standalone binary, no Node needed). Keep in sync with
-# agent_types.opencode.version in .mngr/settings.toml. Its installer reads
-# VERSION and hardcodes $HOME/.opencode/bin, which is NOT on PATH, so symlink the
-# binary into /usr/local/bin like the other downloaded tools.
-curl -fsSL https://opencode.ai/install | VERSION="${OPENCODE_VERSION}" bash
-ln -sf "$HOME/.opencode/bin/opencode" /usr/local/bin/opencode
+# OpenCode CLI (pinned; standalone binary, no Node needed) as a sha256-verified
+# GitHub-release tarball, like gh. Keep in sync with agent_types.opencode.version
+# in .mngr/settings.toml. An x86_64 CPU without AVX2 gets the baseline build.
+opencode_arch="$(uname -m)"
+case "${opencode_arch}" in
+    x86_64)
+        if grep -qw avx2 /proc/cpuinfo; then
+            opencode_target="linux-x64"; opencode_sha256="588310a336fa3b9df36b3f0225b26f679d453efaad0cf3d66c3651ef3ec1647a"
+        else
+            opencode_target="linux-x64-baseline"; opencode_sha256="17c200fd4b2289954cc01552559f9b6d03ec157b2ddfb5eb54144f491656333d"
+        fi
+        ;;
+    aarch64) opencode_target="linux-arm64"; opencode_sha256="fae5be262d693b7c5e562856cc473e59e741772936db0c0600ac0d5ed5bd088b" ;;
+    *) echo "Unsupported architecture for opencode: ${opencode_arch}" >&2; exit 1 ;;
+esac
+curl -fsSL "${CURL_RETRY[@]}" "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-${opencode_target}.tar.gz" -o /tmp/opencode.tar.gz
+echo "${opencode_sha256}  /tmp/opencode.tar.gz" | sha256sum -c -
+tar -xzf /tmp/opencode.tar.gz -C /tmp opencode
+mv -f /tmp/opencode /usr/local/bin/opencode
+chmod 0755 /usr/local/bin/opencode
+rm -f /tmp/opencode.tar.gz
 opencode --version >/dev/null
 
 # Pi CLI (pinned; npm-installed, needs the Node above -- crashes on Node 20). Keep
