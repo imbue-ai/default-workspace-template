@@ -76,12 +76,11 @@ one-line prompt):
 temporary directory, with the account folder's `config.toml` and rules ignored
 (`--ignore-user-config`, `--ignore-rules`), a read-only sandbox, and no session
 saved (`--ephemeral`), so no `AGENTS.md`, MCP server or hook reaches the answer.
-It is still an agent: the read-only sandbox lets it run commands that read any
-file the user can, and `codex exec` has no system prompt option, so `system`
-only leads the prompt. Untrusted input therefore goes to an account whose
-completion has no tools. `complete()` on a Google sign-in is likewise an agent
-turn, since it runs agy; on a Gemini API key it calls the Gemini API through
-litellm, with no tools. See [providers.md](providers.md).
+`system` is written to a file that replaces codex's own instructions, and the
+call switches off every codex tool that acts, so the turn can only answer.
+`complete()` on a Google sign-in runs agy, which refuses each command and file
+access and keeps its web search; on a Gemini API key it calls the Gemini API
+through litellm, with no tools. See [providers.md](providers.md).
 
 ## Credential resolution
 

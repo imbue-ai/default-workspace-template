@@ -21,6 +21,7 @@ from agents_shared.testing import add_linked_worktree
 from app_registration import forward_port
 
 from build_app_skill import mock_frame, scaffold_flask_lib
+from build_app_skill.testing import manifest_without_internal
 
 _APP = "inbox-status"
 _URL = "http://localhost:8081"
@@ -167,18 +168,51 @@ def test_up_frames_the_running_app_hidden_and_kept_alive_and_opens_the_mock_wind
             "/inbox",
         )
     ]
-    # The bare app was already out of the launcher and exempt from the no-window stop by
-    # the time the frame came up, and nothing else on its row moved.
+    # The bare app was exempt from the no-window stop by the time the frame came up, and
+    # nothing else on its row moved: its manifest already keeps it out of the launcher.
     assert frames.row_at_up is not None
     assert frames.row_at_up["internal"] is True
-    assert frames.row_at_up["stop_when_no_windows"] is False
-    assert {
-        key: value for key, value in frames.row_at_up.items() if key != "internal"
-    } == {
-        **plain_row,
-        "stop_when_no_windows": False,
-    }
+    assert frames.row_at_up == {**plain_row, "stop_when_no_windows": False}
     assert layout.ops == [["open", "inbox-status-sketch", "--beside"]]
+
+
+def test_a_new_app_is_hidden_from_its_first_registration_through_every_restart_while_a_sketch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The scaffold registers the app before its sketch is framed, and the app's program registers it again
+    from its manifest alone on every start; neither may put it on a launcher, a desktop or a share surface."""
+    registry, lib_dir = _scaffolded_app(tmp_path, monkeypatch)
+    forward_port.register_manifest(registry, lib_dir / "app.toml", _URL)
+    assert _row(registry)["internal"] is True
+
+    assert (
+        mock_frame.up(
+            _APP, tmp_path, frames=_RecordingFrames(), layout=_RecordingLayout()
+        )
+        == 0
+    )
+    forward_port.register_manifest(registry, lib_dir / "app.toml", _URL)
+
+    assert _row(registry)["internal"] is True
+
+
+def test_a_sketch_scaffolded_before_its_manifest_declared_it_internal_is_hidden_while_framed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A workspace updated mid-build holds a sketch whose manifest never said ``internal``: the frame hides it,
+    and taking the frame down registers it from that manifest again."""
+    registry, lib_dir = _scaffolded_app(tmp_path, monkeypatch)
+    manifest = lib_dir / "app.toml"
+    manifest.write_text(manifest_without_internal(manifest.read_text()))
+    forward_port.register_manifest(registry, manifest, _URL)
+    assert "internal" not in _row(registry)
+    frames = _RecordingFrames()
+
+    assert mock_frame.up(_APP, tmp_path, frames=frames, layout=_RecordingLayout()) == 0
+    assert _row(registry)["internal"] is True
+
+    assert mock_frame.down(_APP, tmp_path, frames=frames) == 0
+    assert "internal" not in _row(registry)
 
 
 def test_up_with_refresh_reloads_the_mock_window_rather_than_opening_another(
@@ -214,7 +248,7 @@ def test_up_alone_says_how_to_open_the_window_only_when_none_shows_the_frame(
     assert capsys.readouterr().err == ""
 
 
-def test_a_frame_that_does_not_come_up_leaves_the_app_an_ordinary_app(
+def test_a_frame_that_does_not_come_up_leaves_the_apps_row_as_its_manifest_wrote_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     registry = _registered_app(tmp_path, monkeypatch)
@@ -291,7 +325,7 @@ def test_refresh_after_a_restart_reframes_with_the_recorded_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A worker that never framed the app, or the agent after a ``verify_app --restart``
-    (whose registration un-hid the app), reloads the mock with the app's name alone."""
+    (whose registration dropped the frame's overrides), reloads the mock with the app's name alone."""
     registry = _registered_app(tmp_path, monkeypatch)
     frames = _RecordingFrames(registry=registry)
     assert (

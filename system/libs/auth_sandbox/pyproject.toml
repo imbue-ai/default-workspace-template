@@ -43,7 +43,7 @@ dev = [
     "pytest-workspace-env",
     "pytest-executable-tmp",
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
-    "ty==0.0.87",
+    "ty==1.0.0",
 ]
 
 # Its own project, not a root workspace member (the root pyproject's [tool.uv.workspace] exclude):
@@ -51,8 +51,8 @@ dev = [
 # sandbox image installs this library. The mngr packages are held to the root's pin
 # (set_mngr_pin.py moves both), and the workspace's test plugins come from their directories.
 [tool.uv.sources]
-imbue-common = { git = "https://github.com/imbue-ai/mngr", rev = "e2d97bc76fdd6cdaa23cde4de2c5777518653e8c", subdirectory = "libs/imbue_common" }
-imbue-mngr-latchkey = { git = "https://github.com/imbue-ai/mngr", rev = "e2d97bc76fdd6cdaa23cde4de2c5777518653e8c", subdirectory = "libs/mngr_latchkey" }
+imbue-common = { git = "https://github.com/imbue-ai/mngr", rev = "567fb0013602c0dbbac81cd760fd616b47046392", subdirectory = "libs/imbue_common" }
+imbue-mngr-latchkey = { git = "https://github.com/imbue-ai/mngr", rev = "567fb0013602c0dbbac81cd760fd616b47046392", subdirectory = "libs/mngr_latchkey" }
 pytest-workspace-env = { path = "../pytest_workspace_env", editable = true }
 pytest-executable-tmp = { path = "../pytest_executable_tmp", editable = true }
 

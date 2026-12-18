@@ -231,7 +231,11 @@ what this workspace records about an app its agent built or installed, which
   what the workspace declares about its packages: the uv workspace members and
   npm packages with their consumers (`python_consumers`, `npm_consumers`), the
   suites that run as their own pytest root, and what a `uv.lock` change
-  upgraded and who depends on it (`classify_lockfile_change`).
+  upgraded and who depends on it (`classify_lockfile_change`). It reads the npm
+  workspace through `app_manifest.npm_workspace`, the standard-library-only
+  reader `frontends.py` shares (the packages, each build's stamp, whether an
+  install matches the lockfile); update-self keeps a byte-identical copy, so an
+  edit goes to both (`system/scripts/update_self_mirrors_sync_test.py`).
   `scope.list_changed_files` is the diff both `footprint` and `select-tests`
   read, and `select_tests_for_pass_scope` selects from a pass scope file.
 - `app_manifest.user_apps`: `user_built_app_names(repo_root, registry)`, the
@@ -244,7 +248,8 @@ what this workspace records about an app its agent built or installed, which
   server). The template's own apps never count, and neither does an
   app installed from someone else's repository (its record's `origin` is
   `installed`), a new app's mock frame or a preview: a frame's row belongs to
-  no package, and the app behind one is `internal` while the frame is up.
+  no package, and a new app is `internal` by its own manifest until it goes
+  real.
 - `app_manifest.primitives`: the validated string types (`AppName`,
   `DisplayName`, `KeybindingActionId` (the profile files' action id rule),
   `KeybindingActionLabel` (one line, at most 80 characters), `LaunchPathId`,
@@ -684,5 +689,5 @@ can print it without repeating an install or a build:
   tracked file written after the stamp in those trees. The stamp names the
   committed trees even when the build ran over uncommitted edits, so an edit
   reverted after the build shows only in the file's newer write. A workspace
-  package the bundle builds from that its stamp leaves out (the chat's
-  `workspace_voice`) counts the same way.
+  package the bundle builds from that its stamp leaves out counts the same
+  way.

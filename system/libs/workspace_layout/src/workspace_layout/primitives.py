@@ -47,9 +47,11 @@ class ClientId(NonEmptyStr):
 
 
 # The ids of the suggestions the chat app offers in a workspace's first conversation. An idea is named by its
-# position in the list the agent gave, never its words.
+# position in the list the agent gave, never its words. ``start-ideas`` and ``start-features`` are an older
+# welcome's: a welcome an older build seeded still offers them, and the logs it wrote hold them.
 _FIRST_CHAT_SUGGESTION_ID_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"^(start-describe|start-ideas|start-features|show-ideas|more-ideas|something-else|idea-[1-9][0-9]?)$"
+    r"^(start-describe|start-showcase|start-learn|start-ideas|start-features|show-ideas|more-ideas|something-else"
+    r"|idea-[1-9][0-9]?)$"
 )
 
 

@@ -38,10 +38,10 @@ CUSTOM_SOURCE_LABEL = "custom_source"
 # the ones that tie it to the old workspace (its chat's membership and the
 # recurrence its chat's runs belong to, the primary's
 # mark, the workspace's id, the routine whose runs it held, whose runner makes its
-# own agent here, the update dispatch that made it, the lead and run folder of a
-# background worker, and the archive mark mngr set when a stop or handoff there
-# retired it, which mngr cannot take off again), and the ones the chat app opens a
-# window for on first sight (``imbue.chat.auto_open``).
+# own agent here, the update dispatch that made it, the lead, launching agent and
+# run folder of a background worker, and the archive mark mngr set when a stop or
+# handoff there retired it, which mngr cannot take off again), and the ones the
+# chat app opens a window for on first sight (``imbue.chat.auto_open``).
 LABELS_NOT_CARRIED = frozenset(
     {
         "display_name",
@@ -57,6 +57,7 @@ LABELS_NOT_CARRIED = frozenset(
         "automation",
         "update_dispatch_attempt",
         "lead_agent",
+        "lead_agent_id",
         "runtime_dir",
         "archived_at",
         "auto_open",

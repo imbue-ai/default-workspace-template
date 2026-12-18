@@ -283,13 +283,14 @@ from update_self_skill.update_classification import (
     classify_merge,
 )
 from update_self_skill.update_environment import default_sweep_homes
+from update_self_skill.update_git import UpstreamFetchError, fetch_upstream
 from update_self_skill.update_history_bridge import (
     DEFAULT_STATE_PATH,
     HistoryBridgeError,
     bridge_history,
     drop_history_bridge,
 )
-from update_self_skill.update_layout import FRONTEND_BUNDLES, PROVISIONER_SCRIPT
+from update_self_skill.update_layout import PROVISIONER_SCRIPT
 from update_self_skill.update_machine import (
     DOORWAY_CONFIG_PATH,
     MachineGateway,
@@ -437,6 +438,12 @@ def _desktop_template_ref(repo_root: Path) -> str | None:
     if not is_workspace_without_update_settings(repo_root):
         return None
     return fetch_desktop_template_ref()
+
+
+def _cmd_fetch_upstream(args: argparse.Namespace) -> int:
+    repo_root = _repo_root(args)
+    fetch_upstream(repo_root)
+    return 0
 
 
 def _cmd_resolve_target(args: argparse.Namespace) -> int:
@@ -1138,26 +1145,6 @@ def _cmd_update_machine(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parse_worker_bundles(values: list[str] | None) -> dict[str, str] | None:
-    """``--worker-bundle APP=PATH`` occurrences as a mapping; None when none were given."""
-    if not values:
-        return None
-    apps = {bundle.app for bundle in FRONTEND_BUNDLES}
-    bundles: dict[str, str] = {}
-    for value in values:
-        app, separator, path = value.partition("=")
-        if separator == "" or app not in apps or path == "":
-            raise SystemExit(
-                f"error: --worker-bundle takes APP=PATH with APP one of {sorted(apps)}, got {value!r}"
-            )
-        if app in bundles:
-            raise SystemExit(
-                f"error: --worker-bundle names {app} twice ({bundles[app]!r} and {path!r})"
-            )
-        bundles[app] = path
-    return bundles
-
-
 def _cmd_apply(args: argparse.Namespace) -> int:
     if args.target_ref is not None and args.keep_rollback_point:
         raise SystemExit(
@@ -1199,7 +1186,7 @@ def _cmd_apply(args: argparse.Namespace) -> int:
         args.merge_ref,
         repo_root,
         ff_only=args.ff_only,
-        worker_bundles=_parse_worker_bundles(args.worker_bundle),
+        worker_tree=None if args.worker_tree is None else Path(args.worker_tree),
         target_ref=args.target_ref,
         runner=Runner(),
         http=HttpClient(),
@@ -1596,6 +1583,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, parents=[common])
     sub = parser.add_subparsers(dest="command", required=True)
 
+    fetch_parser = sub.add_parser(
+        "fetch-upstream",
+        help="Add the upstream remote if missing, complete a shallow clone, and fetch "
+        "upstream's tags, forced; a fetch the latchkey gateway refuses runs again without it.",
+        parents=[common],
+    )
+    fetch_parser.set_defaults(func=_cmd_fetch_upstream)
+
     resolve_parser = sub.add_parser(
         "resolve-target", help="Resolve the update target ref.", parents=[common]
     )
@@ -1852,16 +1847,12 @@ def build_parser() -> argparse.ArgumentParser:
         "(the careful flow for a critical app).",
     )
     apply_parser.add_argument(
-        "--worker-bundle",
-        action="append",
+        "--worker-tree",
         default=None,
-        metavar="APP=PATH",
-        help="An app's already-built static/ bundle from the worker (the artifact "
-        "the worker validated): system_interface=<path>, chat=<path>, "
-        "getting_started=<path>, files=<path>, routines=<path>, style_guide=<path>, onboarding_checklist=<path>, "
-        "system_monitor=<path>, or screen=<path>, once per app. "
-        "Installed as-is only when every "
-        "app's is given and verified; a live build is the fallback.",
+        metavar="PATH",
+        help="The worker's checkout, whose already-built bundles (the artifacts "
+        "the worker validated) are installed as-is when every app's is there and "
+        "verified against the merged source; a live build is the fallback.",
     )
     apply_parser.add_argument(
         "--target-ref",
@@ -2153,6 +2144,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         NoUpdateTargetError,
         ApplyPreconditionError,
         HistoryBridgeError,
+        UpstreamFetchError,
     ) as e:
         # These carry the "why you cannot update right now" explanation the lead
         # relays to the user, so print the message alone: a traceback would bury it

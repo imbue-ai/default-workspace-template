@@ -91,6 +91,8 @@ from imbue.chat.authors import AuthorStore
 from imbue.chat.authors import author_prefix
 from imbue.chat.authors import text_sha256
 from imbue.chat.background_tasks import BackgroundTaskReader
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_BLOCK
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_TEXT
 from imbue.chat.chat_fast_mode import ChatFastModeState
 from imbue.chat.chat_naming import ChatNamer
 from imbue.chat.chat_naming import chat_naming_prompt
@@ -109,7 +111,8 @@ from imbue.chat.config import Config
 from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.first_run_tree import FirstRunTreeStep
-from imbue.chat.first_run_tree import START_FEATURES_LABEL
+from imbue.chat.first_run_tree import START_LEARN_LABEL
+from imbue.chat.first_run_tree import START_SHOWCASE_LABEL
 from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.claude.activity import CLAUDE_STARTUP_READY_MARKER
 from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
@@ -5153,7 +5156,7 @@ def test_a_settings_change_through_either_route_is_pushed_to_every_page(app: Fla
 
 
 _ALL_NEW_CHAT_SUGGESTIONS = [
-    {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_coach", "is_recommended": False},
+    {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_request", "is_recommended": False},
     {
         "suggestion_id": "connect_data",
         "label": "Connect your data",
@@ -5377,7 +5380,7 @@ def test_launching_the_first_run_chat_by_its_first_message_is_no_second_chat(
     seeded = _first_run_chat_id(state_of(app).agent_manager)
 
     launched = client.post(
-        "/api/chats/create", json={"chat_id": seeded, "message": "See what Studio can do", "client_id": "client-1"}
+        "/api/chats/create", json={"chat_id": seeded, "message": START_LEARN_LABEL, "client_id": "client-1"}
     )
     _wait_for_creates_to_finish(state_of(app).agent_manager)
 
@@ -5537,17 +5540,17 @@ def test_a_first_run_chat_awaiting_its_first_agent_answers_its_start_suggestions
                 "suggestion_id": "start-describe",
                 "label": "Describe what you want to make",
                 "action": None,
-                "is_recommended": False,
+                "is_recommended": True,
             },
             {
-                "suggestion_id": "start-ideas",
-                "label": "Get ideas for what to make",
+                "suggestion_id": "start-showcase",
+                "label": "See what others have made",
                 "action": None,
                 "is_recommended": False,
             },
             {
-                "suggestion_id": "start-features",
-                "label": "See what Studio can do",
+                "suggestion_id": "start-learn",
+                "label": "Learn about Studio",
                 "action": None,
                 "is_recommended": False,
             },
@@ -5576,11 +5579,11 @@ def test_a_first_message_that_launches_the_first_run_chat_moves_its_tree(
     chat_id = _first_run_chat_id(manager)
     assert manager.get_first_run_tree_step(ChatId(chat_id)) is FirstRunTreeStep.START
 
-    response = client.post("/api/chats/create", json={"chat_id": chat_id, "message": "Get ideas for what to make"})
+    response = client.post("/api/chats/create", json={"chat_id": chat_id, "message": START_SHOWCASE_LABEL})
     wait_until_true(lambda: manager.get_provisional_chat(chat_id) is None, 10, "the provisional chat's completion")
 
     assert response.status_code == 201
-    assert manager.get_first_run_tree_step(ChatId(chat_id)) is FirstRunTreeStep.CATEGORIES
+    assert manager.get_first_run_tree_step(ChatId(chat_id)) is FirstRunTreeStep.DONE
 
 
 def test_a_send_held_for_the_first_run_chats_agent_moves_its_tree_and_a_refused_one_does_not(
@@ -5594,18 +5597,18 @@ def test_a_send_held_for_the_first_run_chats_agent_moves_its_tree_and_a_refused_
     chat_id = ChatId(_first_run_chat_id(manager))
 
     # Awaiting its first send, the chat has no agent to take a message through this route.
-    refused = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
+    refused = client.post(f"/api/chats/{chat_id}/message", json={"message": START_SHOWCASE_LABEL})
     step_after_the_refusal = manager.get_first_run_tree_step(chat_id)
     with manager._lock:
         manager._provisional_chats[chat_id] = manager._provisional_chats[chat_id].model_copy_update(
             to_update(manager._provisional_chats[chat_id].field_ref().phase, ProvisionalChatPhase.CREATING)
         )
-    held = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
+    held = client.post(f"/api/chats/{chat_id}/message", json={"message": START_SHOWCASE_LABEL})
 
     assert refused.status_code == 404
     assert step_after_the_refusal is FirstRunTreeStep.START
     assert held.status_code == 202
-    assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.CATEGORIES
+    assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
 
 
 def test_a_first_run_chats_tree_moves_with_a_delivered_send_and_with_an_intakes(
@@ -5620,15 +5623,16 @@ def test_a_first_run_chats_tree_moves_with_a_delivered_send_and_with_an_intakes(
     mark_first_run_seed(manager.chat_files_root / chat_id)
     write_first_run_tree(manager.chat_files_root / chat_id, FirstRunTreeStep.START, is_tour_asked=False)
 
-    sent = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
+    sent = client.post(f"/api/chats/{chat_id}/message", json={"message": START_SHOWCASE_LABEL})
     step_after_the_send = manager.get_first_run_tree_step(chat_id)
-    intake = _intake(client, message="Sales, Money, ", target="chat_selector", is_delivery_awaited=True)
+    write_first_run_tree(manager.chat_files_root / chat_id, FirstRunTreeStep.START, is_tour_asked=False)
+    intake = _intake(client, message=START_LEARN_LABEL, target="chat_selector", is_delivery_awaited=True)
 
     assert sent.status_code == 200
-    assert step_after_the_send is FirstRunTreeStep.CATEGORIES
+    assert step_after_the_send is FirstRunTreeStep.DONE
     assert intake.status_code == 200
-    assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.CONNECTORS
-    assert messenger.sent == [(chat_id, "Get ideas for what to make"), (chat_id, "Sales, Money, ")]
+    assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
+    assert messenger.sent == [(chat_id, START_SHOWCASE_LABEL), (chat_id, START_LEARN_LABEL)]
 
 
 _NO_SUGGESTIONS: Final[dict[str, Any]] = {
@@ -6722,8 +6726,8 @@ def test_a_chat_discarded_while_a_page_connects_is_replayed_as_its_record_then_i
 def test_the_chat_list_a_page_connects_to_says_where_the_first_conversation_stands_and_whether_it_asked_for_the_tour(
     app: Flask, client: FlaskClient
 ) -> None:
-    """The chat root tells the shell from this, so a page that connects mid-tree, or after the tree ended asking
-    for the tour, learns it without a push."""
+    """The chat root tells the shell from this, so a page that connects mid-tree, or after an older build ended the
+    tree asking for the tour, learns it without a push."""
     chat_id = _first_run_chat_id(state_of(app).agent_manager)
 
     def replayed_chat_list() -> dict[str, Any]:
@@ -6741,7 +6745,9 @@ def test_the_chat_list_a_page_connects_to_says_where_the_first_conversation_stan
         return chat_list["is_first_conversation_pending"], chat_list["is_tour_asked_by_first_conversation"]
 
     replayed_at_the_start = replayed_chat_list()
-    state_of(app).agent_manager.advance_first_run_tree(ChatId(chat_id), START_FEATURES_LABEL)
+    write_first_run_tree(
+        state_of(app).agent_manager.chat_files_root / chat_id, FirstRunTreeStep.DONE, is_tour_asked=True
+    )
 
     assert pending_and_tour_asked(replayed_at_the_start) == (True, False)
     assert pending_and_tour_asked(replayed_chat_list()) == (False, True)
@@ -7437,10 +7443,11 @@ def test_the_switch_route_rebinds_a_chat_to_an_account_on_its_own_lane(tmp_path:
     messenger = manager._messenger
     assert isinstance(messenger, RecordingMngrMessenger)
     wait_for(lambda: (first, "Carry on here") in messenger.sent, timeout=5.0)
-    assert messenger.sent == [
+    assert [(agent, text.split("\n", 1)[0]) for agent, text in messenger.sent] == [
         (first, "/model sonnet[1m]"),
         (first, "/effort medium"),
         (first, "/fast off"),
+        (first, "<account-switch-note>"),
         (first, "Carry on here"),
     ]
     # The chat still reads its transcript, now from the new account's folder.
@@ -8875,6 +8882,109 @@ def test_the_owners_messages_are_never_prefixed_and_only_a_pages_are_annotated(
         ("user:user-owner-9c21", text_sha256("two")),
         ("owner", text_sha256("three")),
     ]
+
+
+def test_the_build_app_request_reaches_the_agent_behind_the_block_that_asks_for_its_reply(
+    app: Flask, messenger: RecordingMngrMessenger
+) -> None:
+    """The checklist's request, typed or sent from outside a chat page, goes behind the block; any other words go as
+    they are. A page's send is annotated with the text as delivered, which is what the transcript records."""
+    agent_id = "agent-00000000000000000000000000000036"
+    seed_agent_state(state_of(app).agent_manager, agent_id, name="Chat-36")
+    client = app.test_client()
+
+    client.post(
+        f"/api/chats/{agent_id}/message",
+        json={"message": BUILD_APP_REQUEST_TEXT, "message_id": "m-1"},
+        headers=_identity_header(_OWNER_ACCOUNT),
+    )
+    client.post(f"/api/chats/{agent_id}/message", json={"message": "Can you help me build an app? A todo list."})
+    client.post(
+        "/api/chats/intake",
+        json={"message": BUILD_APP_REQUEST_TEXT, "target": "chat", "chat_id": agent_id, "is_delivery_awaited": True},
+    )
+
+    delivered = f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"
+    assert messenger.sent == [
+        (agent_id, delivered),
+        (agent_id, "Can you help me build an app? A todo list."),
+        (agent_id, delivered),
+    ]
+    (annotation,) = state_of(app).authors.annotations(ChatId(agent_id))
+    assert (annotation.message_id, annotation.text_sha256) == ("m-1", text_sha256(delivered))
+
+
+def test_a_visitors_build_app_request_reaches_the_agent_prefixed_ahead_of_the_block(
+    app: Flask, messenger: RecordingMngrMessenger
+) -> None:
+    """The page reads the words behind the prefix, so the block follows it, and the annotation that names the visitor
+    hashes the whole of what was delivered."""
+    agent_id = "agent-00000000000000000000000000000037"
+    seed_agent_state(state_of(app).agent_manager, agent_id, name="Chat-37")
+    client = app.test_client()
+
+    client.post(
+        f"/api/chats/{agent_id}/message",
+        json={"message": BUILD_APP_REQUEST_TEXT, "message_id": "m-1"},
+        headers=_identity_header(_VISITOR),
+    )
+
+    delivered = f"[from: bob] {BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"
+    assert messenger.sent == [(agent_id, delivered)]
+    (annotation,) = state_of(app).authors.annotations(ChatId(agent_id))
+    assert (str(annotation.author), annotation.text_sha256) == (_VISITOR_KEY, text_sha256(delivered))
+
+
+def test_a_build_app_request_held_for_a_chat_being_created_is_listed_as_its_words() -> None:
+    """The agent the chat gets is handed the block; every page is shown the request's words alone."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    manager, client = _creating_chat_and_client(chat_id)
+
+    client.post(f"/api/chats/{chat_id}/message", json={"message": BUILD_APP_REQUEST_TEXT, "message_id": "m-1"})
+
+    proto = manager.get_provisional_chat(chat_id)
+    assert proto is not None
+    assert [held.text for held in proto.held_sends] == [f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"]
+    (shown,) = manager.get_provisional_chats_as_shown()
+    replayed = provisional_chat_created_message(shown)
+    assert [{key: held[key] for key in ("text", "display", "display_body")} for held in replayed["held_sends"]] == [
+        {
+            "text": f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}",
+            "display": DisplayKind.PROMPT_WITH_CONTEXT.value,
+            "display_body": BUILD_APP_REQUEST_TEXT,
+        }
+    ]
+
+
+def test_stop_hands_a_held_build_app_request_back_to_the_composer_as_its_words() -> None:
+    """The agent would have been handed the block; the composer gets the words the user sent."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    _manager, client = _creating_chat_and_client(chat_id)
+    client.post(f"/api/chats/{chat_id}/message", json={"message": "first", "message_id": "m-1"})
+    client.post(f"/api/chats/{chat_id}/message", json={"message": BUILD_APP_REQUEST_TEXT, "message_id": "m-2"})
+
+    response = client.post(f"/api/chats/{chat_id}/drain-to-composer")
+
+    assert response.get_json() == {"block": f"first\n{BUILD_APP_REQUEST_TEXT}"}
+
+
+@pytest.mark.parametrize("route", ["drain-to-composer", "shoulder-tap-atomic"])
+def test_a_queued_build_app_request_handed_back_to_the_composer_comes_back_as_its_words(
+    tmp_path: Path, route: str
+) -> None:
+    """Stop's interrupt and a shoulder tap whose resend failed both hand the queue back for the composer."""
+    agent_id = "codex-agent-11"
+    agent_info = _model_agent_info(agent_id, tmp_path, harness=HarnessType.CODEX)
+    queue = f"fix the header\n{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"
+    ledger = _FakeCodexLedger(interrupt_block=queue, tap_returned_block=queue)
+    client = _codex_client(agent_info)
+    with (
+        patch("imbue.chat.server._find_active_agent", return_value=agent_info),
+        patch.object(AgentManager, "get_or_create_session", return_value=_codex_session_over(ledger)),
+    ):
+        response = client.post(f"/api/chats/{agent_id}/{route}")
+
+    assert response.get_json()["block"] == f"fix the header\n{BUILD_APP_REQUEST_TEXT}"
 
 
 def test_a_visitors_send_to_a_chat_the_app_does_not_know_is_refused_with_nothing_written(app: Flask) -> None:

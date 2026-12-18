@@ -168,6 +168,7 @@ import {
   activeFocusedWindowId,
   activePlacements,
   appByName,
+  appsShowingMessage,
   avatarPinnedEntryOf,
   desktopById,
   detachedWindowsOf,
@@ -535,6 +536,9 @@ export interface PageDriver {
   ownsCloseChord(windowId: string): boolean;
   /** Send every page that has loaded its handshake again, for a change it carries. */
   greetAll(): void;
+  /** The shell is showing a page by itself, in a window of one of ``apps``; ``shown`` settles with the windows that
+   *  show it. */
+  leaveKeyboardWhileShowing(apps: ReadonlySet<string>, shown: Promise<readonly string[]>): void;
 }
 
 /** What the shell asks the embedding chrome for when a window is pulled out (the pull-out-window spec). */
@@ -852,6 +856,9 @@ export class DesktopStore {
   /** Where the embedder last said each of its own controls is, in this page's viewport, or null for one it does not
    *  show; a control it has not said of has no entry. */
   private readonly chromeAnchorBoxes = new Map<ShellChromeAnchor, Box | null>();
+  /** Whether the embedder said it held the microphone back from this frame and asks the user for it on a page's
+   *  request; off until it says so, and under one that gave the frame the microphone. */
+  private grantsMicrophoneOnRequest = false;
   /** Whether the embedder takes immersive-mode requests; off until it says so (an older chrome, a plain browser). */
   private canImmerse = false;
   /** Immersive mode while the chrome says it is on; never persisted (the integration spec, S4). */
@@ -1420,6 +1427,19 @@ export class DesktopStore {
     if (known !== undefined && isSameBox(known, box)) return;
     this.chromeAnchorBoxes.set(anchor, box);
     this.deps.redraw();
+  }
+
+  /** Whether the embedder said it grants the microphone on request, which each page is told in its handshake. */
+  getGrantsMicrophoneOnRequest(): boolean {
+    return this.grantsMicrophoneOnRequest;
+  }
+
+  /** The embedder said whether it held the microphone back from this frame (``minds:embedder-capabilities``). It says
+   *  so after the pages may have loaded, so a change is handed to every page in a fresh handshake. */
+  setGrantsMicrophoneOnRequest(grantsMicrophoneOnRequest: boolean): void {
+    if (this.grantsMicrophoneOnRequest === grantsMicrophoneOnRequest) return;
+    this.grantsMicrophoneOnRequest = grantsMicrophoneOnRequest;
+    this.pageDriver?.greetAll();
   }
 
   /** Whether the embedder can take the app window immersive for a window of this desktop. */
@@ -2932,11 +2952,14 @@ export class DesktopStore {
    *  the relay), or in a solo shell (which leaves the desktop's arrangement to the client's main window). Nobody
    *  asked for the page by hand, so a relay that fails is logged and the user is told nothing, and the shell starts
    *  an app that is stopped before it shows the page: with no click waiting on an answer, the window can wait for
-   *  the app instead of coming up on its loading page. */
+   *  the app instead of coming up on its loading page. For the same reason the page layer leaves the keyboard with
+   *  whatever holds it as the window comes in front, so somebody typing keeps typing. */
   async showRegisteredPage(type: string): Promise<void> {
     if (isPreviewShell() || this.soloWindowId !== null || !isEmbedderMessageHandled(this.state, type)) return;
+    const relay = this.relayMessage({ type }, SHELL_SENDER, true);
+    this.pageDriver?.leaveKeyboardWhileShowing(appsShowingMessage(this.state, type), relay.then(shownWindowIds));
     try {
-      await this.relayMessage({ type }, SHELL_SENDER, true);
+      await relay;
     } catch (error) {
       console.warn(`[si] could not show the page registered for ${type}`, error);
     }
@@ -5036,4 +5059,9 @@ function undeliveredAppOf(error: unknown): string | null {
     if (typeof app === "string" && typeof detail === "string" && detail !== "") return app;
   }
   return null;
+}
+
+/** The windows a relay's ``show`` handlers put on screen. */
+function shownWindowIds(relay: MessageRelay): string[] {
+  return relay.deliveries.flatMap((delivery) => (delivery.window_id === null ? [] : [delivery.window_id]));
 }

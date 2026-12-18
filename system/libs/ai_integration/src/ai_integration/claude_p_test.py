@@ -33,6 +33,7 @@ def test_completion_argv_disables_tools_and_sets_system() -> None:
     assert argv[argv.index("--system-prompt") + 1] == "You are a classifier."
     # tools="" is the meaningful "disable every tool" value and must be emitted.
     assert argv[argv.index("--tools") + 1] == ""
+    assert "--strict-mcp-config" in argv
     assert "--append-system-prompt" not in argv
     assert "--permission-mode" not in argv
 
@@ -54,6 +55,7 @@ def test_task_argv_keeps_tools_and_sets_permission_mode() -> None:
     )
     # tools=None leaves the flag off entirely, inheriting the default tool set.
     assert "--tools" not in argv
+    assert "--strict-mcp-config" not in argv
     assert argv[argv.index("--append-system-prompt") + 1] == "Only touch data/."
     assert argv[argv.index("--permission-mode") + 1] == "bypassPermissions"
     assert "--system-prompt" not in argv
@@ -683,10 +685,10 @@ def test_credentials_read_the_named_account_not_claude_config_dir(
     assert creds.api_key == "sk-named-key"
 
 
-# Stands in for claude: reports its working directory, argv and MAX_THINKING_TOKENS as the result text.
+# Stands in for claude: reports its working directory, argv and two environment variables as the result text.
 _STUB_CLAUDE_REPORTING_ITS_RUN = """#!/usr/bin/env python3
 import json, os, sys
-observed = {"cwd": os.getcwd(), "argv": sys.argv[1:], "max_thinking_tokens": os.environ.get("MAX_THINKING_TOKENS")}
+observed = {"cwd": os.getcwd(), "argv": sys.argv[1:], "max_thinking_tokens": os.environ.get("MAX_THINKING_TOKENS"), "claudeai_mcp_servers": os.environ.get("ENABLE_CLAUDEAI_MCP_SERVERS")}
 print(json.dumps({"subtype": "success", "result": json.dumps(observed), "total_cost_usd": 0}))
 """
 
@@ -764,7 +766,7 @@ def _completion_observed_by_claude(
     return json.loads(result.text)
 
 
-def test_completion_argv_on_an_account_is_the_one_its_callers_have_always_run(
+def test_completion_argv_on_an_account_names_every_flag_in_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     observed = _completion_observed_by_claude(tmp_path, monkeypatch)
@@ -777,8 +779,19 @@ def test_completion_argv_on_an_account_is_the_one_its_callers_have_always_run(
         "claude-haiku-4-5",
         "--tools",
         "",
+        "--strict-mcp-config",
         "--no-session-persistence",
     ]
+
+
+def test_completion_turns_the_accounts_claudeai_connectors_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ENABLE_CLAUDEAI_MCP_SERVERS", "true")
+
+    observed = _completion_observed_by_claude(tmp_path, monkeypatch)
+
+    assert observed["claudeai_mcp_servers"] == "false"
 
 
 def test_completion_on_the_accounts_default_model_names_none(

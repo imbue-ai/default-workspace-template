@@ -13,7 +13,8 @@ folder. SKILL.md has the summary table.
 
 - **Claude plan, long-lived token, Console sign-in**: `claude -p` with
   `CLAUDE_CONFIG_DIR` set to the account folder. `complete()` disables every
-  tool, replaces the system prompt with `system` and runs from an empty
+  tool, loads no MCP server (the claude.ai connectors of a plan sign-in
+  included), replaces the system prompt with `system` and runs from an empty
   directory; `run_task()` bypasses permission prompts in `cwd`. Default model:
   `DEFAULT_ANTHROPIC_MODEL`.
 - **API key**: `complete()` calls litellm with the key (and its proxy base
@@ -29,9 +30,12 @@ folder. SKILL.md has the summary table.
 
 - **ChatGPT plan**: `codex exec` with `CODEX_HOME` set to the account folder.
   `complete()` runs from an empty directory in a read-only sandbox, with the
-  account's config and rules ignored. It is still an agent that can run
-  commands that read files, and `system` only leads the prompt. Default model:
-  the account's own (`result.model` is `None`).
+  account's config and rules ignored, `system` in place of codex's own
+  instructions (`model_instructions_file`), and every tool that acts switched
+  off: the shell, file edits, images, web search, and the connectors and
+  plugins of the ChatGPT account. A turn that tries one anyway gets an error
+  back and answers in text. Default model: the account's own (`result.model`
+  is `None`).
 - **API key**: `complete()` calls litellm (default `DEFAULT_OPENAI_API_MODEL`);
   `run_task()` runs `codex exec` on the key, which reports no cost. Both send
   the key to the endpoint the account folder's `config.toml` names as
@@ -64,9 +68,11 @@ so `system` (or `instructions`) leads the prompt.
 
 - `complete()` on a sign-in runs from an empty directory with session settings
   that pin agy's Default mode and ask for approval of every command and file
-  edit, which no one is there to give. It is still an agent turn: agy has no tools-off
-  option, and tools that need no approval (such as reading web pages, where
-  agy's own permission settings allow it) stay available.
+  edit, which no one is there to give: a turn that tries one ends there, and
+  the call raises `ProviderCallError` when it leaves no answer. A sub-agent
+  the turn starts is refused the same way. agy has no tools-off option, and
+  its web search needs no approval, so that one tool stays; it runs on
+  Google's side.
 - `run_task()` approves every tool (`--dangerously-skip-permissions`) in
   `cwd`. agy will not take a folder with a dot-prefixed path segment as its
   project, so for such a `cwd` the library runs it from a link under `/tmp`.

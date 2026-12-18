@@ -133,13 +133,15 @@ is "A dropped idea", below, followed by a new build from the skill's step 1.
 
 `go-real` is the whole join: it merges the worker's build into this checkout,
 deletes the sketch's two scripts, restarts the app, and checks that the page
-loads on the real routes with no script error and no failed request. Do not
-check the app yourself first.
+loads on the real routes with no script error and no failed request; only
+then does it delete the manifest's `internal` line, which kept the sketch off
+every launcher, desktop and share surface. Do not check the app yourself
+first.
 
 When the check fails, `go-real` says what failed, the sketch is back on its
-own scripts, and the window still says the app is being finalized. The
-worker's routes are now in this checkout. Fix what the check named here (the
-page's call, or the route), commit, and run `go-real` again.
+own scripts and still hidden, and the window still says the app is being
+finalized. The worker's routes are now in this checkout. Fix what the check
+named here (the page's call, or the route), commit, and run `go-real` again.
 
 ## Held or not
 
