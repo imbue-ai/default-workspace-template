@@ -101,7 +101,7 @@ TOKEN_FILE_RELATIVE_PATH: Final[Path] = Path("system") / "api-token"
 
 # Where the datalib skill's scripts/install_datalib.sh links the pinned binaries: under the home
 # that holds the workspace, which the install script also derives from its own location rather than
-# from $HOME (an agent's shell has HOME=/root). An absolute path: supervised programs do not have
+# from $HOME (an agent's shell can have another HOME). An absolute path: supervised programs do not have
 # that bin directory on PATH.
 WORKSPACE_HOME: Final[Path] = Path(__file__).resolve().parents[3].parent
 DATALIB_HTTP_PATH: Final[Path] = WORKSPACE_HOME / ".local" / "bin" / "datalib-http"
