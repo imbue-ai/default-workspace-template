@@ -175,7 +175,8 @@ pass follow this one.
 Once nothing more will start tonight, read `references/summary.md` before you
 write anything: it sets the summary's shape, puts what needs the user first,
 and says what stays out. The summary tells only what this run did; what an
-earlier run did, and told, is not news again. A run with nothing on it has no
+earlier run did, and told, is not news again. A run where nothing reaches the
+summary (nothing needs the user and nothing goes under "Overnight") has no
 news: its summary is one line saying all is well, naming nothing an earlier
 run did, with no notification.
 
