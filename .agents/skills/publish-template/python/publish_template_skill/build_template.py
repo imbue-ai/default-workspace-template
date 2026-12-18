@@ -290,8 +290,12 @@ def reset_to(repo: Path, ref: str) -> None:
 
 def overlay(stage: Path, repo: Path) -> None:
     # The trailing slash merges the stage's CONTENTS into the repo, so apps/foo lands at
-    # apps/foo even when apps/ already exists on the base.
-    subprocess.run(["rsync", "-a", f"{stage}/", f"{repo}/"], check=True)
+    # apps/foo even when apps/ already exists on the base. --ignore-times copies every
+    # file: rsync's quick check would skip a staged file whose size and modification
+    # time match the one the reset just wrote, and an update's base holds the same paths.
+    subprocess.run(
+        ["rsync", "-a", "--ignore-times", f"{stage}/", f"{repo}/"], check=True
+    )
 
 
 def scan_for_secrets(scan_script: Path, stage: Path) -> None:
@@ -687,7 +691,7 @@ def assemble(request: AssemblyRequest, repo: Path, live: Path | None) -> None:
             1, f"build_template: {e}; aborting before touching the worktree"
         ) from e
 
-    with _scratch() as (stage, tools):
+    with scratch_directories() as (stage, tools):
         scan_script = snapshot_scan_tools(tools)
         # The manifest this publish overrides: its identity plus [origin] become the
         # newest lineage entry, and its own lineage carries through ahead of that.
@@ -799,7 +803,7 @@ def assemble(request: AssemblyRequest, repo: Path, live: Path | None) -> None:
 
 
 @contextmanager
-def _scratch() -> Iterator[tuple[Path, Path]]:
+def scratch_directories() -> Iterator[tuple[Path, Path]]:
     with tempfile.TemporaryDirectory() as stage, tempfile.TemporaryDirectory() as tools:
         yield Path(stage), Path(tools)
 

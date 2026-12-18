@@ -301,12 +301,11 @@ that implements the update: a `launch-task` sub-agent on its own worktree
 (`mngr/<slug>`). Per `launch-task`, the whole delegation is ONE step in your
 timeline.
 
-**There is no `build_template.py --update` mode** -- the assembly script only
-knows how to reset to `BASE_REF` and regenerate everything, which is exactly what
-an update must NOT do. So the worker performs the re-assembly with explicit git
-steps (mirroring `build_template.py`'s mechanics -- stage-before-reset,
-`read-tree`/`clean`, `rsync` overlay, hard secret scan, boot smoke-check, single
-`commit-tree`) but with the reset target and the overlay set changed.
+The worker assembles the update with `build_update.py`, the update counterpart of
+the first publish's `build_template.py`: it resets its worktree to the published
+tip (never `BASE_REF`), lays only the approved changes over it, runs the hard
+secret scan and the boot smoke-check, and commits. It never regenerates the
+manifest or thumbnail.
 
 **3a. Hand the worker the published tip while keeping it OFFLINE.** The worker
 must assemble from the published tip's tree, but -- like `build_template.py` --
@@ -322,19 +321,13 @@ git tag -d "_pub-tip-<slug>"
 ```
 
 Doing the fetch + integrity check in the lead (§2, in chat) and handing the tip
-over as a frozen bundle is deliberate: it keeps the worker offline (matching
-`build_template.py`'s no-fetch invariant), keeps all user-facing GitHub auth
+over as a frozen bundle is deliberate: it keeps the worker offline (the
+assembly fetches nothing), keeps all user-facing GitHub auth
 in the lead (matching `publish-template`), and lets divergence (§2b) be
 surfaced in chat rather than discovered deep inside the worker.
 
-**3b. Commit pending `/home/user/workspace` work, then write the task file and launch.** (`mngr
-create` refuses a dirty tree; commit -- never stash.) Substitute the real values:
-the slug, repo URL, `PUBLISHED_TIP` sha, the user-confirmed changed paths as a
-`--name-status` delta (added / modified / deleted, scoped to what the user
-approved in §2e, plus any newly-added path), the `exclude` list and
-`modification_rules` from §2c, the new version `v(n+1)`, and a one-line
-description of what changed for the changelog entry.
-
+**3b. Commit pending `/home/user/workspace` work, then write the delta and task
+files and launch.** (`mngr create` refuses a dirty tree; commit -- never stash.)
 Once the tree is committed, and before launching, capture the commit the worker
 is cut from -- §8 records it as the anchor the next update diffs from, so take it
 now, before the workspace moves on:
@@ -343,15 +336,23 @@ now, before the workspace moves on:
 SOURCE_SHA="$(git rev-parse HEAD)"
 ```
 
-Set `source_artifacts_dir: data/.tasks/launch-task/<slug>` in the task frontmatter so
-the bundle is pushed to the worker. The task body directs the worker to:
+Write the approved changes to `data/.tasks/launch-task/<slug>/delta.txt`, one
+`git diff --name-status --no-renames` line each (`A`, `M` or `D`, a tab, the
+path), scoped to what the user approved in §2e plus any newly-added path (as an
+`A` line). Then write the task file, substituting the slug, repo URL,
+`PUBLISHED_TIP` sha, the `exclude` list and `modification_rules` from §2c, the
+new version `v(n+1)`, and a one-line description of what changed for the
+changelog entry. Set `source_artifacts_dir: data/.tasks/launch-task/<slug>` in
+its frontmatter so the bundle and the delta are pushed to the worker. The task
+body directs the worker to:
 
 1. **Parse the frontmatter FIRST** (`LEAD_AGENT` / `LEAD_WORK_DIR` /
    `FINISH_REPORT_PATH`) per `.agents/shared/references/worker-reporting.md`,
    from the exact task-file path `data/.tasks/launch-task/<slug>/task.md` --
-   before any reset that could remove the task file, and set
-   `LEAD_ROOT="${LEAD_WORK_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")}"`
-   and `PT="$LEAD_ROOT/.agents/skills/publish-template/scripts"`
+   before the reset removes the task file, and set
+   `LEAD_ROOT="${LEAD_WORK_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")}"`,
+   `PT="$LEAD_ROOT/.agents/skills/publish-template/scripts"` and
+   `PTM="$LEAD_ROOT/.agents/skills/publish-template/python/publish_template_skill"`
    -- the publishing workspace's copy of the shared tools, used in every step
    below. Note these values: every command runs in a fresh shell and the reset
    removes the task file, so set the ones a command uses at its start. Deliver
@@ -359,62 +360,25 @@ the bundle is pushed to the worker. The task body directs the worker to:
    `references/assembly-worker.md` does and for the same reason: the reset leaves
    your checkout at the published tip, whose launcher may predate the `report`
    subcommand.
-2. **Load the published tip from the bundle** and confirm it matches the expected
-   sha (objects only; no network):
+2. **Assemble the update**, from the worktree root (exit codes as in
+   `publish-template`'s `references/failures.md`, plus 5 for a bundle that does
+   not hold the published tip; on any non-zero exit report `stuck` with the
+   code and stderr verbatim):
    ```bash
-   git fetch data/.tasks/launch-task/<slug>/published-tip.bundle "refs/tags/_pub-tip-<slug>:refs/tags/_pub-tip-<slug>"
-   test "$(git rev-parse refs/tags/_pub-tip-<slug>)" = "<PUBLISHED_TIP>"   # abort if not
+   uv run --no-sync --project "$LEAD_ROOT" "$PTM/build_update.py" \
+       --slug <slug> --published-tip <PUBLISHED_TIP> \
+       --bundle data/.tasks/launch-task/<slug>/published-tip.bundle \
+       --delta data/.tasks/launch-task/<slug>/delta.txt
    ```
-3. **Stage the approved changed paths BEFORE resetting** (the reset removes the
-   current-source versions from the worktree, exactly as `build_template.py`
-   stages includes first): `rsync -aR` every ADDED/MODIFIED approved path (from
-   the current-HEAD checkout) into a stage dir. Enumerate individual files even
-   when the user approved a whole directory. Record the DELETED approved paths
-   as a list.
-4. **Reset the worktree to the PUBLISHED TIP -- never `BASE_REF`.** Confirm you
-   are in the throwaway worktree before you run it. `clean -fdxq` deletes
-   untracked AND gitignored files, so these two lines in the live workspace
-   destroy `data/`, `.mngr/`, and the secrets. `build_template.py` refuses that
-   outright; here nothing does, so make the check explicit:
-   ```bash
-   # Must print a path under .git/worktrees/. If it does not, you are in the
-   # live workspace or a main clone -- STOP, do not run the reset.
-   git rev-parse --absolute-git-dir
-   git read-tree -u --reset "<PUBLISHED_TIP>"
-   git clean -fdxq
-   ```
-   This is the line that preserves every hand-crafted thing: the manifest prose,
-   the "## Recipe", the thumbnail SVG, and the adopters'
-   "Adaptation history" are all present in the published tip and are now the
-   working tree.
-5. **Apply the approved delta on top of the published tip, and nothing else.**
-   Overlay the staged added/modified paths (`rsync -a "$STAGE/" "$REPO/"`,
-   root-to-root -- the trailing slash matters, never a nesting copy), and `rm` the
-   recorded deleted paths from the tree. Do NOT touch any path outside the
-   approved set. Then re-apply the recipe: skip anything under an `exclude` entry,
-   and re-apply each `modification_rule` to the freshly-overlaid content (the
-   overlay re-introduces the source's real value -- e.g. a hardcoded channel -- so
-   the rule must re-generalize it, exactly as at first publish; the rules are
-   stored as rules, not values, precisely so they can be replayed here).
-6. **Re-run the hard secret scan over every overlaid/modified path** -- a secret
-   introduced in the source since v(n) can ride in on an updated path just as at
-   first publish:
-   ```bash
-   bash "$PT/scan_secrets.sh" "$STAGE"
-   ```
-   Any finding, scanner error, or missing scanner -> fix or report `stuck`; never
-   commit around it. This stays the authoritative, hard-failing blocker.
-
-7. **Give the snapshot its empty starter ledger.** Run the publishing workspace's
-   writer in the worker's throwaway worktree after the overlay and scan. It also
-   restores the file on tips published without a starter:
-   ```bash
-   git add -A
-   uv run --no-sync --project "$LEAD_ROOT" "$PT/../python/publish_template_skill/snapshot_ledger.py" . "$(git write-tree)"
-   git add -f -- docs/VERSION_HISTORY.md
-   ```
-
-8. **Update the manifest -- append only, never regenerate.** Bump the version
+   The worktree is then the published tip with the approved changes laid over
+   it, committed: every hand-crafted thing (the manifest prose, the thumbnail,
+   the adopters' "Adaptation history") is as published.
+3. **Re-apply the recipe's `modification_rules`** to the overlaid content: the
+   overlay re-introduces the source's real value (a hardcoded channel, say), so
+   each rule must re-generalize it, exactly as at first publish. Then re-scan
+   every file you changed (`bash "$PT/scan_secrets.sh" <each modified file>`);
+   any finding, scanner error, or missing scanner -> fix or report `stuck`.
+4. **Update the manifest -- append only, never regenerate.** Bump the version
    to `v(n+1)` in BOTH `template.md`'s front matter and `template.toml`'s
    `[template].version`; add any newly-approved include path or
    `modification_rule` to the TOML's `[recipe]`; update `[environment]` only if
@@ -427,37 +391,15 @@ the bundle is pushed to the worker. The task body directs the worker to:
    Front matter is YAML: double-quote any value containing a `"`, a `: `, or a
    leading `#`/`&`/`*`/`%`, escaping inner quotes -- matching what
    `build_template.py` emits, or validation fails.
-9. **Boot smoke-check** the result -- validate `system/supervisord.conf` via the
-   supervisor lib (`ServerOptions().realize()` / `process_config()`), NEVER
-   `supervisord -t` (which launches the daemon), the same method
-   `build_template.py` uses. As there, a clean parse is not enough:
-   `configroot.supervisord.process_group_configs` must be non-empty, since every
-   program lives in a `supervisord.conf.d` drop-in and an `[include]` glob that
-   matches nothing yields a valid config with no services. If it fails, report
-   `stuck`. Then run the gate, which must exit 0: it catches a markdown/TOML
-   disagreement introduced by the version bump, a reintroduced FILL-IN block or
-   placeholder thumbnail, an unsafe thumbnail, and an apt package that no longer
-   resolves in the pinned mirror:
+5. **Commit, then run the gate**, which must exit 0: it catches a
+   markdown/TOML disagreement introduced by the version bump, a reintroduced
+   FILL-IN block or placeholder thumbnail, an unsafe thumbnail, and an apt
+   package that no longer resolves in the pinned mirror:
    ```bash
    uv run --no-project --with 'pydantic>=2' python "$PT/validate_template.py" .
    ```
-10. **Mint ONE clean commit parented on the published tip:**
-    ```bash
-    git add -A
-    SNAPSHOT_COMMIT="$(git commit-tree "$(git write-tree)" -p "<PUBLISHED_TIP>" -m "template: <slug> v(n+1)
-
-    Update of the <slug> template on top of the published v(n) snapshot; app-delta re-cut, recipe re-applied.")"
-    git merge-base --is-ancestor "<PUBLISHED_TIP>" "$SNAPSHOT_COMMIT"   # must pass
-    test "$(git rev-list --count "$SNAPSHOT_COMMIT")" -gt 1              # must pass
-    git reset --soft "$SNAPSHOT_COMMIT"
-    ```
-    Parenting on the published tip -- which itself descends from `BASE_REF` -- means
-    the published `main` advances by EXACTLY ONE commit, `merge-base(template,
-    tip)` stays `BASE_REF` (composability preserved), and the mint is a single
-    atomic post-cleanup snapshot: no pre-scan / pre-generalization state ever
-    exists as its own commit.
-11. **Report `done`** with the worktree's absolute path and the branch
-    `mngr/<slug>` -- the lead pushes from there. `git status` must be clean.
+6. **Report `done`** with the worktree's absolute path and the branch
+   `mngr/<slug>` -- the lead pushes from there. `git status` must be clean.
 
 Launch the worker and background-await its report exactly as `publish-template`'s
 step 3 / `launch-task` §2-§4 do. Handle the report per `lead-proxy.md` with the
@@ -471,10 +413,10 @@ nothing.
 
 The worker reports `done` only when: the tree is the published tip plus exactly
 the approved delta (nothing hand-crafted regenerated), the secret scan passed over
-every overlaid/modified path, the boot smoke-check passed, the manifest's
+every overlaid/modified path, the boot smoke-check passed, and the manifest's
 Publication history gained exactly one new `v(n+1)` entry (earlier entries and
-Adaptation history untouched), and the single snapshot commit is parented on the
-published tip. A `stuck` report maps to the same causes as
+Adaptation history untouched). The push mints the one published commit from the
+final tree (§7). A `stuck` report maps to the same causes as
 `publish-template`'s `references/failures.md` (secret scan, boot check) plus: bundle sha mismatch, or
 the published tip could not be loaded -- all "fix the input and relaunch", never
 "publish something smaller".
@@ -580,8 +522,8 @@ the update IS published -- say so, and commit the file rather than re-pushing.
 On a successful push, clean up per `launch-task`: the worker can be destroyed now
 (`create_worker.py destroy --name <slug>`), and the local `mngr/<slug>` branch can
 go (the snapshot commit lives on the remote; the branch's intermediate commits
-were never pushed). Remove the bundle file
-(`data/.tasks/launch-task/<slug>/published-tip.bundle`). No git remote cleanup is
+were never pushed). Remove the bundle and the delta
+(`data/.tasks/launch-task/<slug>/published-tip.bundle` and `delta.txt`). No git remote cleanup is
 needed -- §2a/§7 fetch and push explicit URLs and add no named remote.
 
 If the push failed and you are stopping, leave the worker, `$WT`, and the branch
