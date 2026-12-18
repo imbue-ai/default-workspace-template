@@ -197,11 +197,14 @@ def _get_json(url: str) -> Any:
         return json.loads(response.read())
 
 
-def _post_json(url: str, payload: dict[str, Any]) -> Any:
-    request = urllib.request.Request(
+def _json_post_request(url: str, payload: dict[str, Any]) -> urllib.request.Request:
+    return urllib.request.Request(
         url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST"
     )
-    with urllib.request.urlopen(request, timeout=5) as response:
+
+
+def _post_json(url: str, payload: dict[str, Any]) -> Any:
+    with urllib.request.urlopen(_json_post_request(url, payload), timeout=5) as response:
         return json.loads(response.read())
 
 
@@ -3978,6 +3981,60 @@ def test_the_phone_pill_menu_start_sheet_message_and_a_refused_open(tmp_path: Pa
             phone.locator("[data-phone-home]").tap()
             phone.locator(f'[data-phone-app="{_STUB_APP_NAME}"]').tap()
             expect(phone.locator("[data-toast]")).to_contain_text("the shell is restarting", timeout=10000)
+
+
+def _report_chats_activity(base_url: str, statuses: list[str]) -> None:
+    """Report one chat per status, as the chat app posts what every chat is doing."""
+    chats = [
+        {"chat_id": f"agent-{index}", "title": f"Chat {index}", "status": status, "kind": "agent"}
+        for index, status in enumerate(statuses)
+    ]
+    request = _json_post_request(f"{base_url}/api/chats-activity", {"chats": chats})
+    with urllib.request.urlopen(request, timeout=5) as response:
+        assert response.status == 204
+
+
+def _assert_on_the_avatars_top_right(dot: Locator, avatar: Locator) -> None:
+    """The dot's centre is in the avatar box's top-right quarter, so the dot sits on the avatar's edge."""
+    dot_box = dot.bounding_box()
+    avatar_box = avatar.bounding_box()
+    assert dot_box is not None and avatar_box is not None
+    dot_x = dot_box["x"] + dot_box["width"] / 2
+    dot_y = dot_box["y"] + dot_box["height"] / 2
+    assert avatar_box["x"] + avatar_box["width"] / 2 < dot_x <= avatar_box["x"] + avatar_box["width"]
+    assert avatar_box["y"] <= dot_y < avatar_box["y"] + avatar_box["height"] / 2
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_phone_chat_control_marks_a_chat_that_needs_you_or_failed(tmp_path: Path, page: Page) -> None:
+    """The bar's chat control carries a dot on the avatar while a chat waits on the user (outranking one that stopped
+    on an error), or while one stopped on an error, and its label says which; the dot stays on the avatar with the
+    chat on screen and off it, and goes when no chat needs the user."""
+    with _running_e2e_server(tmp_path, pin=("avatar", "linked", "bar")) as server:
+        pinned = _pinned_window(server.base_url)
+        with _phone_client(page, server) as phone:
+            _phone_shows(phone, pinned["id"])
+            chat = phone.locator("[data-phone-chat]")
+            dot = chat.locator("[data-phone-chat-alert]")
+            expect(dot).to_have_count(0)
+
+            _report_chats_activity(server.base_url, ["error", "attention", "working"])
+            expect(dot).to_have_attribute("data-phone-chat-alert", "needs-you", timeout=10000)
+            expect(chat).to_have_attribute("aria-label", f"Leave {_PINNED_APP_DISPLAY_NAME}: the agent needs you")
+            _assert_on_the_avatars_top_right(dot, chat.locator(".phone-chat-icon"))
+            chat.tap()
+            expect(_phone_pill(phone)).to_have_attribute("data-phone-pill", "home")
+            expect(dot).to_have_attribute("data-phone-chat-alert", "needs-you")
+            _assert_on_the_avatars_top_right(dot, chat.locator(".phone-chat-icon"))
+            expect(chat).to_have_attribute("aria-label", f"Show {_PINNED_APP_DISPLAY_NAME}: the agent needs you")
+
+            _report_chats_activity(server.base_url, ["error", "idle"])
+            expect(dot).to_have_attribute("data-phone-chat-alert", "error", timeout=10000)
+            expect(chat).to_have_attribute("aria-label", f"Show {_PINNED_APP_DISPLAY_NAME}: a chat hit an error")
+
+            _report_chats_activity(server.base_url, ["working", "idle", "stopped"])
+            expect(dot).to_have_count(0, timeout=10000)
+            expect(chat).to_have_attribute("aria-label", f"Show {_PINNED_APP_DISPLAY_NAME}")
 
 
 def _visiting_client(

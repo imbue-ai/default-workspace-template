@@ -966,7 +966,7 @@ Data attributes, never classes, so restyling cannot break a test:
 | `data-avatar-flight` | the agent's character flying from a page into the floating avatar (`shell:avatar-flight`, section 7) |
 | `data-avatar-chooser`, `data-avatar-design="<id>"` | the chooser and its cells |
 | `data-menu-item="float\|move-to-taskbar\|style-plain\|style-avatar\|change-avatar"` | the pinned entry's menu rows |
-| `data-phone-bar`, `data-phone-home`, `data-phone-pill="<window-id>" \| "home"`, `data-phone-count`, `data-phone-chat="shown\|hidden"` | the phone's bar, its home button, the pill (naming what it shows), the pill's window count, and the chat control (saying whether the chat is the page on screen) |
+| `data-phone-bar`, `data-phone-home`, `data-phone-pill="<window-id>" \| "home"`, `data-phone-count`, `data-phone-chat="shown\|hidden"`, `data-phone-chat-alert="needs-you\|error"` | the phone's bar, its home button, the pill (naming what it shows), the pill's window count, the chat control (saying whether the chat is the page on screen), and the dot on its avatar (a chat waiting on the user, else one that stopped on an error) |
 | `data-phone-sheet="windows" \| "start"`, `data-phone-sheet-scrim` | the phone's sheets, and the scrim under each |
 | `data-phone-window-row="<id>"`, `data-phone-window-close="<id>"`, `data-phone-window-menu="<id>"`, `data-phone-close-all`, `data-phone-window-search`, `data-phone-open-something` | the windows sheet's rows, their X and kebab, Close all, the field shown past six windows, and the row that opens the start sheet |
 | `data-phone-start-field` | the start sheet's field |
