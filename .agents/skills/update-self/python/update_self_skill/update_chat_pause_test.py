@@ -587,6 +587,48 @@ def test_a_chat_left_stopped_that_the_user_started_again_is_not_named_as_stopped
     assert fake_agents.notes() == {}
 
 
+def test_an_agent_still_being_created_is_never_paused_and_reads_as_started(
+    tmp_path: Path, fake_agents: FakeAgents, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A stop mid-create would break the create, so neither a pause for memory nor the apply's pause stops an agent
+    mngr is still creating; at the resume, a chat left stopped that reads STARTING is not named as stopped."""
+    fake_agents.set_agents(
+        [
+            *_workspace_agents(),
+            chat("agent-new", "New-chat", "STARTING"),
+            worker("agent-new-tests", "new-tests", "STARTING", lead_agent="agent-busy"),
+        ]
+    )
+    assert _main(tmp_path, "run-status", "start") == 0
+    capsys.readouterr()
+
+    assert _main(tmp_path, "run-status", "stop-chats", "--agent", "New-chat") == 0
+    assert "Nothing to pause" in capsys.readouterr().out
+    assert fake_agents.mngr_verbs() == []
+
+    assert _main(tmp_path, "run-status", "stop-chats", "--agent", "Plan-the-trip") == 0
+    assert _main(tmp_path, "run-status", "stop-chats") == 0
+    assert fake_agents.states()["New-chat"] == "STARTING"
+    assert fake_agents.states()["new-tests"] == "STARTING"
+    assert [entry.id for entry in _record(tmp_path).stopped_agents] == [
+        "agent-idle",
+        "agent-busy",
+        "agent-helper",
+    ]
+
+    fake_agents.set_agents(
+        [
+            {**agent, "state": "STARTING"} if agent["id"] == "agent-idle" else agent
+            for agent in _workspace_agents()
+        ]
+    )
+    capsys.readouterr()
+    assert _main(tmp_path, "run-status", "resume-chats") == 0
+    out = capsys.readouterr().out
+    assert "Left Plan-the-trip as it is" in out
+    assert "Left Plan-the-trip stopped" not in out
+
+
 def test_a_chat_named_for_memory_mid_turn_is_brought_back_like_any_busy_chat(
     tmp_path: Path, fake_agents: FakeAgents
 ) -> None:

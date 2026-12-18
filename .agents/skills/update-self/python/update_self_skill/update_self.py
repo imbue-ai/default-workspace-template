@@ -1436,7 +1436,9 @@ def _cmd_run_status_stop_chats(args: argparse.Namespace) -> int:
         return 1
     if not targets:
         if args.agent:
-            print("Nothing to pause: every agent named is already stopped.")
+            print(
+                "Nothing to pause: every agent named is stopped or still being created."
+            )
         else:
             print("Nothing to pause: no other chat or background agent is busy.")
         _print_problems(routine_problems)
