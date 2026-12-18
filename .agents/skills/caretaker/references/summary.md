@@ -97,7 +97,8 @@ The user can ask about any of these:
 - what you left alone, did not restart or did not add;
 - the weekly note, apart from what `repairs.md` ("The weekly note") says
   reaches the summary;
-- stale tickets you closed and leftovers you tidied;
+- stale tickets you closed and leftovers you tidied (a repair a ticket led
+  to goes in as any repair does);
 - what an earlier run did and told.
 
 ## If you want
