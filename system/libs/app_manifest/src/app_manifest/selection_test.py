@@ -191,6 +191,15 @@ def test_without_the_shells_build_a_skill_whose_python_package_declares_it_build
     ]
 
 
+def test_a_shell_build_declaration_that_is_not_a_boolean_fails_the_selection(workspace: Path) -> None:
+    pyproject = workspace / "system/apps/notes/pyproject.toml"
+    pyproject.write_text(pyproject.read_text() + '\n[tool.app-manifest]\ntests-need-shell-build = "true"\n')
+    commit_everything(workspace, "declare the shell build as a string")
+
+    with pytest.raises(SuiteSelectionError, match="tests-need-shell-build must be true or false"):
+        _select(workspace, ["system/apps/notes/src/notes/core.py"])
+
+
 def test_without_the_shells_build_a_run_that_reaches_no_declaring_package_builds_nothing(
     workspace: Path,
 ) -> None:
