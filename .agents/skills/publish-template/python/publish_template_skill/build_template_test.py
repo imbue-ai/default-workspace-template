@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from update_self_skill.update_ledger import VERSION_HISTORY_STARTER
 
+from publish_template_skill.build_template import reset_to
 from publish_template_skill.publish_testing import (
     REAL_ASSEMBLY_TIMEOUT_SECONDS,
     REPO_ROOT,
@@ -117,7 +118,11 @@ def built_snapshot(tmp_path_factory: pytest.TempPathFactory) -> Path:
     worktree = linked_worktree(source, root)
 
     completed = _assemble(
-        worktree, base_ref, "--include", "docs/VERSION_HISTORY.md", live_workspace=source
+        worktree,
+        base_ref,
+        "--include",
+        "docs/VERSION_HISTORY.md",
+        live_workspace=source,
     )
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
@@ -208,7 +213,9 @@ def test_assembly_reports_a_version_history_failure(tmp_path: Path) -> None:
     ledger = worktree / "docs/VERSION_HISTORY.md"
     ledger.unlink()
     ledger.mkdir()
-    (ledger / "entry.md").write_text("A directory cannot be the version history file.\n")
+    (ledger / "entry.md").write_text(
+        "A directory cannot be the version history file.\n"
+    )
 
     completed = _assemble(
         worktree, base_ref, includes=("system/apps/demo", "docs/VERSION_HISTORY.md")
@@ -292,7 +299,9 @@ def test_an_agent_created_from_a_published_template_can_publish(tmp_path: Path) 
         cwd=source,
     )
     git_at("reset", "-q", "--hard", snapshot, cwd=source)
-    git_at("commit", "-q", "--allow-empty", "-m", "Initial workspace commit", cwd=source)
+    git_at(
+        "commit", "-q", "--allow-empty", "-m", "Initial workspace commit", cwd=source
+    )
     (source / "system/apps/demo/main.py").write_text("x = 30\n")
     git_at("add", "-A", cwd=source)
     git_at("commit", "-qm", "Remix the adopted app", cwd=source)
@@ -392,3 +401,16 @@ def test_the_manifest_records_the_base_and_the_shared_files_the_skills_follow(
             ".agents/shared/references/mine.md",
         ],
     }
+
+
+def test_a_failing_git_step_reports_what_git_said(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The worker reports a failed assembly's stderr verbatim, so git's own reason has
+    to be in it."""
+    source, _ = make_source_repo(tmp_path)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        reset_to(source, "no-such-ref")
+
+    assert "no-such-ref" in capfd.readouterr().err
