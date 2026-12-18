@@ -24,11 +24,13 @@ ENV PATH="/root/.local/bin:$PATH"
 # docker-built images, Lima VMs, and the update apply's live re-run -- gets every
 # global binary from one common script; system/test_provisioner_single_entry.py
 # holds it to that.
-# Copied with its sibling _provision_guard.sh (which setup_system.sh sources
-# via `dirname "$0"`) and those installers (which it invokes the same way) and
-# nothing else, so this expensive, stable layer caches against these scripts +
-# pinned versions, not application source. Each installer is the single source
-# of truth for its version pin and per-arch sha256s, and stays installed under
+# Copied with its siblings _provision_guard.sh and _download.sh (which
+# setup_system.sh sources via `dirname "$0"`) and those installers (which it
+# invokes the same way) and nothing else, so this expensive, stable layer
+# caches against these scripts + pinned versions, not application source.
+# Each installer is the single source of truth for its version pin and
+# per-arch sha256s (but Claude Code's: setup_system.sh pins its version and the
+# release manifest lists its sha256s), and stays installed under
 # /usr/local/bin/default-workspace-template-install-* so it is runnable by hand
 # if a binary ever goes missing (the scan gate's error names its command).
 # Caching tradeoff: a pin bump in any installer rebuilds the whole
@@ -47,12 +49,14 @@ RUN chmod +x /usr/local/bin/default-workspace-template-write-apt-sources \
 
 COPY system/scripts/setup_system.sh /usr/local/bin/default-workspace-template-setup-system
 COPY system/scripts/_provision_guard.sh /usr/local/bin/_provision_guard.sh
+COPY system/scripts/_download.sh /usr/local/bin/_download.sh
+COPY system/scripts/install_claude_code.sh /usr/local/bin/default-workspace-template-install-claude-code
 COPY system/scripts/install_secret_scanners.sh /usr/local/bin/default-workspace-template-install-secret-scanners
 COPY system/scripts/agy_install.sh /usr/local/bin/default-workspace-template-install-agy
 COPY system/scripts/install_grok.sh /usr/local/bin/default-workspace-template-install-grok
 COPY system/scripts/install_earlyoom.sh /usr/local/bin/default-workspace-template-install-earlyoom
 COPY system/scripts/install_agent_plugins.sh /usr/local/bin/default-workspace-template-install-agent-plugins
-RUN chmod +x /usr/local/bin/default-workspace-template-setup-system /usr/local/bin/default-workspace-template-install-secret-scanners /usr/local/bin/default-workspace-template-install-agy /usr/local/bin/default-workspace-template-install-grok /usr/local/bin/default-workspace-template-install-earlyoom /usr/local/bin/default-workspace-template-install-agent-plugins && default-workspace-template-setup-system
+RUN chmod +x /usr/local/bin/default-workspace-template-setup-system /usr/local/bin/default-workspace-template-install-claude-code /usr/local/bin/default-workspace-template-install-secret-scanners /usr/local/bin/default-workspace-template-install-agy /usr/local/bin/default-workspace-template-install-grok /usr/local/bin/default-workspace-template-install-earlyoom /usr/local/bin/default-workspace-template-install-agent-plugins && default-workspace-template-setup-system
 
 # /var/cache/user is the off-volume cache target, pinned via ENV so BOTH the
 # build layers below (dependency pre-warm) and the runtime container cache to

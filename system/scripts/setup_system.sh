@@ -27,6 +27,10 @@ export UV_PYTHON=3.12
 . "$(dirname "$0")/_provision_guard.sh"
 provision_skip_if_done setup_system
 
+# Every download below goes through `download` (see _download.sh), which
+# retries an upstream's transient failures.
+. "$(dirname "$0")/_download.sh"
+
 # Pin all apt operations to the committed archive snapshot timestamp before the
 # first apt-get below. Idempotent: the docker build already ran this (the image
 # carries the pinned sources); lima/modal VMs get their sources pinned here.
@@ -64,11 +68,6 @@ provision_drop_inherited_pins
 : "${LATCHKEY_VERSION:=3.33.2}"
 : "${RESTIC_VERSION:=0.18.1}"
 
-# Shared curl flags for the pinned-binary downloads below. --retry-all-errors
-# also retries a mid-transfer drop (curl exit 56), which plain --retry does not
-# cover.
-CURL_RETRY=(--retry 5 --retry-all-errors --retry-delay 2)
-
 # Install a downloaded binary atomically: fetch to a temp file beside the target,
 # then rename(2) it into place. A plain `curl -o <dest>` truncates <dest> in
 # place, which fails with ETXTBSY when <dest> is a currently-running executable --
@@ -83,7 +82,7 @@ install_downloaded_binary() {
     _url="$1"
     _dest="$2"
     _tmp="$(mktemp "${_dest}.XXXXXX")"
-    curl -fsSL "${CURL_RETRY[@]}" "$_url" -o "$_tmp"
+    download "$_url" "$_tmp"
     chmod 0755 "$_tmp"
     mv -f "$_tmp" "$_dest"
 }
@@ -144,7 +143,7 @@ case "${restic_arch}" in
     aarch64) restic_goarch="arm64"; restic_sha256="87f53fddde38764095e9c058a3b31834052c37e5826d2acf34e18923c006bd45" ;;
     *) echo "Unsupported architecture for restic: ${restic_arch}" >&2; exit 1 ;;
 esac
-curl -fsSL "${CURL_RETRY[@]}" "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${restic_goarch}.bz2" -o /tmp/restic.bz2
+download "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${restic_goarch}.bz2" /tmp/restic.bz2
 echo "${restic_sha256}  /tmp/restic.bz2" | sha256sum -c -
 # Decompress-then-rename, the same motion as install_downloaded_binary (which
 # cannot be used directly because of the bunzip2 step): a plain `bunzip2 -c >
@@ -173,7 +172,7 @@ case "${gh_arch}" in
     aarch64) gh_goarch="arm64"; gh_sha256="06f86ec7103d41993b76cd78072f43595c34aaa56506d971d9860e67140bf909" ;;
     *) echo "Unsupported architecture for gh: ${gh_arch}" >&2; exit 1 ;;
 esac
-curl -fsSL "${CURL_RETRY[@]}" "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${gh_goarch}.tar.gz" -o /tmp/gh.tar.gz
+download "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${gh_goarch}.tar.gz" /tmp/gh.tar.gz
 echo "${gh_sha256}  /tmp/gh.tar.gz" | sha256sum -c -
 tar -xzf /tmp/gh.tar.gz -C /tmp "gh_${GH_VERSION}_linux_${gh_goarch}/bin/gh"
 mv -f "/tmp/gh_${GH_VERSION}_linux_${gh_goarch}/bin/gh" /usr/local/bin/gh
@@ -190,7 +189,7 @@ case "${caddy_arch}" in
     aarch64) caddy_goarch="arm64"; caddy_sha256="52d42ae12b3462097e9868da6dfed3c9648ae12edd3b3638102312af84cb6904" ;;
     *) echo "Unsupported architecture for caddy: ${caddy_arch}" >&2; exit 1 ;;
 esac
-curl -fsSL "${CURL_RETRY[@]}" "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_${caddy_goarch}.tar.gz" -o /tmp/caddy.tar.gz
+download "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_${caddy_goarch}.tar.gz" /tmp/caddy.tar.gz
 echo "${caddy_sha256}  /tmp/caddy.tar.gz" | sha256sum -c -
 tar -xzf /tmp/caddy.tar.gz -C /tmp caddy
 mv -f /tmp/caddy /usr/local/bin/caddy
@@ -203,7 +202,7 @@ case "${frp_arch}" in
     aarch64) frp_goarch="arm64"; frp_sha256="3990f396a9a490ee7f0e5f355287750ed41520064ed999eab443b5e9a78d773d" ;;
     *) echo "Unsupported architecture for frp: ${frp_arch}" >&2; exit 1 ;;
 esac
-curl -fsSL "${CURL_RETRY[@]}" "https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}/frp_${FRP_VERSION}_linux_${frp_goarch}.tar.gz" -o /tmp/frp.tar.gz
+download "https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}/frp_${FRP_VERSION}_linux_${frp_goarch}.tar.gz" /tmp/frp.tar.gz
 echo "${frp_sha256}  /tmp/frp.tar.gz" | sha256sum -c -
 tar -xzf /tmp/frp.tar.gz -C /tmp "frp_${FRP_VERSION}_linux_${frp_goarch}/frpc"
 mv -f "/tmp/frp_${FRP_VERSION}_linux_${frp_goarch}/frpc" /usr/local/bin/frpc
@@ -211,7 +210,9 @@ chmod 0755 /usr/local/bin/frpc
 rm -rf /tmp/frp.tar.gz "/tmp/frp_${FRP_VERSION}_linux_${frp_goarch}"
 
 # uv (pinned). Installs to /root/.local/bin.
-curl -LsSf "${CURL_RETRY[@]}" "https://astral.sh/uv/${UV_VERSION}/install.sh" | sh
+download "https://astral.sh/uv/${UV_VERSION}/install.sh" /tmp/uv-install.sh
+sh /tmp/uv-install.sh
+rm -f /tmp/uv-install.sh
 export PATH="/root/.local/bin:$PATH"
 
 # Make /root/.local/bin discoverable in login and interactive shells. The docker
@@ -231,8 +232,11 @@ if ! grep -qF "$mngr_host_env" /root/.bashrc 2>/dev/null; then
 fi
 
 # Claude Code CLI (pinned; the provisioning-time version check expects this exact version).
-curl -fsSL "${CURL_RETRY[@]}" https://claude.ai/install.sh > /tmp/install_claude.sh
-bash /tmp/install_claude.sh "${CLAUDE_CODE_VERSION}"
+if [ -f "$sources_dir/install_claude_code.sh" ]; then
+    bash "$sources_dir/install_claude_code.sh" "${CLAUDE_CODE_VERSION}"
+else
+    bash "$sources_dir/default-workspace-template-install-claude-code" "${CLAUDE_CODE_VERSION}"
+fi
 test -x /root/.local/bin/claude
 # Fail the build/provision right here on a pin mismatch. mngr's own runtime
 # version check only warns (version_mismatch = "WARN" in .mngr/settings.toml)
@@ -255,7 +259,7 @@ case "${node_arch}" in
     aarch64) node_goarch="arm64"; node_sha256="33c37be234ba8bee041961047b19160f4d7d0f164e8e246f78bdd10feff148b3" ;;
     *) echo "Unsupported architecture for node: ${node_arch}" >&2; exit 1 ;;
 esac
-curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${node_goarch}.tar.gz" -o /tmp/node.tar.gz
+download "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${node_goarch}.tar.gz" /tmp/node.tar.gz
 echo "${node_sha256}  /tmp/node.tar.gz" | sha256sum -c -
 # --strip-components=1 lands bin/node, bin/npm, bin/npx, lib/node_modules under /usr/local.
 # Extracting over an older Node leaves the old npm's files beside the new
@@ -291,7 +295,9 @@ fi
 # agent_types.opencode.version in .mngr/settings.toml. Its installer reads
 # VERSION and hardcodes $HOME/.opencode/bin, which is NOT on PATH, so symlink the
 # binary into /usr/local/bin like the other downloaded tools.
-curl -fsSL https://opencode.ai/install | VERSION="${OPENCODE_VERSION}" bash
+download https://opencode.ai/install /tmp/opencode-install.sh
+VERSION="${OPENCODE_VERSION}" bash /tmp/opencode-install.sh
+rm -f /tmp/opencode-install.sh
 ln -sf "$HOME/.opencode/bin/opencode" /usr/local/bin/opencode
 opencode --version >/dev/null
 

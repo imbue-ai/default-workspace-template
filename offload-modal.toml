@@ -36,6 +36,8 @@ build_inputs = [
     "system/scripts/write_apt_sources.sh",
     "system/scripts/setup_system.sh",
     "system/scripts/_provision_guard.sh",
+    "system/scripts/_download.sh",
+    "system/scripts/install_claude_code.sh",
     "system/scripts/install_secret_scanners.sh",
     "system/scripts/agy_install.sh",
     "system/scripts/install_grok.sh",

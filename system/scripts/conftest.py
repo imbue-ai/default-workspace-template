@@ -1,6 +1,7 @@
 """Fixtures for the scripts' tests: a fake chat app and a fake ``mngr`` for message_chat.py and
-run_in_background.py, a marker root of its own for every test, so no test marks a chat busy
-in the real checkout, and the exited pid, live processes and worktree the marker tests build on."""
+run_in_background.py, an artifact server that fails on cue for _download.sh, a marker root of its
+own for every test, so no test marks a chat busy in the real checkout, and the exited pid, live
+processes and worktree the marker tests build on."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -230,3 +232,64 @@ def fake_mngr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
     return record
+
+
+class _FlakyArtifactHandler(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        server = self.server
+        assert isinstance(server, _FlakyArtifactServer)
+        now = time.monotonic()
+        server.request_count += 1
+        if server.first_request_at is None:
+            server.first_request_at = now
+        if now - server.first_request_at < server.fail_for_seconds:
+            self.send_response(500)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(server.body)))
+        self.end_headers()
+        if server.cut_offs_left > 0:
+            server.cut_offs_left -= 1
+            self.wfile.write(server.body[: len(server.body) // 2])
+            self.close_connection = True
+            return
+        self.wfile.write(server.body)
+
+
+class _FlakyArtifactServer(ThreadingHTTPServer):
+    url: str
+    body: bytes
+    fail_for_seconds: float
+    cut_offs_left: int
+    request_count: int
+    first_request_at: float | None
+
+
+@pytest.fixture
+def flaky_artifact_server() -> Iterator[_FlakyArtifactServer]:
+    """One artifact at ``server.url`` over loopback, served whole unless told to fail.
+
+    It answers 500 to every GET until ``server.fail_for_seconds`` after the first one arrived, then
+    cuts the next ``server.cut_offs_left`` transfers off halfway through ``server.body`` before
+    serving it whole. ``server.request_count`` is how many GETs arrived.
+    """
+    server = _FlakyArtifactServer(("127.0.0.1", 0), _FlakyArtifactHandler)
+    server.url = f"http://127.0.0.1:{server.server_address[1]}/artifact"
+    server.body = os.urandom(64 * 1024)
+    server.fail_for_seconds = 0.0
+    server.cut_offs_left = 0
+    server.request_count = 0
+    server.first_request_at = None
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
