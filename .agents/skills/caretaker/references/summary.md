@@ -49,7 +49,7 @@ first:
   that would remove records, ending a process, restarting something mid-work,
   what to do about a nearly full disk;
 - something left for them to decide: a ticket only they can decide, a pass
-  stopped and waiting for them to resume it, a switched-off job that
+  stopped and waiting for them to resume it, a switched-off routine that
   something they use still depends on;
 - the report for Imbue, when you added to it tonight: what it covers in a few
   words, and whether to send it now.
