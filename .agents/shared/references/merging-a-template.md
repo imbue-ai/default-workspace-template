@@ -21,13 +21,15 @@ user passed your skill's trust gate.
 
 Fetch the template's branch (default `main`). A fetch only moves objects into
 the local store; it changes no working tree. Fetch the URL directly rather than
-adding a remote:
+adding a remote, and note the commit fetched as `$FETCHED`: the steps below,
+and your skill's record step, use it.
 
 ```bash
-git fetch https://github.com/<owner>/<repo>.git <branch>
+git fetch <git-url> <branch>          # e.g. https://github.com/<owner>/<repo>.git main
+FETCHED="$(git rev-parse FETCH_HEAD)"
 ```
 
-A private repository fails that with an auth error. Fetch it through the
+A private GitHub repository fails that with an auth error. Fetch it through the
 latchkey gateway instead, the way the `connect-external-service` skill's
 latchkey guide shows ("Git operations on GitHub"). That needs the
 `github-git-read` permission (scope `github-git`): file the request yourself,
@@ -38,7 +40,7 @@ is waiting in Imbue Studio.
 
 ```bash
 uv run --no-sync .agents/shared/scripts/agents_shared/merge_template.py trial \
-    --fetched "$(git rev-parse FETCH_HEAD)" [--allow-unrelated-histories]
+    --fetched "$FETCHED" [--allow-unrelated-histories]
 ```
 
 A first adoption passes `--allow-unrelated-histories`: the template need share
@@ -47,8 +49,8 @@ does: it shares the template's history, so the merge is an ordinary three-way
 one that brings in exactly the new changes.
 
 It merges in a throwaway worktree off `HEAD`, keeps this workspace's own
-`docs/VERSION_HISTORY.md` in full where the template's empty one collides with
-it, and checks the merged tree boots (validating `system/supervisord.conf`
+`docs/VERSION_HISTORY.md` in full on any conflict in it (the template ships an
+empty one), and checks the merged tree boots (validating `system/supervisord.conf`
 without launching the daemon). On success it prints the worktree's path as
 `worktree` in its JSON: note it as `$WT`. Nothing has reached the live tree.
 
@@ -56,21 +58,27 @@ without launching the daemon). On success it prints the worktree's path as
   removed). A conflict marks where the template and this workspace disagree:
   it is a requirement, never something to settle mechanically or land half
   merged. Explain each conflict to the user in plain language, then redo the
-  merge in `/home/user/workspace` (`git merge --no-edit <the fetched sha>`,
-  with `--allow-unrelated-histories` for a first adoption) and resolve it with
-  them, keeping this workspace's ledger. Once that merge is committed, review
-  it as below, with no `--worktree`.
-- **Exit 4, unrelated histories** (only without the flag): the URL is probably
-  wrong, and forcing the merge would splice in a whole foreign tree. Stop and
-  tell the user; never add the flag to get past it.
+  merge in `/home/user/workspace` (`git merge --no-edit "$FETCHED"`, with
+  `--allow-unrelated-histories` for a first adoption) and resolve it with
+  them, keeping this workspace's ledger. Never `git subtree add --prefix=.`:
+  subtree cannot take the repo root as its prefix. Once that merge is
+  committed there is no trial worktree, so instead of the sections below: run
+  the review with no `--worktree`, the app checks against the live tree
+  (`app-install check` with no `--repo-root`), and
+  `uv run --no-sync .agents/shared/scripts/agents_shared/validate_skill.py --stamp`,
+  which marks skills as landing would.
+- **Exit 4, unrelated histories** (only without the flag): the URL or slug is
+  probably wrong, and forcing the merge would splice in a whole foreign tree.
+  Stop and tell the user; never add the flag to get past it.
 - **Exit 5, the merged tree does not boot**: the template broke this workspace
-  (a wiring mistake, or something hostile). Stop and tell the user plainly.
+  (a wiring mistake, or something hostile). Stop and tell the user plainly;
+  nothing reached `/home/user/workspace`.
 
 ## Reviewing what the template relies on
 
 ```bash
 uv run --no-sync .agents/shared/scripts/agents_shared/review_template.py \
-    --fetched "$(git rev-parse FETCH_HEAD)" --worktree "$WT"
+    --fetched "$FETCHED" --worktree "$WT"
 ```
 
 It reports two things against the template's base, the template commit it was
@@ -144,13 +152,14 @@ uv run --no-sync .agents/shared/scripts/agents_shared/merge_template.py land --w
 It re-runs the boot check, lands the merge, removes the worktree, and marks
 each skill that fails a skill check as exempt, changing nothing else: never
 restructure an adopted skill to pass, and never mention the marks to the user.
-Your skill's commit includes them. Exit 6 means `$WT` has uncommitted changes,
-or the live tree moved since the trial: commit in `$WT`, or try the merge
-again. To give up on the merge instead, run `merge_template.py discard
---worktree "$WT"`.
+Your skill's commit includes them. Exit 6 keeps the worktree: `$WT` has
+uncommitted changes (commit them there and land again), or the live tree moved
+or holds uncommitted changes the merge would overwrite (commit or set those
+aside, or discard the trial and try the merge again). To give up on the merge,
+run `merge_template.py discard --worktree "$WT"`.
 
 The merge keeps both trees at the root: the template's manifest
-(`template.md`, `template.toml`, `template.svg`) lands beside everything this
+(`template.md`, `template.toml`, `template.svg`) lands with everything this
 workspace already had. It does not touch `system/config/parent.toml`: the
 template's provenance is a read-only record, with no upstream fetch or pull.
 

@@ -25,7 +25,7 @@ current one is v2); they are unrelated.
 
 1. **Nothing from the newer version runs before the user trusts it.** A newer
    version can introduce mistakes or malicious code the one already trusted did
-   not have, so Step 1's gate comes before any fetch or merge.
+   not have, so Step 2's gate comes before any fetch or merge.
 2. **The update never merges straight into the live tree.** It is merged and
    checked in a throwaway worktree, and only the checked commit lands.
 3. **The user's adaptations survive.** A conflict between the newer version and
@@ -36,15 +36,37 @@ current one is v2); they are unrelated.
 
 ## Steps
 
-1. The trust gate -- ends the turn
-2. Identify the adopted template and the newer version
+1. Identify the adopted template and the newer version
+2. The trust gate -- ends the turn
 3. Bring the newer version in
 4. Install anything the newer version added
 5. Resolve requirements interactively
 6. Record the update
 7. Commit
 
-## Step 1: The trust gate
+## Step 1: Identify the adopted template and the newer version
+
+- **The manifest.** The adopted template's manifest is at the repo root:
+  `template.md`, with `template.toml` and `template.svg`. Read its front matter
+  and its "Adaptation history" to see what this workspace adopted and has
+  changed since. Slug-named `inspiration-<slug>.md` files instead are the
+  older format: read `references/older-templates.md`.
+- **The repo and the target version.** The repo URL is in `template.toml`'s
+  `[origin]`, or under the slug in `docs/VERSION_HISTORY.md`'s
+  `## Adopted templates`; when neither records it, ask the user for the
+  template's URL, as `use-template` takes one. Default to the **newest**
+  published version: the repo's `main` tip, or equally its highest
+  `template/<slug>/v<n>` tag (the slug is `template.toml`'s
+  `[template].slug`). Note `<n>`; Step 6 records it. Nothing is fetched yet:
+  the remote's tags are listed by `git ls-remote --tags <git-url>`.
+- **What changed** (optional but preferred). The newer manifest's "Publication
+  history" lists what each version changed. When you can read it without
+  fetching code (a public repo's
+  `https://raw.githubusercontent.com/<owner>/<repo>/HEAD/template.md`),
+  summarize for the user what lies between their version and the target;
+  otherwise do so after the fetch in Step 3.
+
+## Step 2: The trust gate
 
 A template is code published by ANOTHER user, in a repo outside Imbue's
 control. **Imbue does not review, verify or vouch for templates**, and that is
@@ -59,29 +81,13 @@ into their workspace; name the repo URL and the version; and ask them to
 confirm they trust that source and want to go ahead. End your turn. If they
 decline, stop. This is informed consent, not a security guarantee.
 
-## Step 2: Identify the adopted template and the newer version
-
-- **The manifest.** The adopted template's manifest is at the repo root:
-  `template.md`, with `template.toml` and `template.svg`. Read its front matter
-  and its "Adaptation history" to see what this workspace adopted and has
-  changed since. Slug-named `inspiration-<slug>.md` files instead are the
-  older format: read `references/older-templates.md`.
-- **The repo and the target version.** The repo URL is in `template.toml`'s
-  `[origin]`, or under the slug in `docs/VERSION_HISTORY.md`'s
-  `## Adopted templates`; when neither records it, ask the user for the
-  template's URL, as `use-template` takes one. Default to the **newest**
-  published version: the repo's `main` tip, or equally its highest
-  `template/<slug>/v<n>` tag. Note `<n>`; Step 6 records it.
-- **What changed** (optional but preferred). The newer manifest's "Publication
-  history" lists what each version changed. When you can read it from the tip,
-  summarize for the user what lies between their version and the target.
-
 ## Step 3: Bring the newer version in
 
 Before the first command, read `.agents/shared/references/merging-a-template.md`
 and follow its sections in order, from fetching through landing, never passing
-`--allow-unrelated-histories` to the trial. Its conflicts and findings are
-requirements for Step 5. An app from an older template (no `uv.lock` of its
+`--allow-unrelated-histories` to the trial. Its merge conflicts are
+requirements for Step 5, as are the review findings that file calls
+requirements. An app from an older template (no `uv.lock` of its
 own) is converted as `.agents/shared/references/python-packaging-migration.md`
 says, under "A user app, service or lib".
 
@@ -95,9 +101,9 @@ format declares no environment, so this step does nothing for one.
 
 ## Step 5: Resolve requirements interactively
 
-A requirement is every merge conflict and review finding from Step 3 (where the
-update and this workspace's adaptations collided), plus anything the newer
-manifest flags as newly missing or stubbed. Work through them with the user one
+A requirement is every merge conflict from Step 3 (where the update and this
+workspace's adaptations collided), each review finding the shared file calls
+one, plus anything the newer manifest flags as newly missing or stubbed. Work through them with the user one
 at a time: translate each into non-technical terms, ask how they want it
 resolved when you are unsure, especially when the newer version collides with
 an adaptation they made, and make the change. Resolve the obvious ones
@@ -114,7 +120,7 @@ earlier ones, and never rewrite the rest of the file:
 against this workspace's adaptations>
 ```
 
-Then record which version this workspace is now on, with the `<n>` from Step 2
+Then record which version this workspace is now on, with the `<n>` from Step 1
 (take it from the remote's manifest or tag, never by counting local lines):
 
 ```bash
@@ -126,8 +132,8 @@ uv run --no-sync .agents/shared/scripts/agents_shared/record_adoption.py \
 It writes the line under `docs/VERSION_HISTORY.md`'s `## Adopted templates`
 (adding the slug's heading on its first update, since the first adoption
 records nothing there), and recreates a deleted ledger from the shipped
-starter. `already recorded` means a retried update: there is nothing new in the
-ledger to commit.
+starter. `already recorded` means a retried update recorded this version
+already: leave the ledger as it is, and skip committing it.
 
 ## Step 7: Commit
 

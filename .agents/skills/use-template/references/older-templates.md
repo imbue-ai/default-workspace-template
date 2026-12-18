@@ -17,7 +17,9 @@ slug-named `inspiration-<slug>.md` files (each with an `.svg`), the recipe as a
 YAML block inside the markdown, and no TOML at all.
 
 - **Which manifest.** With several, take the latest slug the repo's welcome
-  skill (`<template>/.agents/skills/welcome/SKILL.md`) names when it ships one,
+  skill (`<template>/.agents/skills/welcome/SKILL.md`, where `<template>` is
+  the template's tree: this workspace's root on the template path) names when
+  it ships one,
   treat the others as already-adapted reference material, and ask the user when
   it is ambiguous.
 - **What it says.** Read the markdown as it is: front matter (`title`,

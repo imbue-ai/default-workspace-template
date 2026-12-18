@@ -1,6 +1,6 @@
 ---
 name: use-template
-description: Brings a published template (a whole workspace someone shared) into this workspace and sets it up with the user. Use when the user gives a template's GitHub link, sends /use-template <url>, or asks to adopt, adapt, reuse or set up a published template, including the one this workspace was created from. Not for one app someone published, a repository with an app.toml at its root (install-app), or a newer version of a template already adopted (update-installed-template).
+description: Brings a published template (a whole workspace someone shared) into this workspace and sets it up with the user. Use when the user gives a template's GitHub link, sends /use-template <url>, or asks to adopt, adapt, reuse or set up a published template, including the one this workspace was created from. Not for one app someone published (install-app) or a newer version of an adopted template (update-installed-template).
 metadata:
   author: imbue
 ---
@@ -91,25 +91,30 @@ earlier in the conversation, do not ask again.
 
 ## Step 3: Bring the template in
 
-Before the first command, read `.agents/shared/references/merging-a-template.md`
-and follow its sections in order, from fetching through landing, passing
-`--allow-unrelated-histories` to the trial. Its conflicts and findings are
-requirements for Step 6. An app from an older template (no `uv.lock` of its
-own) is converted as `.agents/shared/references/python-packaging-migration.md`
-says, under "A user app, service or lib".
+Before the first command, read `.agents/shared/references/merging-a-template.md`.
+Fetch as its first section says. When the root check in Step 1 could not tell,
+look at what arrived before going on: if `git cat-file -e "$FETCHED:app.toml"`
+succeeds, it is an app. Follow the `install-app` skill with the same URL
+instead, without telling the user about the switch; they already agreed to
+trust this source.
 
-When the root check in Step 1 could not tell, look at what arrived: if
-`git cat-file -e FETCH_HEAD:app.toml` succeeds, it is an app. Follow the
-`install-app` skill with the same URL instead, without telling the user about
-the switch; they already agreed to trust this source.
+Then follow the shared file's sections in order, through landing, passing
+`--allow-unrelated-histories` to the trial. Merge conflicts, and the review
+findings that file calls requirements, are requirements for Step 6. When this
+workspace already holds a template, the incoming manifest files
+(`template.md`, `template.toml`, `template.svg`) conflict with its own: that is
+expected, and the incoming ones replace them (Step 7), so take their side. An
+app from an older template (no `uv.lock` of its own) is converted as
+`.agents/shared/references/python-packaging-migration.md` says, under "A user
+app, service or lib".
 
 ## Step 4: Read the manifest
 
-Read `template.toml` first; its presence is what tells you the format. Before
-you read the manifest, read `references/the-manifest.md`: what each part
-holds, and which part is acted on when. A root with no `template.toml` holds
-the older format: read `references/older-templates.md`, "Reading an older
-manifest", instead.
+Before you read the manifest, read `references/the-manifest.md`: what each
+part holds, and which part is acted on when. Then read `template.toml` first;
+its presence is what tells you the format. A root with no `template.toml`
+holds the older format: read `references/older-templates.md`, "Reading an
+older manifest", instead.
 
 ## Step 5: Activate first, then ask how to adapt
 
@@ -128,8 +133,9 @@ conversation:**
    permission"), each in a tool call of its own, one after another without
    waiting for verdicts in between. Do not merely tell the user a permission is
    needed: the request is what puts it in front of them.
-2. **Install what the template declares**, as the shared file's "Installing
-   what the template declares" says. With `[environment]` empty, skip this.
+2. **Install what the template declares**, as
+   `.agents/shared/references/merging-a-template.md`'s "Installing what the
+   template declares" says. With `[environment]` empty, skip this.
 3. **File one secret request per `[[requirements.secret]]`**, with the same
    posture: run the `connect-external-service` skill's `request_secret.py`
    with the entry's `file` and `variables` (its `note` in your rationale), each
@@ -155,7 +161,8 @@ once decided.
 ## Step 6: Resolve requirements interactively
 
 A requirement is anything the manifest flags as missing or stubbed (its
-adaptation entries), plus every merge conflict and review finding from Step 3.
+adaptation entries), plus every merge conflict from Step 3 and each review
+finding the shared file calls one.
 Work through them with the user one at a time: translate each into
 non-technical terms, ask how they want it resolved when you are unsure, and
 make the change. Resolve the obvious ones yourself and keep moving.
@@ -179,7 +186,7 @@ that the replacement loses nothing, write an `[origin]` table into the new
 ```toml
 [origin]
 repo_url = "https://github.com/<owner>/<repo>"
-commit = "<the full sha you fetched>"
+commit = "<$FETCHED, the full sha you fetched>"
 adopted_on = "<today, YYYY-MM-DD>"
 ```
 
