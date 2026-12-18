@@ -11,7 +11,10 @@ from pydantic import Field
 from pydantic import PrivateAttr
 from workspace_layout.answers import InventoryApp
 from workspace_layout.answers import LayoutOpMessage
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.records import DesktopView
+from workspace_layout.records import ShortcutView
+from workspace_layout.records import shortcuts_wire_json
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
@@ -226,6 +229,11 @@ class WebSocketBroadcaster(MutableModel):
         self.broadcast(
             {"type": "desktops_updated", "desktops": [desktop.model_dump(mode="json") for desktop in desktops]}
         )
+
+    def broadcast_shortcuts_updated(self, lists: Mapping[ParticipantKey, Sequence[ShortcutView]]) -> None:
+        """Broadcast every person's shortcuts after a write of ``shortcuts.json`` (desktop contracts.md section 6):
+        a viewer of somebody else's desktop draws that person's, so every window takes every list."""
+        self.broadcast({"type": "shortcuts_updated", "shortcuts": shortcuts_wire_json(lists)})
 
     def broadcast_themes_changed(self, catalog: Mapping[str, Any]) -> None:
         """The theme catalog or the workspace's default theme changed (workspace-themes plan section 5.2); every

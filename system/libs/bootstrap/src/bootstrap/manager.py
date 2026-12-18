@@ -36,6 +36,7 @@ from bootstrap.claude_state_migration import (
     LEGACY_ROOT_HOME,
     migrate_legacy_claude_state,
 )
+from bootstrap.minds_state_migration import migrate_legacy_minds_state
 
 # Path (relative to the repo root, which is bootstrap's cwd) of the supervisord
 # config that defines every background service.
@@ -1156,6 +1157,21 @@ def _migrate_legacy_claude_state_best_effort() -> None:
         )
 
 
+def _migrate_legacy_minds_state_best_effort() -> None:
+    """Carry the account store of a workspace whose services ran root-homed into the current home.
+
+    Must run before supervisord starts: the chat would otherwise open an empty
+    store at the new location. Best-effort: a failure is logged loudly but
+    never blocks boot -- the store stays where it was, and the next boot retries.
+    """
+    try:
+        migrate_legacy_minds_state(LEGACY_ROOT_HOME, Path.home())
+    except (OSError, shutil.Error) as e:
+        logger.opt(exception=e).error(
+            "Failed to migrate the legacy account store; continuing boot"
+        )
+
+
 def _bootstrap_events_path() -> Path | None:
     """Where this boot's step events go, or None outside an agent (a bare dev run)."""
     state_dir = os.environ.get(_AGENT_STATE_DIR_ENV_VAR, "")
@@ -1217,11 +1233,13 @@ def _bootstrap_step(step: str, label: str) -> Generator[None, None, None]:
 def main() -> None:
     logger.info("Bootstrap starting: first-boot setup, then supervisord")
 
-    # Move any root-homed claude state (pre-/home/user-layout workspaces) into
-    # the current home BEFORE anything claude-related starts, so an updated
-    # workspace keeps its chat history and sign-in.
+    # Move any root-homed claude state (pre-/home/user-layout workspaces) and
+    # any root-homed account store into the current home BEFORE anything that
+    # reads them starts, so an updated workspace keeps its chat history and
+    # sign-ins.
     with _bootstrap_step("migrate_claude_state", "Carrying over earlier chat state"):
         _migrate_legacy_claude_state_best_effort()
+        _migrate_legacy_minds_state_best_effort()
 
     # Apply the global git config (https rewrites) before any service or
     # agent runs git.
