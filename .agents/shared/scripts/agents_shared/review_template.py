@@ -78,15 +78,17 @@ def _git(repo: Path, *args: str) -> str:
     return completed.stdout
 
 
-def _has_commit(repo: Path, commit: str) -> bool:
+def _has_object(repo: Path, spec: str) -> bool:
     return (
         subprocess.run(
-            ["git", "cat-file", "-e", f"{commit}^{{commit}}"],
-            cwd=repo,
-            capture_output=True,
+            ["git", "cat-file", "-e", spec], cwd=repo, capture_output=True
         ).returncode
         == 0
     )
+
+
+def _has_commit(repo: Path, commit: str) -> bool:
+    return _has_object(repo, f"{commit}^{{commit}}")
 
 
 @dataclass(frozen=True)
@@ -290,12 +292,19 @@ def render_report(
             )
         }
         for path in references:
+            kind = status.get(path)
+            if kind is None and not _has_object(worktree, f"{merged}:{path}"):
+                lines.append(
+                    f"- {path}: in neither the template's base nor this workspace; the "
+                    "template's skills name a file that exists nowhere"
+                )
+                continue
             lines.append(
                 {
                     "M": f"- {path}: differs here (diff below)",
                     "D": f"- {path}: NOT in this workspace",
                     "A": f"- {path}: not in the template's base; it arrives with the template",
-                }.get(status.get(path, ""), f"- {path}: the same here")
+                }.get(kind or "", f"- {path}: the same here")
             )
         changed = [path for path in references if status.get(path) == "M"]
         if changed:

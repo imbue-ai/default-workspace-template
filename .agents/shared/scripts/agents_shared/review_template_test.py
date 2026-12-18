@@ -65,12 +65,20 @@ def _releases(root: Path) -> tuple[Path, str]:
     return upstream, release_one
 
 
-def _template_on(root: Path, upstream: Path, release_one: str, *, records_base: bool) -> Path:
+def _template_on(
+    root: Path,
+    upstream: Path,
+    release_one: str,
+    *,
+    records_base: bool,
+    also_reads: str | None = None,
+) -> Path:
     template = root / "template"
     _git(root, "clone", "-q", str(upstream), str(template))
     files = {
         _SKILL: "---\nname: digest\n---\n\n"
-        f"Read `{_CORE}`, run `old-cmd`, then hand over to the `old-skill` skill.\n",
+        f"Read `{_CORE}`, run `old-cmd`, then hand over to the `old-skill` skill.\n"
+        + (f"Then read `{also_reads}`.\n" if also_reads else ""),
     }
     if records_base:
         files["template.toml"] = (
@@ -154,3 +162,19 @@ def test_a_template_published_before_the_record_is_reviewed_from_its_history(
     assert "listed by a crawl of the template's skills" in report
     assert f"- {_CORE}: differs here" in report
     assert f"- `old-cmd` at {_SKILL}:5:" in report
+
+
+def test_a_shared_file_the_template_names_that_exists_nowhere_is_reported(
+    tmp_path: Path,
+) -> None:
+    gone = ".agents/shared/references/gone.md"
+    upstream, release_one = _releases(tmp_path)
+    template = _template_on(
+        tmp_path, upstream, release_one, records_base=False, also_reads=gone
+    )
+    workspace = _workspace_on_release_two(tmp_path, upstream)
+
+    report = _review(workspace, template)
+
+    assert f"- {gone}: in neither the template's base nor this workspace" in report
+    assert f"- {gone}: the same here" not in report
