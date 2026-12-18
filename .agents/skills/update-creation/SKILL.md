@@ -21,9 +21,12 @@ Standing instructions:
 - **Never harden inline.** Hardening always runs in the background worker.
   Commit pending changes, the user's unsaved files included (in a commit of
   their own), then dispatch. Never stash a change or hide it from git.
-- **A change that touches a critical app never starts here.** A critical app
+- **A change that reaches a critical app never starts here.** A critical app
   (the shell, the chat, the terminal, or an app whose manifest says `critical =
-  true`) is an `app:` creation too, but the **whole change** takes the
+  true`) is an `app:` creation too, and a change reaches one when
+  `uv run --no-sync app-manifest critical-reach <each path it edits>` prints a
+  line: the app's own tree, or a library, service or script it runs. The
+  **whole change** takes the
   `update-app` skill's careful flow: every other creation it touched is edited
   on the same branch, rides the same pass, and lands through the same apply.
   That flow calls into Steps 1-3 here and owns the go-live.

@@ -18,6 +18,7 @@ from app_manifest.npm_workspace import is_install_current
 from app_manifest.npm_workspace import read_build_stamp
 from app_manifest.npm_workspace import read_npm_workspace
 from app_manifest.npm_workspace import workspace_dependencies
+from app_manifest.workspace_graph import NPM_BUILD_SCRIPT
 from app_manifest.workspace_graph import read_npm_packages
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -152,7 +153,7 @@ def find_stale_bundles(repo_root: Path) -> tuple[str, ...]:
     dependencies_by_directory = workspace_dependencies(workspace.packages)
     stale: list[str] = []
     for package in workspace.packages:
-        if "build" not in package.scripts:
+        if NPM_BUILD_SCRIPT not in package.scripts:
             continue
         postbuild = package.scripts.get("postbuild")
         dependency_directories = [repo_root / directory for directory in dependencies_by_directory[package.directory]]
