@@ -89,7 +89,8 @@ ROUTE_TABLE: RouteTable = {
 
 def build_pages_app(static_directory: Path, catalog: TemplateCatalogStore) -> Flask:
     """The pages as the one Flask app the app serves: the request guard every app installs ahead of its routes
-    (``imbue.app_sdk.request_guard``), then the blueprint ``build_pages_blueprint`` builds from the same arguments."""
+    (``imbue.app_sdk.request_guard``), then the blueprint ``build_pages_blueprint`` builds from the same arguments,
+    and the shell's browser-side files under ``/_static/``, which the app SDK fetches from the shell."""
     app = Flask(__name__, static_folder=None)
     install_request_guard(app, exempt_rules=frozenset())
     app.register_blueprint(build_pages_blueprint(static_directory, catalog))

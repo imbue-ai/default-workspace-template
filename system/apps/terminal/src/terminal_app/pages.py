@@ -599,7 +599,8 @@ def build_pages_app(
     on_window_closed: Callable[[TmuxSessionName | None], None],
 ) -> Flask:
     """The pages as the one Flask app the terminal serves: the request guard every app installs ahead of its routes
-    (``imbue.app_sdk.request_guard``), then the blueprint ``build_pages_blueprint`` builds from the same arguments."""
+    (``imbue.app_sdk.request_guard``), then the blueprint ``build_pages_blueprint`` builds from the same arguments,
+    and the shell's browser-side files under ``/_static/``, which the app SDK fetches from the shell."""
     app = Flask(__name__, static_folder=None)
     install_request_guard(app, exempt_rules=frozenset())
     app.register_blueprint(
