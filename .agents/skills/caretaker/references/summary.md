@@ -81,8 +81,8 @@ kind of line it gets:
   showed.
 
 With more than five lines, fold the least noticeable into the shared line,
-but never a change they did not ask for or a choice you made for them: each
-keeps its own line.
+but never a change they did not ask for, a choice you made for them or a
+problem still there: each keeps its own line, even past five.
 
 ## What stays out
 
