@@ -172,7 +172,7 @@ user sees a page that works in a real window. Before you first edit the page,
 read `references/sketch-content.md` (the page's files, what the sketch's
 script answers, and what to tell the user),
 `.agents/shared/references/apps/code.md` (what every page keeps) and
-`references/frontend-choices.md` (the design defaults). Leave `runner.py`
+`.agents/shared/references/apps/frontend-choices.md` (the design defaults). Leave `runner.py`
 alone: the worker is adding its routes there.
 
 Check the page, then frame it and open the frame beside the chat, in one call:

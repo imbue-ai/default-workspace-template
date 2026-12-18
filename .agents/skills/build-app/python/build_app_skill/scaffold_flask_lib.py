@@ -339,6 +339,7 @@ from imbue.app_sdk.api_schema import (
 )
 from imbue.app_sdk.routes import model_response
 from imbue.app_sdk.shell_modules import SHELL_MODULE_ROUTE_KEY, register_shell_module_routes
+from imbue.app_sdk.workspace_theme import WORKSPACE_THEME_ROUTE_TABLE, register_workspace_theme_routes
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import setup_logging
 from loguru import logger
@@ -483,6 +484,7 @@ ROUTE_TABLE: RouteTable = {{
     ("GET", "/manifest.webmanifest"): SchemalessRoute(reason="the web app manifest a phone installs the app from"),
     ("GET", "/icons/{{name}}"): SchemalessRoute(reason="a PNG home-screen icon the web app manifest names"),
     SHELL_MODULE_ROUTE_KEY: SchemalessRoute(reason="a browser-side module the shell builds"),
+    **WORKSPACE_THEME_ROUTE_TABLE,
     ("POST", "/_csp-report"): SchemalessRoute(reason="the browser's report of what the page's policy blocked"),
 }}
 
@@ -494,13 +496,16 @@ register_api_schema_route(
 )
 # The browser-side files the workspace shell builds, served from this app's
 # own origin at ``/_static/``: the app contract (how a page talks to the shell
-# framing it), the element context menu, and the page kit a themeable page
-# loads (docs/system/themeable-apps.md). A module import is a fetch without
+# framing it), the element context menu, and the page kit the page is built on
+# (docs/system/design-system.md). A module import is a fetch without
 # cookies, which the forwarder refuses across origins, so the page cannot load
 # them from the shell. The SDK fetches each from the running shell once; with no
 # shell (the app run on its own) they are a 404 and the page runs without the
 # shell's features.
 register_shell_module_routes(app)
+# What the page kit loads to wear the workspace's look, passed on from the shell:
+# the theme the user picked, the workspace colour and the design system's fonts.
+register_workspace_theme_routes(app)
 
 
 @app.after_request
@@ -542,10 +547,17 @@ DISPLAY_MODE = "standalone"
 # Pad from the insets, never from the display mode: a person swiping the system bars in sets the insets to 0 while the
 # page is still full screen.
 PAGE_STYLE = (
-    "<style>body{{margin:0;padding:calc(1rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right)) "
-    "calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));"
-    "background:" + PAGE_BACKGROUND_COLOR + "}}</style>"
+    "<style>body{{padding:calc(1rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right)) "
+    "calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left))}}</style>"
 )
+# The page kit (docs/system/design-system.md): the workspace's fonts, colours and controls, and the script that
+# puts on the theme and the workspace colour the shell names. It comes before the page's own stylesheet, which
+# styles the page with its tokens.
+PAGE_KIT_TAGS = (
+    '<link rel="stylesheet" href="/_static/workspace_theme.css">'
+    '<script src="/_static/workspace_theme.js"></script>'
+)
+
 
 # The app's icon (the manifest's ``icon``), which the home-screen icons are rendered from.
 ICON_SVG_PATH = Path(__file__).resolve().parents[2] / "icon.svg"
@@ -609,6 +621,7 @@ def index() -> Response:
         "<!doctype html><html><head><title>" + html.escape(DISPLAY_NAME) + "</title>"
         + VIEWPORT_TAG
         + INSTALL_LINK_TAGS
+        + PAGE_KIT_TAGS
         + PAGE_STYLE
         + '<link rel="stylesheet" href="/assets/page.css">'
         + "</head><body>"
@@ -873,7 +886,12 @@ def _lib_manifest(
 
 
 # The page's files as a new app starts with them (the generated runner says what each is).
-_PAGE_STYLESHEET = "/* The page's styles. */\n"
+_PAGE_STYLESHEET = """\
+/* The page's styles, on the design system's tokens (var(--...)), never a literal look. In the app layer: above the
+   page kit's own rules, and below a theme's, so the theme the user picked wins wherever it sets something. */
+@layer app {
+}
+"""
 _PAGE_SCRIPT = "// The page's script: a module, run once the page's markup is there.\n"
 # The script that answers the app's routes while the app is a UI sketch, as the generated runner names it, and
 # the module beside it that it answers them through. A sketch fills in its data and its routes.
@@ -1043,6 +1061,12 @@ internal = true  # While the app is a UI sketch; app_build.py go-real deletes th
 # every N minutes, a nightly sync) is a routine, not a loop in the service:
 # see the manage-routines skill.
 stop_when_no_windows = true
+
+# The page is built on the workspace's design system (the page kit and its tokens), so every theme
+# dresses it with no work of its own (docs/system/design-system.md). An app the user gives a look
+# of its own declares "outside" instead (docs/system/themeable-apps.md).
+[theming]
+mode = "tokens"
 
 # How update-app boots a throwaway preview of this app: on a free port, over a
 # scratch copy of its data (see .agents/skills/update-app/python/update_app_skill/preview_app.py).

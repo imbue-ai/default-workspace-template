@@ -8,6 +8,7 @@ What a scaffolded app's starter sets up, and the rules the app's code keeps.
 - The app owns its origin
 - Where files go
 - The shell page script
+- The page's look
 - Markup an element reference can name
 - The content-security policy
 - Raw data and its source
@@ -127,7 +128,9 @@ The rules that follow from it:
   `register_shell_module_routes(app)`, which fetches each from the running
   shell. Keep that call, and its `SHELL_MODULE_ROUTE_KEY` entry in
   `ROUTE_TABLE`. A module import is a fetch without cookies, which the
-  forwarder refuses across origins.
+  forwarder refuses across origins. Keep `register_workspace_theme_routes(app)`
+  and its `WORKSPACE_THEME_ROUTE_TABLE` entries too: they pass on the theme,
+  the workspace colour and the fonts the page kit loads.
 - **Test through a stand-in for the shell, never a path into its build.** A
   test points the SDK at a stand-in through the SDK's own setting:
   `monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, url)`, with the name
@@ -149,6 +152,13 @@ The rules that follow from it:
 - **Write plain `<a href>` links** and no link handling of your own. A
   `window.open` to any of the workspace's own addresses is routed the same way
   and returns `null`.
+
+## The page's look
+
+A page of an app whose manifest declares `[theming] mode = "tokens"` (every app
+the `build-app` skill makes) is built on the design system: keep a change to
+it on the page kit's controls and the design tokens, as `frontend-choices.md`
+beside this file says, unless the user asks for a look of its own.
 
 ## Markup an element reference can name
 
