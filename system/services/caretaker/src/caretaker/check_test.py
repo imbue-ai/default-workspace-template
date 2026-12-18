@@ -80,6 +80,16 @@ def _consenting(findings: tuple[Finding, ...] = ()) -> CaretakerState:
     return introduced.model_copy_update(to_update(introduced.field_ref().consent, True))
 
 
+def _with_status(state: CaretakerState, status: FindingStatus) -> CaretakerState:
+    """``state`` with every finding recorded as ``status``, as ``caretaker finding <key> <outcome>`` records one."""
+    return state.model_copy_update(
+        to_update(
+            state.field_ref().findings,
+            tuple(record.model_copy_update(to_update(record.field_ref().status, status)) for record in state.findings),
+        )
+    )
+
+
 def _with_pass(state: CaretakerState, status: PassStatus, commits_at_failure: dict[str, str]) -> CaretakerState:
     record = PassRecord(
         slug=NonEmptyStr("news"),
@@ -192,21 +202,63 @@ def test_a_problem_reported_once_wakes_the_chat_again_only_when_it_changes() -> 
 
 def test_a_repair_that_failed_stays_quiet_and_one_marked_resolved_that_is_still_there_does_not() -> None:
     reported = _decide(_consenting(), (_CRASHED_SERVICE,)).state
-    (record,) = reported.findings
 
-    def with_status(status: FindingStatus) -> CaretakerState:
-        return reported.model_copy_update(
-            to_update(
-                reported.field_ref().findings,
-                (record.model_copy_update(to_update(record.field_ref().status, status)),),
-            )
-        )
-
-    failed = _decide(with_status(FindingStatus.REPAIR_FAILED), (_CRASHED_SERVICE,), after=timedelta(days=1))
+    failed = _decide(_with_status(reported, FindingStatus.REPAIR_FAILED), (_CRASHED_SERVICE,), after=timedelta(days=1))
     assert not failed.is_waking
     assert [known.key for known in failed.briefing.known_problems] == ["service:notes"]
 
-    assert _decide(with_status(FindingStatus.RESOLVED), (_CRASHED_SERVICE,), after=timedelta(days=1)).is_waking
+    assert _decide(
+        _with_status(reported, FindingStatus.RESOLVED), (_CRASHED_SERVICE,), after=timedelta(days=1)
+    ).is_waking
+
+
+def test_a_disk_that_eases_is_the_problem_already_told_and_one_that_worsens_wakes_the_chat() -> None:
+    low = make_finding("disk", FindingKind.DISK, "LOW")
+    critical = make_finding("disk", FindingKind.DISK, "CRITICAL")
+
+    told_critical = _decide(_consenting(), (critical,))
+    assert told_critical.briefing.reasons == (WakeReason.PROBLEM,)
+    eased = _decide(told_critical.state, (low,), after=timedelta(days=1))
+    assert not eased.is_waking
+    assert not _decide(eased.state, (critical,), after=timedelta(days=2)).is_waking
+
+    told_low = _decide(_consenting(), (low,))
+    worse = _decide(told_low.state, (critical,), after=timedelta(days=1))
+    assert worse.briefing.reasons == (WakeReason.PROBLEM,)
+    assert worse.briefing.problems == (critical,)
+
+
+def test_a_dismissed_problem_that_goes_away_and_returns_no_worse_stays_quiet_and_a_worse_one_wakes_the_chat() -> None:
+    low = make_finding("disk", FindingKind.DISK, "LOW")
+    dismissed = _with_status(_decide(_consenting(), (low,)).state, FindingStatus.DISMISSED)
+
+    gone = _decide(dismissed, (), after=timedelta(days=1))
+    assert [(record.key, record.status) for record in gone.state.findings] == [("disk", FindingStatus.DISMISSED)]
+    assert not _decide(gone.state, (low,), after=timedelta(days=2)).is_waking
+
+    critical = make_finding("disk", FindingKind.DISK, "CRITICAL")
+    worse = _decide(gone.state, (critical,), after=timedelta(days=2))
+    assert worse.briefing.reasons == (WakeReason.PROBLEM,)
+    assert worse.briefing.problems == (critical,)
+
+
+def test_dismissed_leftover_processes_stay_quiet_only_while_they_are_the_same_processes() -> None:
+    leftovers = make_finding("processes:leftover", FindingKind.LEFTOVER_PROCESSES, "4123 4124")
+    dismissed = _with_status(_decide(_consenting(), (leftovers,)).state, FindingStatus.DISMISSED)
+    gone = _decide(dismissed, (), after=timedelta(days=1)).state
+
+    assert not _decide(gone, (leftovers,), after=timedelta(days=2)).is_waking
+    others = make_finding("processes:leftover", FindingKind.LEFTOVER_PROCESSES, "5871")
+    assert _decide(gone, (others,), after=timedelta(days=2)).briefing.problems == (others,)
+
+
+def test_a_failed_repair_that_goes_away_and_returns_is_a_new_problem() -> None:
+    failed = _with_status(_decide(_consenting(), (_CRASHED_SERVICE,)).state, FindingStatus.REPAIR_FAILED)
+
+    gone = _decide(failed, (), after=timedelta(days=1)).state
+
+    assert gone.findings == ()
+    assert _decide(gone, (_CRASHED_SERVICE,), after=timedelta(days=2)).is_waking
 
 
 def test_a_creation_to_harden_wakes_the_chat_inside_quiet_hours_and_not_outside() -> None:
