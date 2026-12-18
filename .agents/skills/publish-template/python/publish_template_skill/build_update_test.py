@@ -257,3 +257,31 @@ def test_an_update_whose_skill_follows_a_shared_file_nobody_ships_is_refused(
 
     assert completed.returncode == 8, completed.stdout + completed.stderr
     assert ".agents/shared/references/only-here.md (named by digest)" in completed.stderr
+
+
+@needs_scanners
+@pytest.mark.timeout(REAL_ASSEMBLY_TIMEOUT_SECONDS)
+def test_a_skill_the_update_adds_beyond_the_recipe_is_crawled_too(
+    tmp_path: Path,
+) -> None:
+    """A scope change brings in a skill the recipe does not list yet: the worker adds it
+    to the recipe only after the assembly, and it ships all the same."""
+    source, published_tip, bundle = _published_skill_and_its_tip(
+        tmp_path, ".agents/shared/references/core.md"
+    )
+    weekly = source / ".agents/skills/weekly/SKILL.md"
+    weekly.parent.mkdir(parents=True)
+    weekly.write_text(
+        "---\nname: weekly\ndescription: Builds the weekly digest.\n---\n\n"
+        "Read `.agents/shared/references/only-here.md`.\n"
+    )
+    git_at("add", "-A", cwd=source)
+    git_at("commit", "-qm", "a second skill", cwd=source)
+    worktree = linked_worktree(source, tmp_path)
+
+    completed = _update(
+        worktree, published_tip, bundle, "A\t.agents/skills/weekly/SKILL.md\n"
+    )
+
+    assert completed.returncode == 8, completed.stdout + completed.stderr
+    assert ".agents/shared/references/only-here.md (named by weekly)" in completed.stderr

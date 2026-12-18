@@ -210,12 +210,17 @@ def published_base(repo: Path, published_tip: str) -> str:
     )
 
 
-def refresh_base_record(repo: Path, published_tip: str) -> None:
+def refresh_base_record(
+    repo: Path, published_tip: str, brought_in: Sequence[str]
+) -> None:
     """Re-run the publish's shared-reference crawl over the updated tree and rewrite
     `template.toml`'s `[base]` table with it.
 
-    An update can change a published skill to follow a shared file the published base
-    does not hold, which the crawl refuses exactly as at first publish. A tip with no
+    The crawl covers the recipe's include set and the paths the update brings in: a
+    skill an approved scope change adds is not in the recipe until the worker records
+    it there afterwards, and it ships all the same. An update can change or add a
+    published skill that follows a shared file the published base does not hold, which
+    the crawl refuses exactly as at first publish. A tip with no
     `template.toml` (the older format) has nothing to record into; the worker writes
     the manifest when it migrates it.
     """
@@ -229,7 +234,11 @@ def refresh_base_record(repo: Path, published_tip: str) -> None:
             6, f"build_update: the published {MANIFEST_TOML} cannot be read: {e}"
         ) from e
     recipe = manifest.get("recipe", {})
-    includes = [*recipe.get("include", []), *recipe.get("data_include", [])]
+    includes = [
+        *recipe.get("include", []),
+        *recipe.get("data_include", []),
+        *brought_in,
+    ]
     shared = crawl_shared_references(repo, published_skill_dirs(repo, includes))
     recorded = manifest.get("base", {}).get("commit")
     commit = recorded if recorded else published_base(repo, published_tip)
@@ -265,7 +274,7 @@ def assemble_update(request: UpdateRequest, repo: Path, live: Path | None) -> No
                 "build_update: nothing to update -- the approved changes leave the published "
                 "tree as it is",
             )
-        refresh_base_record(repo, request.published_tip)
+        refresh_base_record(repo, request.published_tip, request.changed_paths)
         write_empty_ledger(repo)
         boot_check(repo)
         stage_snapshot(repo, ())
