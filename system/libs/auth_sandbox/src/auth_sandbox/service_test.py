@@ -983,7 +983,6 @@ def test_a_sign_in_in_the_owners_own_browser_answers_the_address_once_the_stand_
 
 def test_a_sign_in_in_the_owners_own_browser_answers_no_address_until_latchkey_has_opened_one(
     own_browser_client: FlaskClient,
-    own_browser_session: SandboxSession,
     sandbox_paths: SandboxPaths,
     fake_sign_in: FakeSignInFiles,
 ) -> None:

@@ -276,9 +276,9 @@ def test_the_stand_in_for_xdg_open_writes_nothing_unless_it_is_given_one_address
     assert list(tmp_path.iterdir()) == []
 
 
-def test_the_stand_in_for_xdg_open_fails_where_nothing_says_where_the_address_goes(
-    tmp_path: Path,
-) -> None:
+def test_the_stand_in_for_xdg_open_fails_where_nothing_says_where_the_address_goes() -> (
+    None
+):
     completed = _run_the_stand_in(["https://a.example.com/"], {})
 
     assert completed.returncode != 0
