@@ -7,10 +7,9 @@ The budgets, at the versions the workspace pins (``.mngr/settings.toml``):
 
 - Claude Code gives it 30,000 characters on every model the workspace offers: 1% of the window
   it budgets against, a share ``skillListingBudgetFraction`` in ``.claude/settings.json`` sets.
-  Past that, skills lose their whole description, the least used first. The same file's
-  ``skillOverrides`` lists the skills only a caller's slash command or another agent's task runs:
-  Claude Code lists a ``name-only`` one by its name alone and leaves out a ``user-invocable-only``
-  or ``off`` one, which a message starting with its ``/name`` still runs.
+  Past that, skills lose their whole description, the least used first. Under the same file's
+  ``skillOverrides``, Claude Code lists a ``name-only`` skill by its name alone and leaves out a
+  ``user-invocable-only`` or ``off`` one.
 - Codex gives it 10,000 tokens of 4 bytes: 2% of gpt-6.1-sol's 500,000-token window, and the
   most its ``skills.max_context_tokens`` can set. Past that, every description is shortened.
 - Antigravity, Pi and OpenCode state no budget.
