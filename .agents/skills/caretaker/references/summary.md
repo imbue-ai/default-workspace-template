@@ -26,7 +26,7 @@ Good morning. <How many things need you, or that nothing does.>
 **Overnight**
 - <One line per change>
 
-If you want: <one optional offer>.
+If you want: <an optional offer>.
 
 <The closing line.>
 ```
@@ -56,14 +56,15 @@ first:
   words, and whether to send it now.
 
 Each item opens with the action or the question in bold, in their words
-("Reconnect GitHub.", "End a leftover chat?"), then at most one sentence on
-why it matters to them. Nothing on how you found it or what you tried.
+("Reconnect GitHub.", "End a leftover chat?"), then a short reason, only as
+much as they need to act. Nothing on how you found it or what you tried.
 
 ## Overnight
 
-What happened overnight, one line each, at most five lines. For a pass, its
-`done` report's `User will notice:` and `Decisions made:` lines say which
-kind of line it gets, and `.agents/shared/references/harden-lead.md`
+What happened overnight, one line each. A line of its own is for something
+the user would notice or relies on; everything else shares one line. For a
+pass, its `done` report's `User will notice:` and `Decisions made:` lines say
+which kind of line it gets, and `.agents/shared/references/harden-lead.md`
 ("Telling the user what changed") how to word it, with the offer to put it
 back left to the closing line:
 
@@ -77,15 +78,11 @@ back left to the closing line:
   make, a pass that failed): what is still wrong, and that you will try
   again when it changes or when they ask.
 - Everything that changed nothing they would notice: one shared line naming
-  each thing, with "and <n> more" after the first three ("Fixed a small
+  the ones they would recognize and counting the rest ("Fixed a small
   problem in your reading app, and made Today, CRM, Decisions and 4 more
   sturdier."). A fix belongs here when they could not have seen the problem
   it fixed: a check that failed and not the app, a cause found before it
   showed.
-
-With more than five lines, fold the least noticeable into the shared line,
-but never a change they did not ask for, a choice you made for them or a
-problem still there: each keeps its own line, even past five.
 
 ## What stays out
 
@@ -103,8 +100,9 @@ The user can ask about any of these:
 
 ## If you want
 
-At most one line, for an offer the user can take or leave: something you
-would do only with their yes, that nothing needs, such as clearing hundreds
+A line for an offer worth making unprompted, which the user can take or
+leave: something you would do only with their yes, that nothing needs, such
+as clearing hundreds
 of identical copies something saved. It is not numbered with what needs
 them. Never offer to delete records they have nowhere else.
 
