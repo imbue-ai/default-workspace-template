@@ -6,8 +6,8 @@ that reads them from there by path finds them only from the repo root of a built
 app SDK's ``register_shell_module_routes`` fetches them from the running shell instead, and a test
 points it at a stand-in for the shell through ``MINDS_WORKSPACE_SERVER_URL``.
 
-The shell, which builds and serves them, and ``app_manifest``, which names where the build puts
-them, are exempt, as is code kept as it came (an app installed from elsewhere or a third party's
+The shell, which builds and serves them, ``app_manifest``, which names where the build puts
+them, and ``test_app_sdk_shell_contract.py``, which holds the SDK to that list, are exempt, as is code kept as it came (an app installed from elsewhere or a third party's
 skill) and a wrapped server: an app with no Python project has no SDK to reach for, so the
 build-app skill has it serve the contract from the build.
 """
@@ -19,18 +19,18 @@ from pathlib import Path, PurePosixPath
 from agents_shared.validate_skill import third_party_skills
 from app_manifest.records import AppOrigin, app_directory_prefix, load_all_records
 from app_manifest.selection import read_projectless_user_apps
+from imbue.app_sdk.shell_modules import SHELL_STATIC_CONTENT_TYPE_BY_NAME
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _EXEMPT_PREFIXES = (
     "system/apps/system_interface/",
     "system/libs/app_manifest/",
+    "system/test_app_sdk_shell_contract.py",
     "system/test_apps_get_shell_files_from_the_shell.py",
 )
 _SCANNED_SUFFIXES = frozenset({".py", ".html", ".js", ".mjs", ".ts", ".tsx"})
 _TEST_HELPER_FILE_NAMES = frozenset({"conftest.py", "testing.py"})
-_SHELL_FILE_NAMES = (
-    r"(app_contract\.js|context_menu\.js|workspace_theme\.js|workspace_theme\.css)"
-)
+_SHELL_FILE_NAMES = f"({'|'.join(map(re.escape, SHELL_STATIC_CONTENT_TYPE_BY_NAME))})"
 # The registry's names for the built files.
 _SHELL_BUILD_CONSTANT = re.compile(
     r"\bSHELL_(APP_CONTRACT_PATH|CONTEXT_MENU_PATH|MODULE_PATHS|PAGE_KIT_PATHS|STATIC_FILE_PATHS)\b"
