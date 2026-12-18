@@ -93,6 +93,8 @@ RESERVED_NAMES = frozenset(
         "host-backup",
         "backup-setup",
         "backup_setup",
+        "notification-outbox",
+        "notification_outbox",
         "terminal",
         "deferred-install",
         "imbue-common",
