@@ -60,7 +60,7 @@ why it matters to them. Nothing on how you found it or what you tried.
 
 ## Overnight
 
-What this run changed, one line each, at most five lines. For a pass, its
+What happened overnight, one line each, at most five lines. For a pass, its
 `done` report's `User will notice:` and `Decisions made:` lines say which
 kind of line it gets:
 
