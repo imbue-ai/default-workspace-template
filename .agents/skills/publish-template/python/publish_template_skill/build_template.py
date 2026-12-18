@@ -38,7 +38,8 @@ Exit codes: 0 = success; 1 = secret scan hit, or a required scanner or tool was 
 or failed; 2 = usage error, or refused to run outside a throwaway linked worktree;
 3 = nothing to publish beyond the base; 4 = boot smoke-check failed; 5 = --base-ref does
 not resolve to a bootable template tree, or carries the workspace's own history; 6 = the
-generated manifest failed validation, or the secrets check failed; 7 = the snapshot's
+generated manifest failed validation, the secrets check failed, or the workspace's own
+`template.toml` (the manifest this publish overrides) does not parse; 7 = the snapshot's
 empty version history could not be prepared or staged; 8 = a published skill follows a
 shared file under .agents/shared/ that the snapshot would not carry.
 """
