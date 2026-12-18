@@ -8005,7 +8005,7 @@ def test_a_send_mngr_refused_says_what_its_kind_means_with_mngrs_words_as_detail
     ],
 )
 def test_a_send_refused_by_what_holds_the_input_says_what_holds_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked_by: str, expected_sentence: str | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked_by: str, expected_sentence: str
 ) -> None:
     """The generic "answer it there" is wrong where nothing waits for an answer: with a subagent's conversation on
     screen, the message would go to the subagent, and only switching back to main clears it."""
@@ -8018,7 +8018,6 @@ def test_a_send_refused_by_what_holds_the_input_says_what_holds_it(
 
     body = client.post(f"/api/chats/{agent_id}/message", json={"message": "hello"}).get_json()
 
-    assert expected_sentence is not None
     assert body == {
         "detail": "mngr's own words",
         "user_facing_message": expected_sentence,
