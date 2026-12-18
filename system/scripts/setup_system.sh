@@ -288,8 +288,8 @@ if [ ! -x "${codex_native_binary}" ]; then
 fi
 
 # OpenCode CLI (pinned; standalone binary, no Node needed) as a sha256-verified
-# GitHub-release tarball, like gh. Keep in sync with agent_types.opencode.version
-# in .mngr/settings.toml. An x86_64 CPU without AVX2 gets the baseline build.
+# GitHub-release tarball. Keep in sync with agent_types.opencode.version in
+# .mngr/settings.toml. An x86_64 CPU without AVX2 gets the baseline build.
 opencode_arch="$(uname -m)"
 case "${opencode_arch}" in
     x86_64)
