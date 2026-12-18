@@ -10684,11 +10684,7 @@ def test_a_send_waking_an_interrupted_agent_reads_as_connecting(agent_manager: A
 
 
 def _observe_lifecycle(manager: AgentManager, agent_id: MngrAgentId, state: AgentLifecycleState) -> None:
-    manager._handle_observe_event(
-        make_agent_state_event(
-            _agent_details("chat", agent_id=agent_id, state=state, create_time=datetime.now(timezone.utc))
-        )
-    )
+    manager._handle_observe_event(make_agent_state_event(_agent_details("chat", agent_id=agent_id, state=state)))
 
 
 def test_an_agent_being_created_is_listed_starting_and_reads_idle(agent_manager: AgentManager) -> None:
