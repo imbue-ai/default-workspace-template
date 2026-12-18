@@ -1,0 +1,1 @@
+The `manage-desktop` skill describes shortcuts as a person's: the same on every desktop they own, read and edited with `workspace-layout shortcuts` and `shortcut set|move|remove` for the user of the target client, with no `--desktop`. `desktops` is described as listing no shortcuts.
