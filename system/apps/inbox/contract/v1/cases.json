@@ -275,6 +275,14 @@
         {"side": "owner", "identity": "owner", "method": "GET", "operation": "dismiss", "status": 404, "answer": {"detail": "<any>", "code": "NOT_FOUND"}, "through_shell": {"status": 409, "answer": {"detail": "<any>", "code": "NO_INBOX"}}},
         {"side": "owner", "identity": "owner", "method": "GET", "operation": "entries", "query": {"after": "${before}"}, "status": 200, "answer": {"entries": [], "dismissals": [], "removals": [], "next_cursor": "<cursor>", "has_more": false, "is_reset": false}}
       ]
+    },
+    {
+      "name": "an add sent at exactly a held chat read's look is stored viewed, and one sent after it is not",
+      "calls": [
+        {"side": "sender", "method": "POST", "operation": "chat-reads", "body": {"chat_id": "chat-1", "looked_at": "2025-06-01T10:01:00Z"}, "status": 200, "answer": {"viewed_count": 0}},
+        {"side": "sender", "method": "POST", "operation": "entries", "body": {"notification_id": "msg-at-the-look", "chat_id": "chat-1", "title": "Build finished", "message": "The release build passed.", "destination": {"app": "chat", "chat_id": "chat-1"}, "sent_at": "2025-06-01T10:01:00Z", "is_watched": false}, "status": 200, "answer": {"is_new": true, "is_viewed": true}},
+        {"side": "sender", "method": "POST", "operation": "entries", "body": {"notification_id": "msg-after-the-look", "chat_id": "chat-1", "title": "Build finished", "message": "The release build passed.", "destination": {"app": "chat", "chat_id": "chat-1"}, "sent_at": "2025-06-01T10:01:00.000001Z", "is_watched": false}, "status": 200, "answer": {"is_new": true, "is_viewed": false}}
+      ]
     }
   ]
 }
