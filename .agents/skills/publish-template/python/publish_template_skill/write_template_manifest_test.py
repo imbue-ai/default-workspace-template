@@ -182,8 +182,11 @@ def test_the_rendered_manifest_and_markdown_lines_agree(tmp_path: Path) -> None:
     assert writer.render_requires_secret_lines({}) == ""
 
 
-def _run_main(root: Path, output: Path, *includes: str) -> int:
+def _run_main(
+    root: Path, output: Path, *includes: str, previous: Path | None = None
+) -> int:
     include_args = [arg for include in includes for arg in ("--include", include)]
+    previous_args = ["--previous-manifest", str(previous)] if previous else []
     return writer.main(
         [
             "--slug",
@@ -199,6 +202,7 @@ def _run_main(root: Path, output: Path, *includes: str) -> int:
             "--thumbnail",
             "template.svg",
             *include_args,
+            *previous_args,
             "--repo-root",
             str(root),
             "--output",
@@ -222,6 +226,24 @@ def test_main_refuses_an_undeclared_reference_and_writes_nothing(
 
     assert status == 1
     assert "ghost" in capsys.readouterr().err
+    assert not output.exists()
+
+
+def test_main_refuses_a_previous_manifest_it_cannot_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The lineage chain lives only in the manifest being replaced, so an unreadable one
+    stops the publish with the writer's own failure rather than a crash."""
+    previous = tmp_path / "previous.toml"
+    previous.write_text("[template\nslug = \n")
+    output = tmp_path / "template.toml"
+
+    status = _run_main(
+        _tree(tmp_path), output, "system/apps/widget_app", previous=previous
+    )
+
+    assert status == 1
+    assert str(previous) in capsys.readouterr().err
     assert not output.exists()
 
 

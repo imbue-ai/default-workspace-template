@@ -489,7 +489,11 @@ def main(argv: list[str] | None = None) -> int:
 
     lineage: list[dict[str, str]] = []
     if args.previous_manifest:
-        lineage = read_inherited_lineage(Path(args.previous_manifest))
+        try:
+            lineage = read_inherited_lineage(Path(args.previous_manifest))
+        except PreviousManifestUnreadableError as e:
+            print(f"write_template_manifest: {e}", file=sys.stderr)
+            return 1
 
     repo_root = Path(args.repo_root).resolve()
     schema = load_schema_module(Path(__file__).resolve())
