@@ -10,7 +10,8 @@
 import m from "mithril";
 import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
-import { createMenu, type MenuRow } from "@imbue/workspace-ui/src/components/menu";
+import { createMenu } from "@imbue/workspace-ui/src/components/menu";
+import type { ContextMenuRow } from "@imbue/workspace-ui/src/context_menu_rows";
 import { listGlyph } from "../glyphs";
 import {
   BAR_ICON_BUTTON_CLASS,
@@ -48,7 +49,7 @@ export function ChatHeader(): m.Component<ChatHeaderAttrs> {
     extraClass: "chat-header-menu",
   });
   // The reference rows of the menu now open, built as it opens.
-  let referenceRows: MenuRow[] = [];
+  let referenceRows: ContextMenuRow[] = [];
 
   return {
     onremove() {

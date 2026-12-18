@@ -26,6 +26,7 @@ from simple_websocket import ConnectionClosed
 from werkzeug.exceptions import NotFound
 from workspace_layout.primitives import ParticipantKind
 from workspace_layout.primitives import UserId
+from workspace_layout.records import shortcuts_wire_json
 
 from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
 from imbue.app_sdk.api_schema import register_api_schema_route
@@ -871,6 +872,14 @@ def _run_ws_broadcast_loop(
                     "desktops": [
                         desktop.model_dump(mode="json") for desktop in shell.desktop_views(shell.list_desktops())
                     ],
+                }
+            )
+        )
+        websocket.send(
+            json.dumps(
+                {
+                    "type": "shortcuts_updated",
+                    "shortcuts": shortcuts_wire_json(shell.shortcut_views_by_person(shell.list_shortcuts())),
                 }
             )
         )

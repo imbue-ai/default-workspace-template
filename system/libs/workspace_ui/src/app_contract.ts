@@ -366,8 +366,9 @@ export function hasWorkspaceCoordinate(host: string): boolean {
  * the window belongs to, the path the window is at, whether the shell can open Imbue Studio's bug report, whether
  * the Imbue Studio chrome around the shell opens its settings for the files shared from the user's computer and its
  * workspace settings and draws coach marks on its own controls (desktop-interface contracts.md section 7), whether
- * the window is being viewed on somebody else's desktop, and which load of the shell page sent it. The client id is
- * required; a text field the shell does not send, a page reads as "", and a flag it does not send, as false.
+ * it draws a native right-click menu, whether the window is being viewed on somebody else's desktop, and which load
+ * of the shell page sent it. The client id is required; a text field the shell does not send, a page reads as "",
+ * and a flag it does not send, as false.
  */
 export interface ShellHandshake {
   clientId: string;
@@ -386,6 +387,10 @@ export interface ShellHandshake {
    *  page asks (``minds:request-microphone``). False under a chrome that gave the frame the microphone, and under
    *  one that never said. */
   grantsMicrophoneOnRequest: boolean;
+  /** Whether a native menu shows for a right-click the page leaves alone (element-reference-menu plan section 11):
+   *  the Imbue Studio desktop app's, or the browser's when the shell is in a browser tab. The element menu then
+   *  leaves it those on text being edited, the selection, plain links and, on macOS, text. */
+  drawsContextMenus: boolean;
   /** Whether the window is being looked at on somebody else's desktop (the multiplayer spec, section 8.3): the page
    *  is inert there, and one that attaches to something shared (a terminal's tmux session) attaches as a viewer. */
   isViewing: boolean;
@@ -541,6 +546,7 @@ function readHandshake(data: Record<string, unknown>): ShellHandshake | null {
     showsCoachMarks,
     declinesProviderRelay,
     grantsMicrophoneOnRequest,
+    drawsContextMenus,
     isViewing,
     shellId,
   } = data;
@@ -557,6 +563,7 @@ function readHandshake(data: Record<string, unknown>): ShellHandshake | null {
     showsCoachMarks: showsCoachMarks === true,
     declinesProviderRelay: declinesProviderRelay === true,
     grantsMicrophoneOnRequest: grantsMicrophoneOnRequest === true,
+    drawsContextMenus: drawsContextMenus === true,
     isViewing: isViewing === true,
     shellId: optionalString(shellId),
   };

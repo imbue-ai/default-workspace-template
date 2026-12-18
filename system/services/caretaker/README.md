@@ -22,8 +22,13 @@ usage, one line in the routine's run list. It reads:
   or waiting on the user, or whose command runs keep succeeding while their logs
   report failures (never its own), services supervisord reports as
   `FATAL`, `BACKOFF` or `EXITED` when their state is not one they are expected
-  to be in, and a disk at 85% or more as `disk-headroom` reads it (on a cloud
-  machine the disk quota can fill before the disk does). Two are gathered into
+  to be in, and a disk with no more room left than the resource gauge's disk
+  warning level (5 GB unless the user changed it in the gauge's settings, and
+  never while they have it off), judged by `disk_headroom.warning_level` as
+  the gauge judges it. It goes by the space left and not the share used, which
+  on a disk the workspace shares with its machine (a docker container's) is
+  mostly what else the machine holds; on a cloud machine the space left is the
+  disk quota's, which can fill before the disk does. Two are gathered into
   a weekly note: hard errors in the service logs since the last note, and
   processes the memory guard stopped. The state keeps how far the last note's
   scan read each log, and the next scan starts there (a rotated or truncated
@@ -99,9 +104,10 @@ markers of harden passes that ran before markers existed
 hardened again from scratch.
 
 A problem wakes the chat once. It wakes it again when its fingerprint changes
-(a failing routine that is now broken, a disk one band fuller), or when it went
-away and came back. A pass that failed is not started again until one of its
-creations changes.
+(a failing routine that is now broken, a low disk that is now critical, though
+not a critical one that eased back to low), or when it went away and came
+back, unless the user dismissed it and it came back no worse. A pass that
+failed is not started again until one of its creations changes.
 
 When the chat is to be woken, the check writes
 `data/.state/caretaker/briefing.json` (the reasons, the problems, the passes)
@@ -127,7 +133,13 @@ The agent never edits the state file. It runs:
   automatic updates follow them, when it has them on; its answer on updating
   itself is left as it is). `set` moves the routine to the new start and says
   whether updates start in the hours too.
-- `caretaker finding <key> resolved|failed`: what came of a problem.
+- `caretaker finding <key> resolved|failed|dismissed`: what came of a problem.
+  `dismissed` is one the user explained or said to leave: like a failed repair
+  it wakes the chat again only once it gets worse, and a yes leaves it be; its
+  record is also kept when the problem goes away, so its return no worse is
+  not new. What the user said is kept as a note in the workspace's memory
+  (`data/memories/`), which every run reads before it raises a problem, and
+  not in the state.
 - `caretaker in-turn <name>`: prints `IN_TURN` while that agent has a turn in
   flight, `NOT_IN_TURN` when it does not (a chat only waiting on its own
   worker is between turns), and `UNKNOWN` when neither the chat app nor mngr

@@ -4,7 +4,8 @@ The image is the product ``system/Dockerfile`` with a workspace's first boot and
 plus what a browser sign-in needs: the pinned latchkey CLI checked, this library in its own environment at
 ``/opt/auth-sandbox/venv`` (the sandbox's service, its sign-in program and the claim watcher), the template
 ``config.json`` naming the sign-in browser script (the Fortress launcher, its window at the display's corner),
-the latchkey plugins ``imbue-mngr-latchkey`` pins at ``/opt/auth-sandbox/plugins/``, and the sandbox's boot script
+the latchkey plugins ``imbue-mngr-latchkey`` pins at ``/opt/auth-sandbox/plugins/``, the stand-in for ``xdg-open``
+at ``/opt/auth-sandbox/shims/xdg-open`` (for a sign-in in the owner's own browser), and the sandbox's boot script
 and supervisord config at ``/opt/auth-sandbox/``. The steps themselves are
 ``auth_sandbox.image_build`` (tested over a fake sandbox); this script runs them in a real Modal sandbox made
 from the product image and snapshots its filesystem.

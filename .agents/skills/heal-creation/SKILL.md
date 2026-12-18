@@ -36,12 +36,13 @@ Standing instructions:
 - The failure was one-off and transient (network hiccup, rate limit).
 - You are unsure why it failed. Finish the user's request, gather evidence, then
   decide if heal applies.
-- The creation is a critical app (the shell, the chat, the terminal, or an app
-  whose manifest says `critical = true`) and the fix can wait for a preview:
-  take the `update-app` skill's careful flow. A heal of one is a live edit of
-  the served tree at your own risk: there is no preview, no kept rollback
-  point, and no notice behind it, so a wrong fix takes the user's surface down
-  with nothing to undo it but your next edit.
+- The failure is in a critical app (the shell, the chat, the terminal, or an
+  app whose manifest says `critical = true`) or in code one runs, and the fix
+  can wait for a preview: take the `update-app` skill's careful flow. It is
+  when `uv run --no-sync app-manifest critical-reach <the failing creation's
+  directory and any file the failure points to>` prints a line. A heal of one
+  goes live with no preview: the user first sees the fix on the surface they
+  are using, and only the rollback point Step 4's apply keeps can undo it.
 
 ## Steps
 
@@ -193,17 +194,62 @@ On `done`:
    `HEAD`, and its next `done` comes back through these same checks. Then
    run `harden-lead.md`'s check ("Before a merge: records the user already
    has").
-2. Read `.agents/shared/references/lead-proxy.md` ("Terminal status: act and
+2. Ask whether the fix reaches a critical app. Wherever the incident showed
+   up, the root cause can sit in a library, service or script a critical app
+   runs. The worker's checkout judges it, since the fix may add a dependency
+   the served tree does not have yet:
+
+   ```bash
+   WORK_DIR=$(mngr ls --include "name == \"heal-$SLUG\"" --format json \
+       | python3 -c 'import sys, json; print(json.load(sys.stdin)["agents"][0]["work_dir"])')
+   uv run --no-sync app-manifest critical-reach --repo-root "$WORK_DIR" \
+       --diff-base "$(git rev-parse HEAD)" --diff-ref "$(git rev-parse "mngr/heal-$SLUG")" \
+       || exit 1
+   ```
+
+   Empty output: merge as items 3 and 4 say. Any line: skip them, and land
+   the fix as item 5 says.
+3. Read `.agents/shared/references/lead-proxy.md` ("Terminal status: act and
    stop polling"), then merge `mngr/heal-$SLUG` and destroy the worker
    (`create_worker.py destroy --name heal-$SLUG`) as it says for `done`.
-3. Read `.agents/shared/references/harden-lead.md` ("Merge, then go live by
+4. Read `.agents/shared/references/harden-lead.md` ("Merge, then go live by
    type"), then go live for each creation in the pass by its type.
-4. Close the ticket:
+5. **A fix that reaches a critical app goes live through the update apply**,
+   never a merge: the apply health-checks every critical app, rolls the whole
+   merge back if one fails, and keeps a rollback point the user can take.
+   First check each app the reach check named for an `editing critical app
+   <name>` lease in `tk ready`, and wait out one another agent holds, as item
+   1 waits out a foreground lease. If a "recently updated" notice from an
+   earlier apply is still open, tell the user this apply replaces its
+   rollback point (`update-app`'s `references/critical-app.md`, Step 1, "Check
+   for an open notice", has the check). Then apply, from one shell:
+
+   ```bash
+   WORK_DIR=$(mngr ls --include "name == \"heal-$SLUG\"" --format json \
+       | python3 -c 'import sys, json; print(json.load(sys.stdin)["agents"][0]["work_dir"])')
+   SCOPE="data/.tasks/harden/heal-$SLUG/pass-scope.json"
+   uv run --no-sync app-manifest pass-scope $(printf -- '--creation %s ' $CREATIONS) \
+       --repo-root "$WORK_DIR" --out "$SCOPE" || exit 1
+   python3 .agents/skills/update-self/scripts/update_self.py apply \
+       --merge-ref "mngr/heal-$SLUG" --worker-tree "$WORK_DIR" \
+       --keep-rollback-point --pass-scope "$SCOPE"
+   ```
+
+   Read `.agents/shared/references/apply-exit-codes.md` for what its exit
+   means. On `0`, destroy the worker, check that any ordinary app or service
+   in the pass works, and run `harden-lead.md`'s `mark-hardened` with
+   `--operation heal`; tell the user about the notice as `critical-app.md`
+   Step 4 ("The notice is the user's") says, and never confirm or roll it back
+   for them. On `1`, a conflicted merge is a stale pass: catch it up as item 1
+   says. On `2` or `3`, stop the worker
+   (`create_worker.py stop --name heal-$SLUG`), keep it for the diagnosis, and
+   leave the ticket open.
+6. Close the ticket:
 
    ```bash
    tk close "$TICKET_ID" "Healed $CREATIONS -- worker branch merged."
    ```
-5. Before you tell the user the pass is finished, read
+7. Before you tell the user the pass is finished, read
    `.agents/shared/references/harden-lead.md` ("Telling the user what
    changed"): it says what your line carries from the report's `User will
    notice:` and `Decisions made:` lines.

@@ -29,7 +29,8 @@ export interface SystemTrayAttrs {
   readonly isAvatarFloating: boolean;
   readonly onPersonClick: (entry: RosterParticipant) => void;
   readonly onAgentClick: () => void;
-  readonly onAgentContextMenu: (x: number, y: number) => void;
+  /** A right-click on the agent's entry, whose menu the shell's element menu opens. */
+  readonly onAgentContextMenu: () => void;
   /** Spread onto a person's entry: resting on it opens their card. */
   readonly personCardTrigger: (entry: RosterParticipant) => m.Attributes;
   /** Spread onto the agent's entry: resting on it opens its card. */

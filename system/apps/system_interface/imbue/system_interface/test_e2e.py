@@ -98,7 +98,8 @@ pytestmark = [
     ),
 ]
 
-# The default desktop every shell starts with (desktops.py), whose shortcuts are seeded from the registry.
+# The default desktop every shell starts with (desktops.py). Its backdrop draws the workspace owner's shortcuts, which
+# are seeded from the registry (shortcuts.py).
 _HOME_DESKTOP_ID = "home"
 
 # How long a negative assertion ("nothing more opened") gives the shell before reading its state.
@@ -393,9 +394,15 @@ def themed_e2e_server(tmp_path: Path, request: pytest.FixtureRequest) -> Generat
 # installs the served element context menu as a scaffolded app's page does, so a right-click in the frame drafts
 # through the shell. A terminal-like page nests a frame (``_PTY_PAGE``) and passes both its ``shell:shown`` and the
 # shell's ``ttyd-focus`` on to it. ``__fitContentTo(height)`` makes a block at the top of the page that tall and has
-# the shell told its size (``reportContentHeight``), as a page whose window fits its content does.
+# the shell told its size (``reportContentHeight``), as a page whose window fits its content does. Its ``#pic`` is a
+# 3 by 2 image of the page's own, drawn larger in a corner, and its ``#task`` has rows of its own in the menu, of
+# every kind, whose picks it records in ``__picked``; both sit on the right edge, clear of the links a test appends
+# at the end of the body.
 _STUB_PAGE_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>Stub</title></head><body>
 <div id="where"></div><input id="held" value="" /><div style="height: 4000px"></div>
+<div id="task" style="position: fixed; right: 4px; bottom: 32px">task</div>
+<img id="pic" alt="" style="position: fixed; right: 4px; bottom: 4px; width: 24px; height: 24px"
+  src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAEUlEQVR4nGM4ISf3H4YZkDkAmxUME7OZWHkAAAAASUVORK5CYII=" />
 <script type="module">
 import { connectToShell } from "__BASE_URL__/_static/app_contract.js";
 import { installElementContextMenu } from "__BASE_URL__/_static/context_menu.js";
@@ -442,7 +449,25 @@ if (isNavigable) {
   };
 }
 const connection = connectToShell(handlers);
-installElementContextMenu({ connection, handshake: () => window.__handshake ?? null });
+window.__picked = [];
+installElementContextMenu({
+  connection,
+  handshake: () => window.__handshake ?? null,
+  extraRows: (target) =>
+    target.element.id !== "task"
+      ? []
+      : [
+          { kind: "check", key: "pinned", label: "Pinned", isChecked: true, onToggle: () => window.__picked.push("pinned") },
+          {
+            kind: "submenu",
+            key: "move",
+            label: "Move to",
+            rows: () => [{ kind: "action", key: "move-inbox", label: "Inbox", onSelect: () => window.__picked.push("move-inbox") }],
+          },
+          { kind: "divider" },
+          { kind: "action", key: "delete", label: "Delete", tone: "danger", icon: "trash", onSelect: () => window.__picked.push("delete") },
+        ],
+});
 window.__navigateTo = (path) => {
   history.pushState(null, "", path);
   show(path);
@@ -550,14 +575,22 @@ def _windows(base_url: str, desktop_id: str = _HOME_DESKTOP_ID) -> list[dict[str
     return list(_desktop(base_url, desktop_id)["windows"])
 
 
-def _shortcut_cells(base_url: str, desktop_id: str = _HOME_DESKTOP_ID) -> dict[str, tuple[int, int]]:
-    """Each shortcut's cell by its ``app:launch`` key, off the API."""
+def _own_shortcuts(base_url: str) -> list[dict[str, Any]]:
+    """The workspace owner's shortcuts, which every desktop of theirs draws, off the API: a request with no
+    identity is the owner's."""
+    answer = _get_json(f"{base_url}/api/shortcuts/me")
+    assert answer["person"] == "owner"
+    return list(answer["shortcuts"])
+
+
+def _shortcut_cells(base_url: str) -> dict[str, tuple[int, int]]:
+    """Each of the owner's shortcuts' cell by its ``app:launch`` key, off the API."""
     return {
         f"{shortcut['target']['app']}:{shortcut['target']['launch']}": (
             shortcut["cell"]["column"],
             shortcut["cell"]["row"],
         )
-        for shortcut in _desktop(base_url, desktop_id)["shortcuts"]
+        for shortcut in _own_shortcuts(base_url)
     }
 
 
@@ -1301,7 +1334,9 @@ def test_a_pages_element_menu_drafts_the_reference_into_the_pinned_window(tmp_pa
         window_id = _open_via_shortcut(page, server)
         frame = _page_frame(page, window_id)
 
-        frame.locator("#where").click(button="right")
+        # Beside its text: on macOS a right-click on the text itself is the browser's (section 11).
+        where = frame.locator("#where")
+        where.click(button="right", position={"x": _box(where)["width"] - 4, "y": 4})
         card = frame.locator("[data-context-menu]")
         expect(card).to_be_visible()
         expect(card.locator("[data-context-menu-row]")).to_have_count(3)
@@ -1346,6 +1381,162 @@ def test_a_pages_element_menu_drafts_the_reference_into_the_pinned_window(tmp_pa
         expect(shell_menu.locator('[data-menu-row="explain-element"]')).to_be_visible()
         page.keyboard.press("Escape")
         expect(shell_menu).to_be_hidden()
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_a_pages_element_menu_copies_an_image_to_the_clipboard(tmp_path: Path, page: Page) -> None:
+    """A right-click on an image in a framed page offers "Copy image", which puts the image itself on the clipboard
+    as a PNG of the image's own size, not the size it is drawn at (the element-reference-menu plan section 3.3). The
+    page reads the pixels through a canvas and writes them under the clipboard grant the shell gives its frames."""
+    with _running_e2e_server(tmp_path) as server:
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        _land(page, server)
+        frame = _page_frame(page, _open_via_shortcut(page, server))
+
+        frame.locator("#pic").click(button="right")
+        card = frame.locator("[data-context-menu]")
+        expect(card).to_be_visible()
+        card.locator('[data-context-menu-row="copy-image"]').click()
+        expect(card).to_be_hidden()
+
+        def _copied_image_size() -> list[int] | None:
+            return frame.evaluate(
+                """async () => {
+                    const items = await navigator.clipboard.read();
+                    const item = items.find((each) => each.types.includes("image/png"));
+                    if (item === undefined) return null;
+                    const bitmap = await createImageBitmap(await item.getType("image/png"));
+                    return [bitmap.width, bitmap.height];
+                }"""
+            )
+
+        assert poll_until(lambda: _copied_image_size() == [3, 2], timeout=10.0, poll_interval=0.1), (
+            f"the clipboard holds {_copied_image_size()}, not the 3 by 2 image"
+        )
+
+
+_MAC_USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 "
+    "Safari/537.36"
+)
+
+
+def _character_offset(frame: Frame, element_id: str) -> Position:
+    """The middle of the second character of the element's first text, from the element's top-left corner."""
+    return frame.evaluate(
+        """(id) => {
+            const element = document.getElementById(id);
+            const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+            const range = document.createRange();
+            range.setStart(text, 1);
+            range.setEnd(text, 2);
+            const character = range.getBoundingClientRect();
+            const box = element.getBoundingClientRect();
+            return {
+                x: character.left + character.width / 2 - box.left,
+                y: character.top + character.height / 2 - box.top,
+            };
+        }""",
+        element_id,
+    )
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_in_a_tab_of_its_own_a_page_leaves_fields_links_and_text_to_the_browsers_menu(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """Opened at its sharing URL, the shell is the top of its tab, so the browser's own menu shows for any right-click
+    a page leaves alone, and the shell's handshake says so (the element-reference-menu plan section 11). On macOS,
+    where a right-click selects the word under it, a framed page leaves the browser a right-click on a field, on a
+    plain link and on a character of text. It keeps its own menu for text it made unselectable, for the space beside
+    a line of text, for an image, and for an element it has rows of its own for."""
+    with _second_client(page, e2e_server, user_agent=_MAC_USER_AGENT) as mac_page:
+        frame = _page_frame(mac_page, _open_via_shortcut(mac_page, e2e_server))
+        wait_for(
+            lambda: frame.evaluate("() => window.__handshake?.drawsContextMenus === true"),
+            timeout=15.0,
+            poll_interval=0.1,
+            error_message="the shell never told its page that the browser draws a native menu",
+        )
+        frame.evaluate(
+            """() => {
+                document.body.insertAdjacentHTML(
+                    "afterbegin",
+                    '<p id="words" style="width: 400px">Some words</p>' +
+                        '<a id="docs" href="https://example.com/docs">docs</a>' +
+                        '<div style="user-select: none"><span id="label">Label</span></div>',
+                );
+                window.__rightClicks = [];
+                window.addEventListener("contextmenu", (event) => {
+                    window.__rightClicks.push([event.target.id, event.defaultPrevented]);
+                });
+            }"""
+        )
+        card = frame.locator("[data-context-menu]")
+
+        def _right_click(element_id: str, position: Position | None = None) -> None:
+            frame.locator(f"#{element_id}").click(button="right", position=position)
+            if card.count() > 0:
+                mac_page.keyboard.press("Escape")
+                expect(card).to_have_count(0)
+
+        _right_click("held")
+        _right_click("docs")
+        _right_click("words", _character_offset(frame, "words"))
+        _right_click("label", _character_offset(frame, "label"))
+        _right_click("words", {"x": 390, "y": _character_offset(frame, "words")["y"]})
+        _right_click("pic")
+        _right_click("task")
+
+        assert frame.evaluate("() => window.__rightClicks") == [
+            ["held", False],
+            ["docs", False],
+            ["words", False],
+            ["label", True],
+            ["words", True],
+            ["pic", True],
+            ["task", True],
+        ]
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_a_page_without_a_framework_draws_its_own_rows_in_the_workspaces_colours(tmp_path: Path, page: Page) -> None:
+    """A page built as plain HTML hands the element menu rows of every kind (a check row, a submenu, a danger row
+    with one of the shared icons), and the served menu draws them all: in the theme's colours, the check mark and
+    the icon in their columns, the submenu beside its row once the pointer rests there, and a pick inside it run
+    (.agents/shared/references/right-click-menus.md)."""
+    with _running_e2e_server(tmp_path) as server:
+        _land(page, server)
+        frame = _page_frame(page, _open_via_shortcut(page, server))
+        frame.evaluate(
+            """() => {
+                document.documentElement.style.setProperty("--color-surface-overlay", "rgb(10, 20, 30)");
+                document.documentElement.style.setProperty("--color-content-danger", "rgb(200, 0, 100)");
+            }"""
+        )
+
+        frame.locator("#task").click(button="right")
+        card = frame.locator("[data-context-menu]")
+        expect(card).to_be_visible()
+        expect(card).to_have_css("background-color", "rgb(10, 20, 30)")
+        delete = card.locator('[data-context-menu-row="delete"]')
+        expect(delete).to_have_css("color", "rgb(200, 0, 100)")
+        expect(delete.locator("svg")).to_be_visible()
+        expect(card.locator('[data-context-menu-row="pinned"]')).to_have_attribute("aria-checked", "true")
+        expect(card.locator('[data-context-menu-row="pinned"]')).to_contain_text("✓")
+        # The page's rows lead, and the rows every page gets follow them.
+        expect(card.locator("[data-context-menu-row]").last).to_have_attribute(
+            "data-context-menu-row", "modify-element"
+        )
+
+        submenu = frame.locator("[data-context-menu-submenu]")
+        expect(submenu).to_have_count(0)
+        card.locator('[data-context-menu-row="move"]').hover()
+        expect(submenu).to_be_visible()
+        submenu.locator('[data-context-menu-row="move-inbox"]').click()
+        expect(card).to_be_hidden()
+        expect(submenu).to_have_count(0)
+        assert frame.evaluate("() => window.__picked") == ["move-inbox"]
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -2651,7 +2842,7 @@ def test_shortcut_menu_changes_mode_and_removes(e2e_server: E2EServer, page: Pag
     expect(page.locator('[data-menu-part="submenu"]')).to_be_visible()
     page.locator('[data-menu-row="default-mode-new"]').click()
     wait_for(
-        lambda: _desktop(e2e_server.base_url)["shortcuts"][0]["mode"] == "new",
+        lambda: _own_shortcuts(e2e_server.base_url)[0]["mode"] == "new",
         timeout=10.0,
         poll_interval=0.1,
         error_message="the mode never flipped",
@@ -2662,10 +2853,10 @@ def test_shortcut_menu_changes_mode_and_removes(e2e_server: E2EServer, page: Pag
     page.locator('[data-menu-row="remove-from-desktop"]').click()
     expect(shortcut).to_have_count(0, timeout=10000)
     wait_for(
-        lambda: _desktop(e2e_server.base_url)["shortcuts"] == [],
+        lambda: _own_shortcuts(e2e_server.base_url) == [],
         timeout=10.0,
         poll_interval=0.1,
-        error_message="the shortcut stayed in the desktop record",
+        error_message="the shortcut stayed in the owner's list",
     )
 
 
@@ -2674,9 +2865,9 @@ def test_desktops_are_created_renamed_switched_and_deleted_through_the_overview(
     e2e_server: E2EServer, page: Page
 ) -> None:
     """The overview (the multiplayer spec, section 8.2) tiles the active desktop's windows and lists the viewer's
-    desktops: its plus creates one (the client switches to it, with the seeded shortcut), a double-click on a name
-    renames it, the thumbnails switch back and forth (each desktop keeps its own windows, and a tile raises one),
-    and the thumbnail's menu deletes it after a confirmation in place, moving the client home."""
+    desktops: its plus creates one (the client switches to it, and it shows the owner's shortcuts), a double-click
+    on a name renames it, the thumbnails switch back and forth (each desktop keeps its own windows, and a tile raises
+    one), and the thumbnail's menu deletes it after a confirmation in place, moving the client home."""
     _land(page, e2e_server)
     home_window = _open_via_shortcut(page, e2e_server)
 
@@ -3983,9 +4174,9 @@ def _visiting_client(
 
 @pytest.mark.timeout(90, func_only=False)
 def test_a_visiting_user_lands_on_a_desktop_of_their_own_seeded_from_home(e2e_server: E2EServer, page: Page) -> None:
-    """A signed-in visitor's first page load gets a desktop named after them, holding Home's shortcut and a window at
-    each of Home's windows, and leaves Home as it was; a second client of theirs lands there too; and when that
-    desktop is deleted, their next load seeds another and says so."""
+    """A signed-in visitor's first page load gets a desktop named after them, holding a window at each of Home's
+    windows, and leaves Home as it was; a second client of theirs lands there too; and when that desktop is deleted,
+    their next load seeds another and says so."""
     _land(page, e2e_server)
     home_window = _open_via_shortcut(page, e2e_server)
     expect(_window(page, home_window)).to_be_visible(timeout=15000)
@@ -4185,6 +4376,82 @@ def test_a_persons_card_lists_their_desktops_and_a_click_views_one_with_the_chro
         expect(visitor.locator('[data-tray-person="user:user-alice"][data-tray-ringed="true"]')).to_have_count(
             0, timeout=15000
         )
+
+
+def _request_as(identity: RequestIdentity, url: str, payload: dict[str, Any] | None = None) -> Any:
+    """A request a share gateway stamped as ``identity``'s: a GET, or a POST of ``payload`` when one is given."""
+    request = urllib.request.Request(
+        url,
+        data=None if payload is None else json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json", **identity_headers(identity)},
+        method="GET" if payload is None else "POST",
+    )
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return json.loads(response.read())
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_persons_shortcuts_are_the_same_on_their_desktops_and_only_theirs_to_change(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """Shortcuts are a person's (the per-person desktop icons plan). A visitor is shown the owner's until she changes
+    hers, and taking hers off leaves the owner's alone; a second desktop of the owner's draws the owner's shortcuts
+    with nothing copied to it; and the owner viewing the visitor's desktop sees her shortcuts, not their own, and
+    follows her changes as she makes them."""
+    grants_path = e2e_server.repo_root / DEFAULT_SHARE_GRANTS_PATH
+    grants_path.parent.mkdir(parents=True, exist_ok=True)
+    (e2e_server.repo_root / DEFAULT_SHARE_ENV_PATH).write_text("SHARE_BROKER_URL=https://broker.example\n")
+    grants_path.write_text('[workspace]\nusers = ["user-alice"]\n')
+    alice = RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com")
+    own_shortcuts_url = f"{e2e_server.base_url}/api/shortcuts/me"
+    shortcut_selector = f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]'
+    _land(page, e2e_server)
+    owners = _own_shortcuts(e2e_server.base_url)
+    # Landing waits for the shortcut on her new desktop: she is shown the owner's until she changes hers, and is
+    # answered it under her own key.
+    with _visiting_client(page, e2e_server, "user-alice", "alice", "alice") as visitor:
+        assert _request_as(alice, own_shortcuts_url) == {"person": "user:user-alice", "shortcuts": owners}
+
+        visitor.locator(shortcut_selector).click(button="right")
+        visitor.locator('[data-menu-row="remove-from-desktop"]').click()
+        expect(visitor.locator(shortcut_selector)).to_have_count(0, timeout=10000)
+        wait_for(
+            lambda: _request_as(alice, own_shortcuts_url)["shortcuts"] == [],
+            timeout=10.0,
+            poll_interval=0.1,
+            error_message="the shortcut stayed in the visitor's list",
+        )
+        assert _own_shortcuts(e2e_server.base_url) == owners
+        expect(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"] {shortcut_selector}')).to_be_visible()
+
+        # A second desktop of the owner's holds nothing of its own and draws the same shortcuts.
+        other = _create_desktop_shown_on(e2e_server, [page])
+        _switch_to_desktop(page, other)
+        expect(page.locator(f'[data-desktop-id="{other}"] {shortcut_selector}')).to_be_visible(timeout=15000)
+
+        # Viewing her desktop draws her shortcuts: none, then the one she puts back, as she does.
+        entry = page.locator('[data-tray-person="user:user-alice"]')
+        expect(entry).to_be_visible(timeout=15000)
+        entry.hover()
+        page.locator('.tray-card-menu [data-menu-row="desktop:alice"] button').click()
+        _expect_on_desktop(page, "alice")
+        expect(page.locator('[data-tray-widget="viewing"]')).to_be_visible(timeout=5000)
+        viewed_shortcut = page.locator(f'[data-desktop-id="alice"] {shortcut_selector}')
+        expect(viewed_shortcut).to_have_count(0)
+        put_back = {
+            "target": {"kind": "launch", "app": _STUB_APP_NAME, "launch": _STUB_LAUNCH_ID},
+            "mode": "new",
+            "cell": {"column": 1, "row": 1},
+        }
+        assert _request_as(alice, own_shortcuts_url, put_back) == {
+            "person": "user:user-alice",
+            "shortcuts": [
+                {**put_back, "app_display_name": _STUB_APP_DISPLAY_NAME, "launch_label": _STUB_LAUNCH_LABEL}
+            ],
+        }
+        expect(viewed_shortcut).to_be_visible(timeout=15000)
+        expect(visitor.locator(shortcut_selector)).to_be_visible(timeout=15000)
+        assert _own_shortcuts(e2e_server.base_url) == owners
 
 
 @pytest.mark.timeout(90, func_only=False)

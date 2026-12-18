@@ -1,8 +1,8 @@
 /**
  * The desktop's state and the reducers over it (desktop-interface plan section 6.2): one frozen
- * record of what this client knows (the apps, the desktops, the active desktop, this client's
- * layout of it, the render modes, this client's presentation of each pinned entry, the avatar,
- * and what the phone layout shows),
+ * record of what this client knows (the apps, the desktops, every person's shortcuts, the active
+ * desktop, this client's layout of it, the render modes, this client's presentation of each pinned
+ * entry, the avatar, and what the phone layout shows),
  * and every verb of plan section 4 as a pure ``(state, event) -> state`` step. The store applies
  * these, schedules redraws, and saves when a step marked the layout dirty; nothing here reads the
  * DOM or the network.
@@ -20,6 +20,7 @@ import type {
   Layout,
   PinStyle,
   Placement,
+  ShortcutsByPerson,
   StoredWindowPath,
   WindowRecord,
   WindowSettings,
@@ -51,6 +52,9 @@ export interface DesktopState {
   readonly isAppsLoaded: boolean;
   readonly desktops: readonly Desktop[];
   readonly isDesktopsLoaded: boolean;
+  /** Every person's shortcuts, by person key, as the shell last said them; a backdrop draws its desktop owner's
+   *  (``shortcutsOfDesktop``). */
+  readonly shortcutsByPerson: ShortcutsByPerson;
   readonly activeDesktopId: string | null;
   /** This client's layout of the active desktop. */
   readonly layout: Layout;
@@ -121,6 +125,7 @@ export function initialDesktopState(clientId: string, modes: RenderModes): Deskt
     isAppsLoaded: false,
     desktops: [],
     isDesktopsLoaded: false,
+    shortcutsByPerson: {},
     activeDesktopId: null,
     layout: EMPTY_LAYOUT,
     isLayoutLoaded: false,
@@ -139,6 +144,7 @@ export function initialDesktopState(clientId: string, modes: RenderModes): Deskt
 export type DesktopEvent =
   | { readonly type: "apps_updated"; readonly apps: readonly AppRecord[] }
   | { readonly type: "desktops_updated"; readonly desktops: readonly Desktop[] }
+  | { readonly type: "shortcuts_updated"; readonly shortcutsByPerson: ShortcutsByPerson }
   | { readonly type: "desktop_activated"; readonly desktopId: string }
   | { readonly type: "layout_loaded"; readonly desktopId: string; readonly layout: Layout }
   | {
@@ -325,6 +331,8 @@ export function reduceDesktopState(state: DesktopState, event: DesktopEvent): De
       return { ...state, apps: event.apps, isAppsLoaded: true };
     case "desktops_updated":
       return withDesktopsUpdated(state, event.desktops);
+    case "shortcuts_updated":
+      return { ...state, shortcutsByPerson: event.shortcutsByPerson };
     case "desktop_activated":
       return withDesktopActivated(state, event.desktopId);
     case "layout_loaded":

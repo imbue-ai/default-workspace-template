@@ -10,7 +10,7 @@ import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { ONLY_DESKTOP_REASON } from "../model/failures";
-import type { Desktop, DesktopShortcut } from "../model/records";
+import type { AppRecord, DesktopShortcut } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
   AVATAR_FLIGHT_MS,
@@ -28,6 +28,8 @@ import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
+import { applyResourceGauge, resetResourceGaugeForTesting, viewFromWire } from "../model/resourceGauge";
+import { OWNER_KEY } from "../model/Roster";
 import { FakeDesktopApi, FakeDesktopSocket, launchNotTaken, offerApps, settle } from "../testing/fakeShell";
 import { FakeTourApi } from "../testing/fakeTour";
 import {
@@ -73,6 +75,13 @@ const notePagesAgentWorking = (isWorking: boolean): void => void pagesAgentWorki
 function pressEscape(): void {
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   m.redraw.sync();
+}
+
+function rightClick(element: Element, init: MouseEventInit = {}): MouseEvent {
+  const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10, ...init });
+  element.dispatchEvent(event);
+  m.redraw.sync();
+  return event;
 }
 
 /** Right-click the bare backdrop and answer the menu row with the given key. */
@@ -974,6 +983,35 @@ describe("sharing a window's app", () => {
 });
 
 describe("the element menu", () => {
+  function menuRowKeys(): string[] {
+    return Array.from(document.body.querySelectorAll('[data-menu-part="menu"] [data-menu-row]')).map(
+      (row) => row.getAttribute("data-menu-row") ?? "",
+    );
+  }
+
+  /** The tray's resource gauge, its bars always shown, as the shell draws it once the gauge has arrived. */
+  function showResourceGauge(): HTMLElement {
+    applyResourceGauge(viewFromWire({ settings: { visibility: "always" } }), () => m.redraw());
+    m.redraw.sync();
+    return document.querySelector("[data-resource-gauge]") as HTMLElement;
+  }
+
+  afterEach(() => {
+    resetResourceGaugeForTesting();
+  });
+
+  it("where the desktop app draws a native menu, still opens an entry's own menu, and leaves a Shift right-click to the app", () => {
+    store.setDrawsContextMenus(true);
+    m.redraw.sync();
+    const entry = document.querySelector('[data-taskbar-entry="win-1"]') as Element;
+    expect(rightClick(entry).defaultPrevented).toBe(true);
+    expect(menuRowKeys().slice(0, 2)).toEqual(["minimize", "maximize"]);
+    expect(menuRowKeys().slice(-3)).toEqual(["copy-reference", "explain-element", "modify-element"]);
+    pressEscape();
+    expect(rightClick(entry, { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(document.body.querySelector('[data-menu-part="menu"]')).toBeNull();
+  });
+
   it("opens over the shell's own chrome on a right-click the views leave alone, with the reference rows", () => {
     const area = document.querySelector("[data-backdrop-area]") as HTMLElement;
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 40 });
@@ -1039,6 +1077,44 @@ describe("the element menu", () => {
     expect(keys.slice(-3)).toEqual(["copy-reference", "explain-element", "modify-element"]);
     pressEscape();
     expect(document.body.querySelector('[data-menu-part="menu"]')).toBeNull();
+  });
+
+  it("leads the tray agent's menu with its own rows, then the reference rows, and floats the avatar from it", async () => {
+    pinnedEntry();
+    const agent = document.querySelector("[data-tray-agent]") as HTMLElement;
+    rightClick(agent);
+    const keys = menuRowKeys();
+    expect(keys.slice(0, 2)).toEqual(["change-avatar", "float"]);
+    expect(keys.slice(-3)).toEqual(["copy-reference", "explain-element", "modify-element"]);
+    (document.querySelector('[data-menu-row="float"]') as HTMLElement).click();
+    await settle();
+    expect(api.calls).toContain("setEntryPresentation:client-1:buddy:floating:avatar:-");
+  });
+
+  it("leads the resource gauge's menu with its settings row, then the reference rows, and opens the settings", () => {
+    expect(rightClick(showResourceGauge()).defaultPrevented).toBe(true);
+    const keys = menuRowKeys();
+    expect(keys[0]).toBe("resource-gauge-settings");
+    expect(keys.slice(-3)).toEqual(["copy-reference", "explain-element", "modify-element"]);
+    (document.querySelector('[data-menu-row="resource-gauge-settings"]') as HTMLElement).click();
+    m.redraw.sync();
+    expect(document.querySelector("[data-resource-gauge-dialog]")).not.toBeNull();
+  });
+
+  it("gives a guest's right-click on the resource gauge the element menu alone, with no settings row", async () => {
+    setOwnIdentityForTesting({
+      owner: false,
+      user_id: "user-alice-0001",
+      email: "alice@example.com",
+      participant: "user:user-alice-0001",
+    });
+    // On a desktop of her own, where the tray (and the gauge in it) shows in place of the viewing chip.
+    socket.deliver().onDesktopsUpdated([...api.desktops, desktopRecord("alice", { owner: "user:user-alice-0001" })]);
+    await store.switchDesktop("alice");
+    expect(rightClick(showResourceGauge()).defaultPrevented).toBe(true);
+    const keys = menuRowKeys();
+    expect(keys).not.toContain("resource-gauge-settings");
+    expect(keys.slice(-3)).toEqual(["copy-reference", "explain-element", "modify-element"]);
   });
 
   it("ends a taskbar entry's menu with the reference rows, and drafts the reference through the store", async () => {
@@ -1192,20 +1268,14 @@ describe("the desktop shortcut rows", () => {
     cell: { column: 0, row: 0 },
   };
 
-  function homeWith(shortcuts: DesktopShortcut[]): Desktop {
-    return desktopRecord("home", { windows: [windowRecord("win-1", "docs", "/a")], shortcuts });
+  /** The owner's shortcuts as the page holds them now. */
+  function ownerShortcuts(): readonly DesktopShortcut[] {
+    return store.getState().shortcutsByPerson[OWNER_KEY] ?? [];
   }
 
   beforeEach(() => {
     store.setBackdropSize({ width: 1000, height: 800 });
   });
-
-  function rightClick(element: Element): MouseEvent {
-    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 });
-    element.dispatchEvent(event);
-    m.redraw.sync();
-    return event;
-  }
 
   function openLaunchMenu(key: string): void {
     store.openLauncher();
@@ -1233,14 +1303,14 @@ describe("the desktop shortcut rows", () => {
     chooseRow("add-to-desktop");
     await settle();
 
-    expect(api.calls).toContain("setDesktopShortcut:home:chat:new:0,0");
-    expect(api.desktops[0].shortcuts.map((shortcut) => shortcut.mode)).toEqual(["new"]);
+    expect(api.calls).toContain("setOwnShortcut:chat:new:0,0");
+    expect(api.shortcuts[OWNER_KEY].map((shortcut) => shortcut.mode)).toEqual(["new"]);
     expect(store.isLauncherOpen()).toBe(false);
 
     openLaunchMenu("chat:new");
     chooseRow("remove-from-desktop");
     await settle();
-    expect(api.calls).toContain("removeDesktopShortcut:home:chat:new");
+    expect(api.calls).toContain("removeOwnShortcut:chat:new");
   });
 
   it("offers each of an app's default shortcuts from its own launcher row", async () => {
@@ -1250,13 +1320,12 @@ describe("the desktop shortcut rows", () => {
     chooseRow("add-to-desktop");
     await settle();
 
-    expect(api.calls).toContain("setDesktopShortcut:home:screen:browser:0,0");
-    expect(api.calls.some((call) => call.startsWith("setDesktopShortcut:home:screen:screen"))).toBe(false);
+    expect(api.calls).toContain("setOwnShortcut:screen:browser:0,0");
+    expect(api.calls.some((call) => call.startsWith("setOwnShortcut:screen:screen"))).toBe(false);
   });
 
-  it("draws an added or removed shortcut at once, and puts the desktop back when the shell refuses", async () => {
-    const shownApps = (): string[] =>
-      (store.getState().desktops[0]?.shortcuts ?? []).map((shortcut) => shortcut.target.app);
+  it("draws an added or removed shortcut at once, and puts the list back when the shell refuses", async () => {
+    const shownApps = (): string[] => ownerShortcuts().map((shortcut) => shortcut.target.app);
 
     openLaunchMenu("docs:new");
     chooseRow("add-to-desktop");
@@ -1283,22 +1352,41 @@ describe("the desktop shortcut rows", () => {
     ]);
   });
 
-  it("keeps a shortcut a broadcast put on the desktop while a refused add was in flight", async () => {
+  it("keeps a shortcut a broadcast put in the list while a refused add was in flight", async () => {
     api.refusal = "the answer was lost";
     void store.addShortcut("docs", "new", "focus");
-    const broadcast = homeWith([DOCS_NEW]);
-    socket.deliver().onDesktopsUpdated([broadcast]);
+    const broadcast = { [OWNER_KEY]: [DOCS_NEW] };
+    socket.deliver().onShortcutsUpdated(broadcast);
     await settle();
-    expect(store.getState().desktops[0].shortcuts).toEqual(broadcast.shortcuts);
+    expect(ownerShortcuts()).toBe(broadcast[OWNER_KEY]);
   });
 
   it("leaves a shortcut off when a broadcast says it is gone while a refused removal was in flight", async () => {
-    socket.deliver().onDesktopsUpdated([homeWith([DOCS_NEW])]);
+    socket.deliver().onShortcutsUpdated({ [OWNER_KEY]: [DOCS_NEW] });
     api.refusal = "the answer was lost";
     void store.removeShortcut("docs", "new");
-    socket.deliver().onDesktopsUpdated([homeWith([])]);
+    socket.deliver().onShortcutsUpdated({ [OWNER_KEY]: [] });
     await settle();
-    expect(store.getState().desktops[0].shortcuts).toEqual([]);
+    expect(ownerShortcuts()).toEqual([]);
+  });
+
+  it("offers to take off, on another of the viewer's desktops, a shortcut added on the first", async () => {
+    api.desktops = [...api.desktops, desktopRecord("work")];
+    socket.deliver().onDesktopsUpdated(api.desktops);
+    openLaunchMenu("docs:new");
+    chooseRow("add-to-desktop");
+    await settle();
+
+    // The shortcuts are the person's, so the other desktop draws the same icon and its menus read the same list.
+    await store.switchDesktop("work");
+    m.redraw.sync();
+    expect(document.querySelector('[data-shortcut="docs:new"]')).not.toBeNull();
+    openLaunchMenu("docs:new");
+    expect(document.querySelector('[data-menu-part="menu"] [data-menu-row="add-to-desktop"]')).toBeNull();
+    chooseRow("remove-from-desktop");
+    await settle();
+    expect(api.shortcuts[OWNER_KEY]).toEqual([]);
+    expect(document.querySelector('[data-shortcut="docs:new"]')).toBeNull();
   });
 
   it("offers the same row on a taskbar entry's menu, for the app's own shortcut", async () => {
@@ -1307,17 +1395,17 @@ describe("the desktop shortcut rows", () => {
     rightClick(entry);
     chooseRow("add-to-desktop");
     await settle();
-    expect(api.calls).toContain("setDesktopShortcut:home:docs:new:0,0");
+    expect(api.calls).toContain("setOwnShortcut:docs:new:0,0");
 
     rightClick(entry);
     chooseRow("remove-from-desktop");
     await settle();
-    expect(api.calls).toContain("removeDesktopShortcut:home:docs:new");
+    expect(api.calls).toContain("removeOwnShortcut:docs:new");
   });
 
   it("gives the icon's own menu the same plain Remove from desktop row as the other menus, taking it off at once", () => {
-    api.desktops = [homeWith([DOCS_NEW])];
-    socket.deliver().onDesktopsUpdated(api.desktops);
+    api.shortcuts = { [OWNER_KEY]: [DOCS_NEW] };
+    socket.deliver().onShortcutsUpdated(api.shortcuts);
     m.redraw.sync();
     rightClick(document.querySelector('[data-shortcut="docs:new"]') as HTMLElement);
     const row = document.querySelector('[data-menu-part="menu"] [data-menu-row="remove-from-desktop"]') as HTMLElement;
@@ -1326,7 +1414,7 @@ describe("the desktop shortcut rows", () => {
     expect(row.outerHTML).not.toContain("text-content-danger");
     expect(row.querySelector("svg")).toBeNull();
     chooseRow("remove-from-desktop");
-    expect(store.getState().desktops[0].shortcuts).toEqual([]);
+    expect(ownerShortcuts()).toEqual([]);
   });
 
   it("offers only an app's own desktop shortcut: its first launch path taking no text, focusing", async () => {
@@ -1350,9 +1438,30 @@ describe("the desktop shortcut rows", () => {
     openLaunchMenu("notes:browse");
     chooseRow("add-to-desktop");
     await settle();
-    expect(api.desktops[0].shortcuts.map((shortcut) => [shortcut.target.launch, shortcut.mode])).toEqual([
+    expect(api.shortcuts[OWNER_KEY].map((shortcut) => [shortcut.target.launch, shortcut.mode])).toEqual([
       ["browse", "focus"],
     ]);
+  });
+
+  it("opens no shortcut menu over a free-text row, the third and later included, whose launch path is a shortcut", () => {
+    const asker = (name: string): AppRecord =>
+      appRecord(name, {
+        launch_paths: [launchPathRecord({ id: "ask", path: "/ask", params: ["q"], text_param: "q" })],
+        default_shortcuts: [{ launch: "ask", mode: "new" }],
+      });
+    socket.deliver().onAppsUpdated([appRecord("docs"), asker("first"), asker("second"), asker("third")]);
+    store.openLauncher();
+    m.redraw.sync();
+    const field = document.querySelector("[data-launcher-field] textarea") as HTMLTextAreaElement;
+    field.value = "hello";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    m.redraw.sync();
+
+    const third = document.querySelector('[data-launcher-overlay] [data-launch="third:ask"]') as HTMLElement;
+    expect(third.hasAttribute("data-text-action")).toBe(false);
+    rightClick(third);
+    expect(document.querySelector(".app-shortcut-menu")).toBeNull();
+    expect(document.querySelector(".element-menu")).not.toBeNull();
   });
 });
 
