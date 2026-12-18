@@ -230,13 +230,13 @@ def test_nothing_but_the_shell_reads_its_build() -> None:
 def _undeclared_shell_build_uses(
     source_by_path: dict[str, str], packages: list[str], declaring: frozenset[str]
 ) -> list[str]:
-    """Each use of the shell's build (``_SHELL_BUILD_USE``, as ``path:line: text``) in a
-    package that does not declare its tests need it. A file in no package is the root suite's, which
-    always gets the build in a tree that lacks it."""
+    """Each use of the shell's build (``_SHELL_BUILD_USE``, as ``path:line: text``) outside a
+    package that declares its tests need it. A file in no package counts: it has nowhere to
+    declare it, and the gate builds first only for the full root suite, not a run of that file."""
     uses: list[str] = []
     for path, source in source_by_path.items():
         owners = [package for package in packages if path.startswith(f"{package}/")]
-        if not owners or max(owners, key=len) in declaring:
+        if owners and max(owners, key=len) in declaring:
             continue
         uses.extend(
             f"{path}:{number}: {line.strip()}"
@@ -246,7 +246,7 @@ def _undeclared_shell_build_uses(
     return uses
 
 
-def test_the_declaration_scan_flags_only_an_undeclared_packages_use() -> None:
+def test_the_declaration_scan_flags_every_use_outside_a_declaring_package() -> None:
     use = "with serving_built_shell_modules() as url:"
     source_by_path = {
         "system/apps/notes/test_menu.py": use,
@@ -270,6 +270,7 @@ def test_the_declaration_scan_flags_only_an_undeclared_packages_use() -> None:
     assert flagged == [
         "system/apps/notes/nested/pkg/test_page.py:1: " + use,
         "system/apps/sketch/test_frame.py:1: with opened_frame_page(page, frame) as opened:",
+        "system/test_root.py:1: " + use,
     ]
 
 
@@ -291,9 +292,10 @@ def test_every_package_whose_tests_use_the_shells_build_declares_it() -> None:
     )
 
     assert not uses, (
-        "These use the shell's build (serving_built_shell_modules or opened_frame_page) in a package that does not declare its "
-        "tests need it, so the test gate would not build it first in a tree that lacks it:\n"
+        "These use the shell's build (serving_built_shell_modules or opened_frame_page) outside a "
+        "package that declares its tests need it, so the test gate would not build it first in a "
+        "tree that lacks it:\n"
         + "\n".join(uses)
-        + f"\nAdd to that package's pyproject.toml:\n[tool.{APP_MANIFEST_TOOL_TABLE}]\n"
-        f"{SHELL_BUILD_DECLARATION_KEY} = true"
+        + "\nAdd to the package's pyproject.toml (move a file in no package into one):\n"
+        f"[tool.{APP_MANIFEST_TOOL_TABLE}]\n{SHELL_BUILD_DECLARATION_KEY} = true"
     )
