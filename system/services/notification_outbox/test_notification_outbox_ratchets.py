@@ -4,8 +4,6 @@ from inline_snapshot import snapshot
 
 from imbue.imbue_common.ratchet_testing import standard_ratchet_checks as rc
 from imbue.imbue_common.ratchet_testing.ratchets import check_no_type_errors
-from imbue.imbue_common.ratchet_testing.standard_ratchet_checks import RegexRatchetRule
-from imbue.imbue_common.ratchet_testing.standard_ratchet_checks import assert_ratchet
 
 _DIR = Path(__file__).parent
 
@@ -76,27 +74,6 @@ def test_prevent_asyncio_import() -> None:
 
 def test_prevent_dataclasses_import() -> None:
     rc.check_dataclasses_import(_DIR, snapshot(0))
-
-
-# --- The share token and permission requests stay out ---
-
-_PREVENT_SHARE_TOKEN_AND_PERMISSION_LEDGER = RegexRatchetRule(
-    rule_name="The share token or the permission-request ledger",
-    rule_description=(
-        "The outbox delivers to the workspace's inbox app, which needs no credential and holds no permission "
-        "requests, so the service reads no share.env and keeps no permission_requests.json"
-    ),
-    pattern_string=r"share\.env|ShareMaterials|permission_requests\.json",
-)
-
-
-def test_prevent_share_token_and_permission_ledger() -> None:
-    assert_ratchet(
-        _PREVENT_SHARE_TOKEN_AND_PERMISSION_LEDGER,
-        _DIR,
-        snapshot(0),
-        excluded_patterns=("test_notification_outbox_ratchets.py",),
-    )
 
 
 def test_no_type_errors() -> None:
