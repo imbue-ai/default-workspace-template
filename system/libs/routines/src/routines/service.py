@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Final
 
 from loguru import logger
+from notification_sender.outbox_client import DEFAULT_SOCKET_PATH
+from notification_sender.outbox_client import SocketOutboxClient
 from pydantic import Field
 
 from imbue.imbue_common.model_update import to_update
@@ -339,7 +341,9 @@ def build_service(paths: RoutinesPaths, environ: dict[str, str]) -> RoutinesServ
     states = FileStateStore(paths=paths)
     ledger = FileLedger(paths=paths)
     chat_app = HttpChatApp(repo_root=paths.repo_root, registry_path=registry_path, environ=environ, clock=clock)
-    notifier: NotifierInterface = GatewayNotifier(environ=environ)
+    notifier: NotifierInterface = GatewayNotifier(
+        environ=environ, outbox=SocketOutboxClient(DEFAULT_SOCKET_PATH, paths.repo_root)
+    )
     runner = Runner(
         paths=paths,
         definitions=definitions,
