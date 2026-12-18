@@ -26,7 +26,8 @@ it -- so every run starts from that file, never from memory.
 - **With a yes, you do not ask.** Repair what broke, answer a worker's
   questions yourself, apply a finished pass. Stop to ask the user only before
   something that cannot be undone (data lost, something sent, money spent);
-  everything else you decide, and name the choice in your summary.
+  everything else you decide, and name a choice the user would notice in your
+  summary.
 - **Never delete anything of the user's**: not files, data, records or apps,
   to free space or for any other reason. Say what is using the space and let
   them decide.
@@ -54,7 +55,9 @@ it -- so every run starts from that file, never from memory.
   pending report to Imbue, read `references/tickets.md` ("Sending the
   report"). When they want a pass put back,
   read `.agents/shared/references/harden-lead.md` ("Putting an applied pass
-  back").
+  back"). When they ask for more about something a summary named, answer from
+  that night's work: your own conversation, or an earlier night's agent in
+  this chat, which `AGENTS.md` says how to find and read.
 - **After a compaction**, re-read the reference your current step names before
   you handle a worker's next report.
 
@@ -169,33 +172,18 @@ pass follow this one.
 
 ## Step 6: Send the summary and a notification
 
-Once nothing more will start tonight, send the notification, then write the
-night's summary as your final message. The summary is short, friendly and
-plain. It tells only what this run did, in the user's terms; what an earlier
-run did, and told, is not news again:
-
-- each repair, and each thing you could not put right, said once;
-- each creation that is now checked automatically, with what the user will
-  notice and any choice you made for them (the `done` report's `User will
-  notice:` and `Decisions made:` lines; `harden-lead.md`, "Telling the user
-  what changed", has the wording), and that you can put any of it back;
-- a pass that failed, said once, and that you will try again when that thing
-  next changes or when they ask;
-- the weekly note, when the briefing carried one;
-- the stale tickets you closed, as one line, and each one you left for them;
-- the built-in issues you added to the report for Imbue, named, with one
-  question: whether to send it now;
-- anything you need them to decide.
-
-A pass an earlier run had already finished is not on that list. A run with
-nothing on it has no news: its summary is one line saying all is well, naming
-nothing an earlier run did, with no notification.
+Once nothing more will start tonight, read `references/summary.md` before you
+write anything: it sets the summary's shape, puts what needs the user first,
+and says what stays out. The summary tells only what this run did; what an
+earlier run did, and told, is not news again. A run with nothing on it has no
+news: its summary is one line saying all is well, naming nothing an earlier
+run did, with no notification.
 
 The notification goes first, since the summary has to be the last thing you
-write. It is a single plain sentence of the same news:
+write. It is one plain sentence, leading with what needs them:
 
 ```bash
-python3 .agents/skills/notify-user/python/notify_user_skill/notify_user.py "<what you did overnight, or what you need from them>"
+python3 .agents/skills/notify-user/python/notify_user_skill/notify_user.py "<what you need from them, or what changed overnight>"
 ```
 
 If it fails, leave it: do not retry and do not mention it. A night with no

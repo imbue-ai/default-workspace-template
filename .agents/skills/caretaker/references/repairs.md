@@ -229,23 +229,28 @@ memory guard had to stop. There is nothing to record for these.
 - Errors in the logs: the finding names the logs and quotes their newest
   errors; scan those logs with the `check-app-errors` skill for the rest.
   Errors that show a service is failing now are repaired as a service is,
-  above. The rest goes in the note as one line per service that says what
-  kept going wrong, in plain terms.
+  above. For the rest, work out what kept going wrong, per service.
 - Processes stopped for memory: read the newest entries of
   `data/.state/oom_priority/events/shed.jsonl` for what was stopped and when:
   a `process_shed` line is the memory guard's, a `memory_stop` line a chat or
-  worker someone stopped on purpose to free memory. Say which of the user's
-  things the guard had to stop, and how often. The
+  worker someone stopped on purpose to free memory. Work out which of the
+  user's things the guard had to stop, and how often. The
   `free-workspace-memory` skill says what can be done about it; anything that
   stops something of the user's is theirs to decide.
 
-The note is one short paragraph of the summary, under words like "This week I
-also noticed".
+Most weeks the gathered output is ordinary noise, and little of it reaches
+the summary (`summary.md`):
 
-Most weeks the gathered output is ordinary noise. When the note was the only
-reason you were woken and nothing in it is a real problem, there is no news:
-send no notification, and make the summary a single line saying the week's
-checks turned up nothing that needs them.
+- What needs the user (a choice about what the memory guard keeps stopping, a
+  fix that is theirs to decide) goes under "Needs you".
+- Something of theirs that kept failing or was stopped, in a way they would
+  have noticed, is one line under "Overnight", in plain terms.
+- What recovered by itself (a brief limit hit, a switch to their other AI
+  account, a dropped connection that came back) stays out.
+
+When the note was the only reason you were woken and none of it reaches the
+summary, there is no news: send no notification, and make the summary a
+single line saying the week's checks turned up nothing that needs them.
 
 ## What a repair may not do
 
