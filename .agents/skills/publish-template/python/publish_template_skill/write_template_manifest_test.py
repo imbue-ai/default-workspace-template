@@ -261,3 +261,35 @@ def test_main_writes_a_manifest_alongside_the_stock_workspace_programs(
 
     assert _run_main(root, output, "system/apps/widget_app") == 0
     assert output.is_file()
+
+
+def test_rewriting_the_base_table_leaves_the_rest_of_the_manifest_as_published() -> (
+    None
+):
+    """An update rewrites only `[base]`: a published manifest is otherwise the user's."""
+    published = writer.render_manifest(
+        slug="demo",
+        title="Demo",
+        description="A demo.",
+        version="v1",
+        manifest_format="v2",
+        thumbnail="template.svg",
+        include=["system/apps/demo"],
+        data_include=[],
+        lineage=[],
+        secret_declarations={},
+        base_commit="a" * 40,
+        shared_references=[".agents/shared/references/glossary.md"],
+    )
+
+    rewritten = writer.replace_base_table(
+        published, "a" * 40, [".agents/shared/references/glossary.md"]
+    )
+    updated = writer.replace_base_table(
+        published, "b" * 40, [".agents/shared/references/apps/code.md"]
+    )
+
+    assert rewritten == published
+    assert updated == published.replace("a" * 40, "b" * 40).replace(
+        "references/glossary.md", "references/apps/code.md"
+    )

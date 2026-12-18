@@ -133,10 +133,32 @@ success it prints the worktree's path as `worktree` in its JSON; note it as
   adaptations**: never take a side mechanically. The worktree is already
   removed: explain the conflicting changes (§3), then redo the merge in
   `/home/user/workspace` (`git merge --no-edit <the fetched sha>`) and resolve
-  them with the user. Keep this workspace's ledger there too.
+  them with the user. Keep this workspace's ledger there too. Once that merge is
+  committed, run the review below with no `--worktree`.
 - **Exit 5, the merged tree does not boot**: the newer version broke this agent
   (a wiring mistake, or something hostile). STOP: tell the user plainly;
   nothing reached `/home/user/workspace`.
+
+**Review what the template relies on**, in the merged tree:
+
+```bash
+uv run --no-sync .agents/shared/scripts/agents_shared/review_template.py \
+    --fetched "$(git rev-parse FETCH_HEAD)" --worktree "$WT"
+```
+
+It lists the shared references the template's skills follow, with the diff of
+each one that differs here from the template's base, and the commands and
+skills the template's base has that this workspace does not, with each line of
+the template's own files that names one. For each finding:
+
+- **A shared reference that differs:** read the template's skills against this
+  workspace's version. Where a skill no longer fits it, that is a requirement
+  (§3).
+- **A retired name with a stated replacement** (a command whose code now runs
+  under another name, a renamed skill): rewrite the use in `$WT` and commit
+  there; it lands with the merge.
+- **Any other hit:** a requirement to settle with the user (§3). Do not
+  guess a rewrite.
 
 **Apps the merge brought.** Run the checks in
 `references/apps-in-the-merge.md` against `$WT`: an older template's app (see

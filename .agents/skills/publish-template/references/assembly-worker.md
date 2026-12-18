@@ -81,7 +81,9 @@ environment: report `stuck`; there is no weaker fallback.
 `template.md` has `<!-- FILL-IN (publishing agent): ... -->` blocks. Replace every
 one with real, specific content, or an explicit "none" sentence -- never leave a
 block or a blank section. `template.toml` holds the machine-readable half; the
-validator fails the publish if the two disagree.
+validator fails the publish if the two disagree. Its `[base]` table (the base
+commit and the shared references the published skills follow) is generated:
+leave it as it is.
 
 - **What it is / How it works.** For a reader who has never seen the original
   agent: what it does, what it produces, which supervisord programs run it, which

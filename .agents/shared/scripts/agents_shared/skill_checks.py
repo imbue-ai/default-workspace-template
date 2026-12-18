@@ -730,6 +730,52 @@ def references_reached_outside(
     return sorted(name for name in reached if not name.startswith(kept))
 
 
+@dataclass(frozen=True)
+class SharedReferences:
+    """What a skill relies on in the shared layer.
+
+    ``reached`` is every file (or project) under ``.agents/shared/`` the skill's markdown
+    reaches, through any number of links. ``missing`` is every path under
+    ``.agents/shared/`` the skill's markdown, or a shared file it reaches, names that the
+    tree does not hold.
+    """
+
+    reached: tuple[str, ...]
+    missing: tuple[str, ...]
+
+
+def shared_references(skill_dir: Path, tree: SkillTree | None = None) -> SharedReferences:
+    """The shared references a skill follows, for a template that carries the skill away
+    from the tree it was written in. The crawl starts from every markdown file of the skill
+    and reads on through its own files and the shared layer."""
+    skill_dir = skill_dir.resolve()
+    if tree is None:
+        tree = SkillTree(skill_dir.parent.parent.parent)
+    skill = tree.relative(skill_dir)
+    own = [name for name in tree.files_under(skill) if name.endswith(".md")]
+    reached = set(own)
+    queue = deque(own)
+    while queue:
+        for linked in tree.links(queue.popleft(), skill):
+            if linked in reached:
+                continue
+            reached.add(linked)
+            if _is_crawled(linked, skill) and tree.is_file(linked):
+                queue.append(linked)
+    shared_prefix = f"{_SHARED_DIR}/"
+    missing = {
+        path
+        for markdown in reached
+        if _is_crawled(markdown, skill) and tree.is_file(markdown)
+        for path in _missing_paths(tree, markdown)
+        if path.startswith(shared_prefix)
+    }
+    return SharedReferences(
+        reached=tuple(sorted(name for name in reached if name.startswith(shared_prefix))),
+        missing=tuple(sorted(missing)),
+    )
+
+
 def outside_links_into_skills(
     repo_root: Path, tree: SkillTree | None = None
 ) -> list[tuple[str, str]]:

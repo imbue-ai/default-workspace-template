@@ -162,6 +162,28 @@ class TemplateIdentity(FrozenManifestModel):
     )
 
 
+class TemplateBase(FrozenManifestModel):
+    """The template state this one was published on, and what its skills rely on there.
+
+    Written by the publish flow. A published skill follows shared references under
+    `.agents/shared/`, which an adopting workspace holds in its own version: the
+    adopting agent diffs each listed file between this commit and its own tree to see
+    what changed under the skills it is taking in. The commit is the parent of the
+    published snapshot commits, so it is in the published repo's history.
+
+    Absent in a template published before the record existed; an adopter then reads
+    the base from the published history and crawls the skills itself.
+    """
+
+    commit: CommitHash = Field(
+        description="The template commit the published snapshot is parented on"
+    )
+    shared_references: tuple[NonEmptyString, ...] = Field(
+        default=(),
+        description="Repo-root-relative files under .agents/shared/ the published skills reach",
+    )
+
+
 class Recipe(FrozenManifestModel):
     """How this template is DERIVED from the workspace it came from.
 
@@ -408,6 +430,10 @@ class TemplateManifest(FrozenManifestModel):
         default=CURRENT_MANIFEST_FORMAT, description="Manifest format version"
     )
     template: TemplateIdentity = Field(description="Identity of this template")
+    base: TemplateBase | None = Field(
+        default=None,
+        description="The template state this was published on, and the shared references its skills reach",
+    )
     origin: ManifestOrigin | None = Field(
         default=None,
         description="Where this copy came from; becomes a lineage entry when overridden",
@@ -835,6 +861,14 @@ def validate_template_tree(
     for unit in manifest.environment.env_d_units:
         if not (repo_root / unit).is_file():
             problems.append(f"env.d unit {unit!r} is declared but is not in the tree")
+    # A published skill that follows a shared reference the snapshot does not carry
+    # works for its publisher and breaks for every workspace created from it.
+    if manifest.base is not None:
+        for reference in manifest.base.shared_references:
+            if not (repo_root / reference).exists():
+                problems.append(
+                    f"shared reference {reference!r} is listed but is not in the tree"
+                )
 
     if not is_unfinished_allowed:
         problems.extend(check_unfinished_placeholders(markdown_text, thumbnail_text))

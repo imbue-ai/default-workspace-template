@@ -17,6 +17,7 @@ template.
 | 5 | `BASE_REF` is not a bootable template tree (no `pyproject.toml`, `system/supervisord.conf` or `system/supervisord.conf.d`), or it descends from this workspace's `Initial workspace commit`. | Re-resolve with `resolve_template_base.py` (for an `update-self:` merge the base is its second parent) and relaunch. |
 | 6 | The generated manifest did not validate, or the secrets check failed: an included program or MCP server runs under a `data/.secrets/<file>.env` no included `app.toml` or `SKILL.md` declares, or a declared variable is missing from this workspace's own file. | Fix the declaration at its source (the `connect-external-service` skill documents the shapes), commit, and relaunch. |
 | 7 | The empty version history could not be prepared or staged. | Read stderr for the failing tool or path. Fix the cause and relaunch the assembly worker. |
+| 8 | A published skill follows a shared file under `.agents/shared/` that the template would not carry: it is neither in the base nor in the include set. stderr names each file and the skill. | Tell the user plainly, then add the file to the include set, or change the skill so it does not need it, and relaunch. Never publish around it: a workspace created from the template would hold a skill pointing at nothing. |
 
 ## The validator (`validate_template.py`)
 

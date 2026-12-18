@@ -19,9 +19,11 @@ over it:
 3. reset the worktree to the published tip;
 4. overlay the staged paths and remove the delta's deleted ones;
 5. scan the staged content for secrets, the same hard gate a first publish runs;
-6. give the snapshot its empty version history, which also restores it on a tip
+6. re-run the publish's shared-reference crawl and rewrite `template.toml`'s `[base]`
+   table with it;
+7. give the snapshot its empty version history, which also restores it on a tip
    published without one;
-7. check the tree boots, and commit it as one commit parented on the published tip.
+8. check the tree boots, and commit it as one commit parented on the published tip.
 
 The delta file holds `git diff --name-status --no-renames` lines (`A`, `M` or `T`, then a
 tab and the path, for a path to bring in; `D` for one to remove), scoped to what the user
@@ -32,7 +34,9 @@ Exit codes: 0 = success; 1 = secret scan hit, or a required scanner was missing 
 failed; 2 = usage error, or refused to run outside a throwaway linked worktree;
 3 = the delta changes nothing in the published tree; 4 = boot smoke-check failed;
 5 = the published tip could not be loaded from the bundle, or is not a bootable template
-tree; 7 = the snapshot's empty version history could not be prepared or staged.
+tree; 6 = the published `template.toml` cannot be read; 7 = the snapshot's empty version
+history could not be prepared or staged; 8 = an updated skill follows a shared file under
+.agents/shared/ that the snapshot would not carry.
 """
 
 import argparse
@@ -40,18 +44,22 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from publish_template_skill.build_template import (
     BOOTABLE_PATHS,
+    MANIFEST_TOML,
     AssemblyError,
     boot_check,
     commit_snapshot,
+    crawl_shared_references,
     has_changes_beyond,
     live_workspace,
     overlay,
+    published_skill_dirs,
     require_throwaway_worktree,
     reset_to,
     scan_for_secrets,
@@ -61,6 +69,10 @@ from publish_template_skill.build_template import (
     stage_snapshot,
     write_empty_ledger,
 )
+from publish_template_skill.write_template_manifest import replace_base_table
+
+# The subject every published snapshot commit starts with.
+_SNAPSHOT_SUBJECT_PREFIX = "template:"
 
 _BRINGS_IN = frozenset({"A", "M", "T"})
 _REMOVES = frozenset({"D"})
@@ -178,6 +190,60 @@ def remove_paths(repo: Path, deleted_paths: Sequence[str]) -> None:
             path.unlink()
 
 
+def published_base(repo: Path, published_tip: str) -> str:
+    """The commit under the published snapshots: the template state the repo was published on."""
+    log = subprocess.run(
+        ["git", "log", "--first-parent", "--format=%H %s", published_tip],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    for line in log.splitlines():
+        sha, _, subject = line.partition(" ")
+        if not subject.startswith(_SNAPSHOT_SUBJECT_PREFIX):
+            return sha
+    raise AssemblyError(
+        5,
+        f"build_update: the published tip {published_tip} is snapshot commits all the "
+        "way down, so it has no template base",
+    )
+
+
+def refresh_base_record(repo: Path, published_tip: str) -> None:
+    """Re-run the publish's shared-reference crawl over the updated tree and rewrite
+    `template.toml`'s `[base]` table with it.
+
+    An update can change a published skill to follow a shared file the published base
+    does not hold, which the crawl refuses exactly as at first publish. A tip with no
+    `template.toml` (the older format) has nothing to record into; the worker writes
+    the manifest when it migrates it.
+    """
+    manifest_path = repo / MANIFEST_TOML
+    if not manifest_path.is_file():
+        return
+    try:
+        manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        raise AssemblyError(
+            6, f"build_update: the published {MANIFEST_TOML} cannot be read: {e}"
+        ) from e
+    recipe = manifest.get("recipe", {})
+    includes = [*recipe.get("include", []), *recipe.get("data_include", [])]
+    shared = crawl_shared_references(repo, published_skill_dirs(repo, includes))
+    recorded = manifest.get("base", {}).get("commit")
+    commit = recorded if recorded else published_base(repo, published_tip)
+    try:
+        updated = replace_base_table(
+            manifest_path.read_text(encoding="utf-8"), commit, shared
+        )
+    except ValueError as e:
+        raise AssemblyError(
+            6, f"build_update: the published {MANIFEST_TOML} has no [template] table"
+        ) from e
+    manifest_path.write_text(updated, encoding="utf-8")
+
+
 def assemble_update(request: UpdateRequest, repo: Path, live: Path | None) -> None:
     require_throwaway_worktree(repo, live)
     load_published_tip(repo, request.bundle, request.published_tip)
@@ -199,6 +265,7 @@ def assemble_update(request: UpdateRequest, repo: Path, live: Path | None) -> No
                 "build_update: nothing to update -- the approved changes leave the published "
                 "tree as it is",
             )
+        refresh_base_record(repo, request.published_tip)
         write_empty_ledger(repo)
         boot_check(repo)
         stage_snapshot(repo, ())

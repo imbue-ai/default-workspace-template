@@ -15,6 +15,7 @@ from agents_shared.skill_checks import (
     check_failures,
     outside_links_into_skills,
     references_reached_outside,
+    shared_references,
     unreached_shared_files,
 )
 from agents_shared.skill_exemptions import (
@@ -742,3 +743,36 @@ def test_a_reference_reached_through_a_kept_directory_and_outside_it_is_reported
         ".agents/skills/other/references/far.md"
     ]
     assert references_reached_outside(skill, []) == [".agents/shared/references/one.md"]
+
+
+def test_shared_references_follow_the_shared_layer_and_name_what_is_not_there(
+    tmp_path: Path,
+) -> None:
+    """A template carries a skill away from the tree it was written in, so what the skill
+    reaches in the shared layer, however deep, is what the template must carry with it."""
+    _write(
+        tmp_path,
+        ".agents/shared/references/core.md",
+        "Then read `.agents/shared/references/core/detail.md`.\n",
+    )
+    _write(tmp_path, ".agents/shared/references/core/detail.md", "Detail.\n")
+    _write(tmp_path, ".agents/shared/references/unrelated.md", "Not linked.\n")
+    skill = _skill(
+        tmp_path,
+        "published",
+        "Read `references/steps.md`.\n",
+    )
+    _write(
+        tmp_path,
+        ".agents/skills/published/references/steps.md",
+        "Follow `.agents/shared/references/core.md` and "
+        "`.agents/shared/references/only-the-publisher-had.md`.\n",
+    )
+
+    found = shared_references(skill)
+
+    assert found.reached == (
+        ".agents/shared/references/core.md",
+        ".agents/shared/references/core/detail.md",
+    )
+    assert found.missing == (".agents/shared/references/only-the-publisher-had.md",)

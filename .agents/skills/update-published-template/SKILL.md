@@ -362,8 +362,9 @@ body directs the worker to:
    subcommand.
 2. **Assemble the update**, from the worktree root (exit codes as in
    `publish-template`'s `references/failures.md`, plus 5 for a bundle that does
-   not hold the published tip; on any non-zero exit report `stuck` with the
-   code and stderr verbatim):
+   not hold the published tip and 6 for a published `template.toml` that cannot
+   be read; on any non-zero exit report `stuck` with the code and stderr
+   verbatim):
    ```bash
    uv run --no-sync --project "$LEAD_ROOT" "$PTM/build_update.py" \
        --slug <slug> --published-tip <PUBLISHED_TIP> \
@@ -380,7 +381,8 @@ body directs the worker to:
    any finding, scanner error, or missing scanner -> fix or report `stuck`.
 4. **Update the manifest -- append only, never regenerate.** Bump the version
    to `v(n+1)` in BOTH `template.md`'s front matter and `template.toml`'s
-   `[template].version`; add any newly-approved include path or
+   `[template].version` (`build_update.py` already rewrote `[base]`; leave it);
+   add any newly-approved include path or
    `modification_rule` to the TOML's `[recipe]`; update `[environment]` only if
    the delta changes what the code needs installed. Append ONE entry to the END
    of `template.md`'s "## Publication history" section:

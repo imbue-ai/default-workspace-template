@@ -1,0 +1,5 @@
+A published template now records what its skills rely on in the template it was built on, and adopting one shows the agent where this workspace differs:
+
+- `publish-template`'s assembly follows each published skill's links into `.agents/shared/`. A shared file the snapshot would not carry (neither in the base nor in the include set) stops the publish with exit 8. The base commit and the shared references the skills follow go into a new `[base]` table in `template.toml`. An update re-runs the check and rewrites the table.
+
+- `use-template` and `update-installed-template` run the new `review_template.py` on the merged tree. It shows the diff of each listed shared reference between the template's base and this workspace, and runs update-self's retired-names search over the template's own files: commands and skills the template's base has that this workspace dropped or renamed, and each line that names one. A template published before the table existed gets the same review, with its base read from its published history and its skills crawled.
