@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from update_self_skill.update_ledger import VERSION_HISTORY_STARTER
 
+from publish_template_skill.build_template import reset_to
 from publish_template_skill.publish_testing import (
     REAL_ASSEMBLY_TIMEOUT_SECONDS,
     REPO_ROOT,
@@ -392,3 +393,16 @@ def test_the_manifest_records_the_base_and_the_shared_files_the_skills_follow(
             ".agents/shared/references/mine.md",
         ],
     }
+
+
+def test_a_failing_git_step_reports_what_git_said(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The worker reports a failed assembly's stderr verbatim, so git's own reason has
+    to be in it."""
+    source, _ = make_source_repo(tmp_path)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        reset_to(source, "no-such-ref")
+
+    assert "no-such-ref" in capfd.readouterr().err
