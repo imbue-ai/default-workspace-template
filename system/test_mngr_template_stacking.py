@@ -143,6 +143,23 @@ def test_docker_template_hardens_start_args_and_drops_sys_ptrace() -> None:
     assert "--cap-add=SYS_PTRACE" not in result["build_arg"]
 
 
+def test_lima_and_modal_give_the_host_env_the_workspace_home() -> None:
+    """`main` + `lima` and `main` + `modal`: the host env names HOME=/home/user,
+    root's passwd home, on top of the host env `[commands.create]` supplies.
+
+    Without it, every agent on those providers keeps the HOME=/root that sshd
+    gave the connection mngr provisions over, while later logins get /home/user.
+    """
+    base_host_env = ("IS_SANDBOX=1",)
+    for mode in ("lima", "modal"):
+        result = _apply(
+            ("main", mode), extra_param_defaults={"host_env": base_host_env}
+        )
+        host_env = tuple(result["host_env"])
+        assert "HOME=/home/user" in host_env, f"{mode}: {host_env!r}"
+        assert host_env[: len(base_host_env)] == base_host_env, f"{mode}: {host_env!r}"
+
+
 def test_scalar_template_options_override_rather_than_stack() -> None:
     """Scalar-typed options (e.g. provider) get overridden by the latter template."""
     result = _apply(("main", "docker"))

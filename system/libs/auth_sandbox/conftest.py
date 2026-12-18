@@ -9,13 +9,20 @@ from auth_sandbox.mock_sign_in_program_test import (
     FAKE_SIGN_IN_COMMAND,
     PLAN_ENV_VAR,
 )
-from auth_sandbox.primitives import LATCHKEY_BINARY_ENV_VAR, LATCHKEY_GATEWAY_ENV_VAR
+from auth_sandbox.primitives import (
+    CALLBACK_PAYLOAD_ENV_VAR,
+    LATCHKEY_BINARY_ENV_VAR,
+    LATCHKEY_GATEWAY_ENV_VAR,
+)
 from auth_sandbox.runtime_files import SandboxPaths
+from auth_sandbox.sign_in_program import SHIMS_DIR_OPTION
 from auth_sandbox.sign_in_session import SandboxSession
 from auth_sandbox.template_config import render_template_config
 from auth_sandbox.testing import (
+    CALLBACK_PAYLOAD,
     CONTROL_TOKEN,
     REAL_SIGN_IN_COMMAND,
+    SHIMS_SOURCE_DIR,
     FakeSignInFiles,
     build_service_app,
     claim,
@@ -43,16 +50,47 @@ def fake_sign_in(tmp_path: Path) -> FakeSignInFiles:
     )
 
 
+def _fake_sign_in_session(
+    paths: SandboxPaths, files: FakeSignInFiles, environment: dict[str, str]
+) -> SandboxSession:
+    """A session whose sign-in program is the stand-in over the fake latchkey, with the stand-in for ``xdg-open``
+    where this library keeps it and not where the image installs it."""
+    return SandboxSession(
+        paths=paths,
+        sign_in_command=(
+            *FAKE_SIGN_IN_COMMAND,
+            SHIMS_DIR_OPTION,
+            str(SHIMS_SOURCE_DIR),
+        ),
+        base_environment={
+            **os.environ,
+            **environment,
+            PLAN_ENV_VAR: str(files.plan_path),
+        },
+        stop_grace_seconds=1.0,
+    )
+
+
 @pytest.fixture
 def sandbox_session(
     sandbox_paths: SandboxPaths, fake_sign_in: FakeSignInFiles
 ) -> Iterator[SandboxSession]:
     """A sandbox's session whose sign-in program is the stand-in over the fake latchkey."""
-    session = SandboxSession(
-        paths=sandbox_paths,
-        sign_in_command=FAKE_SIGN_IN_COMMAND,
-        base_environment={**os.environ, PLAN_ENV_VAR: str(fake_sign_in.plan_path)},
-        stop_grace_seconds=1.0,
+    session = _fake_sign_in_session(sandbox_paths, fake_sign_in, {})
+    try:
+        yield session
+    finally:
+        session.shut_down()
+
+
+@pytest.fixture
+def own_browser_session(
+    sandbox_paths: SandboxPaths, fake_sign_in: FakeSignInFiles
+) -> Iterator[SandboxSession]:
+    """The session of a sandbox that was created with a callback payload, so it offers sign-ins in the owner's own
+    browser; its sign-in program is the stand-in over the fake latchkey."""
+    session = _fake_sign_in_session(
+        sandbox_paths, fake_sign_in, {CALLBACK_PAYLOAD_ENV_VAR: CALLBACK_PAYLOAD}
     )
     try:
         yield session
@@ -86,6 +124,19 @@ def client(service_app: Flask, sandbox_paths: SandboxPaths) -> FlaskClient:
     """A caller of a sandbox claimed with ``CONTROL_TOKEN``."""
     claim(sandbox_paths, CONTROL_TOKEN)
     return service_app.test_client()
+
+
+@pytest.fixture
+def own_browser_client(
+    own_browser_session: SandboxSession,
+    sandbox_paths: SandboxPaths,
+    screen_probe: FakeScreenProbe,
+) -> FlaskClient:
+    """A caller of a claimed sandbox that was created with a callback payload."""
+    claim(sandbox_paths, CONTROL_TOKEN)
+    return build_service_app(
+        own_browser_session, sandbox_paths, screen_probe, CALLBACK_PAYLOAD
+    ).test_client()
 
 
 @pytest.fixture
