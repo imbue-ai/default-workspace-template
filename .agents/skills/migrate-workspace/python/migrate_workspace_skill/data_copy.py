@@ -96,7 +96,8 @@ NOTIFICATION_OUTBOX_LEFT_BEHIND = "system/notification_outbox"
 def data_rsync_filter_args() -> list[str]:
     """The filter flags an rsync of the source's data root takes: one per excluded secret, one
     per piece of its agents' run state, one per chat-app file that points at its chats by id,
-    the undelivered notification outbox, and the ones that bring only ``STATE_CARRIED`` of its machine state.
+    one for the undelivered notification outbox, and the ones that bring only
+    ``STATE_CARRIED`` of its machine state.
 
     Anchored at the data root (the leading ``/``), so a user file that happens
     to share a name elsewhere in the tree still comes over.
