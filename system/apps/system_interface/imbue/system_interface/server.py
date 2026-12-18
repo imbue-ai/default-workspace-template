@@ -972,7 +972,8 @@ def create_application(state: SystemInterfaceState) -> Flask:
     for basename in SHELL_STATIC_CONTENT_TYPE_BY_NAME:
         application.add_url_rule(
             f"/_static/{basename}",
-            endpoint=f"shell_file_{basename}",
+            # Flask reads a dot in an endpoint as a blueprint separator.
+            endpoint=f"shell_file_{basename.replace('.', '_')}",
             view_func=_serve_shell_file,
             defaults={"basename": basename},
             methods=["GET"],
