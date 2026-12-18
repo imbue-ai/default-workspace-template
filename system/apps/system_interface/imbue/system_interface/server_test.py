@@ -668,24 +668,28 @@ def test_every_answer_asks_the_browser_to_isolate_the_shells_origin(client: Flas
 @pytest.mark.flaky
 @pytest.mark.timeout(15)
 def test_websocket_endpoint_sends_initial_snapshot(app: Flask) -> None:
-    """On connect the socket sends the shell's inventory, desktops, the avatar's status, and the update notice."""
+    """On connect the socket sends the shell's inventory, desktops, every person's shortcuts, the avatar's status,
+    and the update notice."""
     with serve_app(app) as served:
         ws = open_ws(served, "/api/ws")
         try:
-            messages = [json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT)) for _ in range(4)]
+            messages = [json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT)) for _ in range(5)]
         finally:
             close_ws(ws)
 
     assert [message["type"] for message in messages] == [
         "apps_updated",
         "desktops_updated",
+        "shortcuts_updated",
         "avatar_status",
         "update_notice_changed",
     ]
     assert messages[0]["apps"] == []
     assert messages[1]["desktops"] == []
-    assert messages[2] == {"type": "avatar_status", "mood": "idle", "is_stale": True}
-    assert messages[3]["notice"] is None
+    # Nobody holds a list yet: the registry of this shell has not been read, so there is no standard set to seed.
+    assert messages[2] == {"type": "shortcuts_updated", "shortcuts": {}}
+    assert messages[3] == {"type": "avatar_status", "mood": "idle", "is_stale": True}
+    assert messages[4]["notice"] is None
 
 
 @pytest.mark.flaky
@@ -697,25 +701,25 @@ def test_websocket_connect_sends_the_chats_activity_once_the_chat_app_has_report
     with serve_app(app) as served:
         ws = open_ws(served, "/api/ws")
         try:
-            messages = [json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT)) for _ in range(7)]
+            messages = [json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT)) for _ in range(8)]
         finally:
             close_ws(ws)
 
-    assert [message["type"] for message in messages[4:]] == ["presence_updated", "roster_updated", "chats_activity"]
-    assert messages[6] == {"type": "chats_activity", **report}
+    assert [message["type"] for message in messages[5:]] == ["presence_updated", "roster_updated", "chats_activity"]
+    assert messages[7] == {"type": "chats_activity", **report}
 
 
 def test_websocket_connect_ends_with_the_resource_gauge(app: Flask) -> None:
     with serve_app(app) as served:
         ws = open_ws(served, "/api/ws")
         try:
-            messages = [json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT)) for _ in range(7)]
+            messages = [json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT)) for _ in range(8)]
         finally:
             close_ws(ws)
 
-    assert messages[6]["type"] == "resource_gauge_changed"
-    assert messages[6]["view"]["settings"]["disk_warning_free_gb"] == 5.0
-    assert messages[6]["view"]["alerts"] == []
+    assert messages[7]["type"] == "resource_gauge_changed"
+    assert messages[7]["view"]["settings"]["disk_warning_free_gb"] == 5.0
+    assert messages[7]["view"]["alerts"] == []
 
 
 _VISITOR_IDENTITY = RequestIdentity(owner=False, user_id="user-bob-4471", email="bob@example.com")
@@ -1088,13 +1092,13 @@ def test_websocket_connect_sends_the_connected_users(app: Flask) -> None:
     with serve_app(app) as served:
         ws = open_ws(served, "/api/ws")
         try:
-            messages = [json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT)) for _ in range(5)]
+            messages = [json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT)) for _ in range(6)]
         finally:
             close_ws(ws)
 
-    # The connected users follow the apps, desktops, avatar status, and update notice.
-    assert messages[4]["type"] == "presence_updated"
-    assert [user["user_id"] for user in messages[4]["users"]] == ["user-bob-4471"]
+    # The connected users follow the apps, desktops, shortcuts, avatar status, and update notice.
+    assert messages[5]["type"] == "presence_updated"
+    assert [user["user_id"] for user in messages[5]["users"]] == ["user-bob-4471"]
 
 
 @pytest.mark.flaky
