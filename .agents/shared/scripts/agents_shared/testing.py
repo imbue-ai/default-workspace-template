@@ -26,7 +26,7 @@ from agents_shared.preview_wrapper_server import (
 )
 
 
-def _hermetic_git_env() -> dict[str, str]:
+def hermetic_git_env() -> dict[str, str]:
     """The environment for a test's git: identity pinned and the user's git config
     disabled, so a developer's gpgsign or hooks cannot make it flaky."""
     return {
@@ -40,13 +40,27 @@ def _hermetic_git_env() -> dict[str, str]:
     }
 
 
-def _git(repo: Path, *args: str) -> None:
-    subprocess.run(
+def git(repo: Path, *args: str) -> str:
+    """Run git in ``repo`` under :func:`hermetic_git_env`; its stripped stdout."""
+    return subprocess.run(
         ["git", "-C", str(repo), *args],
         capture_output=True,
         check=True,
-        env=_hermetic_git_env(),
-    )
+        text=True,
+        env=hermetic_git_env(),
+    ).stdout.strip()
+
+
+def commit_files(repo: Path, files: dict[str, str], message: str) -> str:
+    """Write ``files`` (repo-relative path to text) into ``repo``, commit everything, and
+    return the commit."""
+    for relative, text in files.items():
+        path = repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", message)
+    return git(repo, "rev-parse", "HEAD")
 
 
 def add_linked_worktree(live: Path, worktree: Path) -> None:
@@ -57,10 +71,10 @@ def add_linked_worktree(live: Path, worktree: Path) -> None:
     """
     live.mkdir(parents=True, exist_ok=True)
     (live / ".gitignore").write_text("data/\n")
-    _git(live, "init", "-q", "-b", "main")
-    _git(live, "add", "-A")
-    _git(live, "commit", "-q", "-m", "workspace")
-    _git(live, "worktree", "add", "-q", "-b", "mngr/change", str(worktree))
+    git(live, "init", "-q", "-b", "main")
+    git(live, "add", "-A")
+    git(live, "commit", "-q", "-m", "workspace")
+    git(live, "worktree", "add", "-q", "-b", "mngr/change", str(worktree))
 
 
 @dataclass
