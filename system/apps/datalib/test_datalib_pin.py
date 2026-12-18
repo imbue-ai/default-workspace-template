@@ -64,7 +64,7 @@ def test_the_skill_and_its_scripts_name_the_data_root_the_app_serves() -> None:
 
 
 def test_the_skill_names_no_path_through_home() -> None:
-    """An agent's shell has HOME=/root; a path the skill spells through $HOME lands outside the workspace's home, where the Datalib app does not look."""
+    """An agent's shell can have a HOME that is not the workspace's; a path the skill spells through $HOME lands outside the workspace's home, where the Datalib app does not look."""
     skill = _skill_markdown()
     assert "$HOME/" not in skill
     assert "~/." not in skill
