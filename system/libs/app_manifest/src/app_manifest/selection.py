@@ -37,7 +37,6 @@ from app_manifest.errors import ScopeComputationError
 from app_manifest.errors import SuiteSelectionError
 from app_manifest.manifest import app_package_directory
 from app_manifest.npm_workspace import NPM_ROOT
-from app_manifest.npm_workspace import NPM_ROOT_MANIFEST
 from app_manifest.primitives import RepoRelativePath
 from app_manifest.primitives import is_path_covered_by
 from app_manifest.registry import SHELL_MODULE_PATHS
@@ -54,6 +53,8 @@ from app_manifest.scope import match_referencing_manifests
 from app_manifest.scope import read_file_at_revision
 from app_manifest.scope import resolve_commit
 from app_manifest.workspace_graph import LockfileChange
+from app_manifest.workspace_graph import NPM_BUILD_SCRIPT
+from app_manifest.workspace_graph import NPM_ROOT_CONFIG_FILES
 from app_manifest.workspace_graph import NpmPackage
 from app_manifest.workspace_graph import PythonMember
 from app_manifest.workspace_graph import ROOT_DIRECTORY
@@ -105,25 +106,8 @@ ALWAYS_RUN_GUARDS: Final[tuple[str, ...]] = (
     "system/scripts/claude_memory_settings_test.py",
 )
 
-# The npm workspace root, and the files there that every package's build and checks read.
-_NPM_ROOT_CONFIG_FILES: Final[frozenset[str]] = frozenset(
-    {
-        NPM_ROOT_MANIFEST,
-        "system/package-lock.json",
-        "system/eslint.config.js",
-        "system/tsconfig.base.json",
-        "system/tidy.json",
-        "system/scripts/format_files.sh",
-        "system/scripts/tidy.sh",
-        # The npm root's prebuild and pretest, and what they source: every bundle compiles
-        # in the assets they fetch.
-        "system/scripts/fetch_mngr_assets.sh",
-        "system/scripts/_mngr_git_auth.sh",
-    }
-)
 _NPM_CHECK_SCRIPTS: Final[tuple[str, ...]] = ("test", "lint", "format:check")
 _NPM_TYPECHECK_SCRIPT: Final[str] = "typecheck"
-_NPM_BUILD_SCRIPT: Final[str] = "build"
 
 # An own-root suite whose type check runs as its own command rather than inside pytest, so
 # ty's memory peak and pytest's do not stack: the suite path, and the ratchet test to deselect.
@@ -746,7 +730,7 @@ def _select_for_path(context: _SelectionContext, path: str) -> _PathOutcome:
         is_owned = True
 
     npm_package = _owning_npm_package(layout, path)
-    if path in _NPM_ROOT_CONFIG_FILES or npm_package is not None:
+    if path in NPM_ROOT_CONFIG_FILES or npm_package is not None:
         directories = (
             [package.directory for package in layout.npm_packages] if npm_package is None else [npm_package.directory]
         )
@@ -1113,7 +1097,7 @@ def _frontend_commands(
         f"--workspace={_relative_to_root(NPM_ROOT, directory)}"
         for directory in directories
         if _NPM_TYPECHECK_SCRIPT in package_by_directory[directory].scripts
-        and _NPM_BUILD_SCRIPT not in package_by_directory[directory].scripts
+        and NPM_BUILD_SCRIPT not in package_by_directory[directory].scripts
     ]
     if unbuilt:
         commands.append(

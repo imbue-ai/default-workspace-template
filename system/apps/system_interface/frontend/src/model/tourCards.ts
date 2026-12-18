@@ -172,7 +172,7 @@ export const TOUR_CARDS: readonly TourCard[] = [
     chromeAnchor: "help",
     width: 330,
     links: [
-      { label: "Join Discord", url: "https://discord.com/invite/x6yc5dduzq", brand: "discord", hasQr: true },
+      { label: "Join Discord", url: "https://tryimbue.link/studiodiscord", brand: "discord", hasQr: true },
       { label: "Join Slack", url: "https://tryimbue.link/studioslack", brand: "slack", hasQr: true },
     ],
   }),

@@ -17,6 +17,8 @@ CONTROL_TOKEN_SHA256_FILENAME: Final[str] = "control_token_sha256"
 SCREEN_TOKEN_SHA256_FILENAME: Final[str] = "screen_token_sha256"
 SIGN_IN_REGISTRATION_FILENAME: Final[str] = "sign_in_registration.json"
 SIGN_IN_OUTCOME_FILENAME: Final[str] = "sign_in_outcome.json"
+# Where the stand-in for ``xdg-open`` leaves the address latchkey opens for a sign-in in the owner's own browser.
+AUTHORIZATION_URL_FILENAME: Final[str] = "authorization_url"
 LATCHKEY_DIRNAME: Final[str] = "latchkey"
 
 # The connector writes the claim when it hands the sandbox to a user, which for a sandbox made on demand may be
@@ -32,6 +34,11 @@ SUPERVISORD_CONF_PATH: Final[Path] = INSTALL_DIR / "supervisord.conf"
 TEMPLATE_CONFIG_PATH: Final[Path] = INSTALL_DIR / "config.json"
 # The browser latchkey launches for a sign-in: the Fortress launcher with its window at the display's corner.
 SIGN_IN_BROWSER_PATH: Final[Path] = INSTALL_DIR / "sign-in-browser.sh"
+# The stand-in for ``xdg-open``, in a directory of its own so that it can be put first on one program's ``PATH``:
+# latchkey opens the address of a sign-in in the owner's own browser with ``xdg-open``, and a sandbox has no browser
+# of the owner's to open it in.
+SHIMS_DIR: Final[Path] = INSTALL_DIR / "shims"
+XDG_OPEN_SHIM_NAME: Final[str] = "xdg-open"
 # This library's own environment, synced from its own lock: no workspace venv carries it.
 VENV_DIRNAME: Final[str] = "venv"
 WORKSPACE_ROOT: Final[Path] = Path("/home/user/workspace")
@@ -63,6 +70,13 @@ HEALTH_ROUTE: Final[str] = "/health"
 SANDBOX_ID_ENV_VAR: Final[str] = "AUTH_SANDBOX_ID"
 REGION_ENV_VAR: Final[str] = "AUTH_SANDBOX_REGION"
 CHROME_ORIGIN_ENV_VAR: Final[str] = "AUTH_SANDBOX_CHROME_ORIGIN"
+# What a sign-in in the owner's own browser hands latchkey to carry in the authorization request's ``state``, where
+# the page the provider redirects to reads which web client the callback goes on to. The connector passes it when
+# its tier has one, and a sandbox created with it offers such sign-ins.
+CALLBACK_PAYLOAD_ENV_VAR: Final[str] = "AUTH_SANDBOX_CALLBACK_PAYLOAD"
+# Names the file the stand-in for ``xdg-open`` writes its argument to; set for the sign-in program of a sign-in in
+# the owner's own browser, and for nothing else.
+AUTHORIZATION_URL_FILE_ENV_VAR: Final[str] = "AUTH_SANDBOX_AUTHORIZATION_URL_FILE"
 # Which ``latchkey`` the sign-in runs; the npm global on PATH unless set.
 LATCHKEY_BINARY_ENV_VAR: Final[str] = "AUTH_SANDBOX_LATCHKEY_BINARY"
 DEFAULT_LATCHKEY_BINARY: Final[str] = "latchkey"
@@ -81,3 +95,4 @@ LATCHKEY_DISABLE_COUNTING_ENV_VAR: Final[str] = "LATCHKEY_DISABLE_COUNTING"
 DISPLAY_ENV_VAR: Final[str] = "DISPLAY"
 XDG_RUNTIME_DIR_ENV_VAR: Final[str] = "XDG_RUNTIME_DIR"
 PULSE_SERVER_ENV_VAR: Final[str] = "PULSE_SERVER"
+PATH_ENV_VAR: Final[str] = "PATH"

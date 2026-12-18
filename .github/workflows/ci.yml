@@ -43,7 +43,13 @@ jobs:
     env:
       CHANGELOG_BASE_REF: ${{ github.event.pull_request.base.ref }}
     steps:
+      # Check out the PR head, not the default merge ref. On a PR in a native
+      # GitHub stack the merge ref merges the head into (base merged into main),
+      # so main's commits that the base branch lacks would count as files this
+      # PR touches.
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Fetch base branch and deepen HEAD for the changelog diff
         run: |

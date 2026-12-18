@@ -1,8 +1,7 @@
 # The careful flow: changing a critical app
 
 You are here because SKILL.md's "Route the change first" sent the change here:
-it touches a critical app, or one of the three libraries the critical apps
-share.
+`app-manifest critical-reach` names a critical app for a path it touches.
 A broken build of one of these is served straight to the user as their
 workspace, or as the surface they would use to fix it. That forces three
 adjustments to SKILL.md's ordinary steps, and nothing else changes: the
@@ -39,9 +38,11 @@ worker, only after the user approves the shape.
 
 ## The hard rule
 
-**Never edit a critical app's tree in the served checkout.** Do not run
-`Edit`/`Write` on files under its `system/apps/<package>/` (or under
-`system/libs/workspace_ui/`, `system/libs/workspace_voice/`, `system/libs/workspace_layout/`, `system/libs/workspace_themes/`, or `system/libs/ai_integration/`) here, and do not rebuild or restart the live app
+**Never edit, in the served checkout, a path `app-manifest critical-reach`
+names.** Before you run `Edit`/`Write` on a file here, ask
+`uv run --no-sync app-manifest critical-reach <path>`: any line it prints puts
+the file off-limits, whether it is a critical app's own tree or a library,
+service or script one runs. Do not rebuild or restart the live app
 from uncommitted edits. Every change is made in the worktree, built and
 previewed there, and landed on the live tree only through the apply once the
 user has approved it and the worker has hardened it. (A heal of a critical app
@@ -69,23 +70,23 @@ rollback point with its notice gives the user the last word after go-live.
 time", describes. Three differences:
 
 - **One lease per critical app the pass touches:** `editing critical app
-  <name>` for every critical app whose code it changes or whose preview it
-  boots, a `--with` sibling included. A change under `system/libs/workspace_ui/`
-  or `system/libs/workspace_voice/`, or to `system/package.json` /
-  `system/package-lock.json`, rebuilds every frontend, so it takes
-  `system_interface` and `chat`; a change under
-  `system/libs/workspace_layout/` changes what the shell, the chat, and the
-  terminal read each other's layout messages with, and a change under
-  `system/libs/workspace_themes/` changes how all three read and serve their
-  themes, so each takes `system_interface`, `chat`, and `terminal`; a change
-  under `system/libs/ai_integration/` changes the model-call runners the chat
-  imports at start, so it takes `chat`. Take them all or none,
-  before editing any of them: check each one in `tk ready`
+  <name>` for every app `critical-reach` names over the paths the pass
+  changes, and for every critical app whose preview it boots, a `--with`
+  sibling included. Each line it prints starts with the app's name, and the
+  last command prints the apps alone:
+
+  ```bash
+  uv run --no-sync app-manifest critical-reach <each path the change edits> \
+      > /tmp/update-$SLUG-reach.txt || exit 1
+  cut -d' ' -f1 /tmp/update-$SLUG-reach.txt | sort -u
+  ```
+
+  Take them all or none, before editing any of them: check each one in `tk ready`
   (`grep -E -- "- editing critical app <name>$"`), take them in name order, and
   if any is held by another agent, release the ones you took before surfacing
   it, so two passes that need the same apps at entry never sit holding one
-  each. If the pass grows to another critical app later, take that app's lease
-  before touching it; if another agent holds it, surface that together with
+  each. If the pass grows to a path that names another app, take that app's
+  lease before touching the path; if another agent holds it, surface that together with
   the leases this pass already holds, since that holder may be waiting on one
   of yours.
   Passes on different critical apps run side by side: Step 4's freshness check
@@ -177,12 +178,11 @@ accounts, opened on the conversation you pass as `--instance-key` (a chat id;
 usually your own, `${MINDS_CHAT_ID:-$MNGR_AGENT_ID}`); the terminal as its wrapper pages on a
 free port over a copy of its store, framing a pty preview it is booted with
 (`--app terminal --with terminal-pty`), since the pages frame the pty the
-registry names. A `workspace_ui` change previews as the shell with the chat:
+registry names. A change `critical-reach` names both the shell and the chat for
+(a library they share) previews as the shell with the chat:
 `--app system_interface --with chat --instance-key "${MINDS_CHAT_ID:-$MNGR_AGENT_ID}"`, and the
-preview shell's copied registry points at that secondary chat. A `workspace_layout`
-change previews the same way, since the chat's ops and the shell's answers are
-where its shapes cross, and so does a `workspace_themes` change, since the shell's
-theme picker and the chat's pages are where a theme is read and worn. Exit 0 means it
+preview shell's copied registry points at that secondary chat, since the chat's
+pages and the shell's answers are where what they share crosses. Exit 0 means it
 came up healthy; on a non-zero exit, fix the build and re-run, and do not open
 a window on a broken boot. It refuses to boot if another pass's preview of the
 same app is up rather than hijacking it; surface that and coordinate.
@@ -391,16 +391,18 @@ leases from Step 1 keep other passes off the critical apps you touched, but a
 pass on another critical app may have applied since you branched, and an
 ordinary app in the pass holds no lease, so another chat may have changed it.
 
-1. **Freshness check.** The branch is mergeable only if nothing the apps you
-   hold leases on are built from (each one's package, the libraries they
-   compile in, the npm files), no other creation in the pass, and no file the
-   branch itself changes, has changed on the served branch since the worker branched (a
-   change to another critical app's sources is not staleness: the apply
-   rebuilds that bundle from the merged tree). The pass's footprint names
-   every creation in it, computed from the worker's checkout of the branch,
-   since a creation the branch added is not in the served tree yet:
+1. **Freshness check.** The branch is mergeable only if nothing the served
+   branch changed since the worker branched reaches an app you hold a lease on
+   (`critical-reach` names it), or touches another creation in the pass or a
+   file the branch itself changes. A change that reaches only another critical
+   app is not staleness: the apply rebuilds that bundle from the merged tree.
+   Both are judged by the worker's checkout of the branch, since a creation
+   the branch added, or a library it made an app depend on, is not in the
+   served tree yet. `LEASED` is the names of the apps you hold leases on,
+   joined by `|`:
 
    ```bash
+   : "${LEASED:?set LEASED to the apps you hold leases on, joined by |}"
    BASE=$(git merge-base HEAD "mngr/update-$SLUG")
    WORK_DIR=$(mngr ls --include "name == \"update-$SLUG\"" --format json \
        | python3 -c 'import sys, json; print(json.load(sys.stdin)["agents"][0]["work_dir"])')
@@ -410,8 +412,10 @@ ordinary app in the pass holds no lease, so another chat may have changed it.
    jq -r '[.creations[] | .primary[], .wiring[].path, .references[].path] | unique | .[]' "$SCOPE" \
        > /tmp/update-$SLUG-paths.txt
    git diff --name-only --no-renames "$BASE" "mngr/update-$SLUG" >> /tmp/update-$SLUG-paths.txt
-   git diff --name-only "$BASE" HEAD -- system/libs/workspace_ui/ system/libs/workspace_voice/ \
-       system/libs/workspace_layout/ system/libs/workspace_themes/ system/libs/ai_integration/ system/package.json system/package-lock.json $(cat /tmp/update-$SLUG-paths.txt)
+   git diff --name-only "$BASE" HEAD -- $(cat /tmp/update-$SLUG-paths.txt)
+   uv run --no-sync app-manifest critical-reach --repo-root "$WORK_DIR" \
+       --diff-base "$BASE" --diff-ref "$(git rev-parse HEAD)" > /tmp/update-$SLUG-reach.txt || exit 1
+   grep -E "^($LEASED) <- " /tmp/update-$SLUG-reach.txt || test $? -eq 1
    ```
 
    Empty output means fresh: continue. Any output means the pass is stale; do

@@ -22,6 +22,7 @@ from auth_sandbox.image_build import (
     SIGN_IN_BROWSER_SOURCE,
     SIGN_IN_PACKAGES_CHECK,
     SUPERVISORD_CONF_SOURCE,
+    XDG_OPEN_SHIM_SOURCE,
     ImageBuildSettings,
     build_steps,
     pinned_latchkey_version,
@@ -81,8 +82,15 @@ def test_build_steps_seed_then_screen_then_the_sign_in_pieces_each_checked() -> 
         f"install -m 0755 /home/user/workspace/{SIGN_IN_BROWSER_SOURCE} /opt/auth-sandbox/sign-in-browser.sh"
         in install
     )
+    # The stand-in for xdg-open goes in a directory of its own, which one program puts on its PATH.
+    assert "install -d /opt/auth-sandbox /opt/auth-sandbox/shims" in install
+    assert (
+        f"install -m 0755 /home/user/workspace/{XDG_OPEN_SHIM_SOURCE} /opt/auth-sandbox/shims/xdg-open"
+        in install
+    )
     assert "bash -n /opt/auth-sandbox/boot.sh" in install
     assert "bash -n /opt/auth-sandbox/sign-in-browser.sh" in install
+    assert "bash -n /opt/auth-sandbox/shims/xdg-open" in install
     for name in SANDBOX_COMMANDS:
         assert f"test -x /opt/auth-sandbox/venv/bin/{name}" in install
     # Nothing is linked onto PATH: no caller names a command for a sandbox to run.
@@ -133,7 +141,12 @@ def test_the_build_checks_the_services_of_the_plugins_its_mngr_latchkey_pins() -
 
 
 def test_build_steps_install_files_this_library_ships() -> None:
-    for source in (BOOT_SCRIPT_SOURCE, SIGN_IN_BROWSER_SOURCE, SUPERVISORD_CONF_SOURCE):
+    for source in (
+        BOOT_SCRIPT_SOURCE,
+        SIGN_IN_BROWSER_SOURCE,
+        SUPERVISORD_CONF_SOURCE,
+        XDG_OPEN_SHIM_SOURCE,
+    ):
         assert (_REPO_ROOT / source).is_file(), source
     assert (_REPO_ROOT / LIBRARY_SOURCE_DIR / "uv.lock").is_file()
 

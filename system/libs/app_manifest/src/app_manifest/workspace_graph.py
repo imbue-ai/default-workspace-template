@@ -15,6 +15,7 @@ from typing import Final
 from pydantic import Field
 
 from app_manifest.errors import SuiteSelectionError
+from app_manifest.npm_workspace import NPM_ROOT_MANIFEST
 from app_manifest.npm_workspace import NpmWorkspacePackage
 from app_manifest.npm_workspace import read_npm_workspace
 from app_manifest.npm_workspace import workspace_consumers
@@ -27,6 +28,26 @@ from imbue.imbue_common.pure import pure
 # project's own directory.
 ROOT_DIRECTORY: Final[str] = "."
 
+# The files at the npm workspace root that every package's build and checks read.
+NPM_ROOT_CONFIG_FILES: Final[frozenset[str]] = frozenset(
+    {
+        NPM_ROOT_MANIFEST,
+        "system/package-lock.json",
+        "system/eslint.config.js",
+        "system/tsconfig.base.json",
+        "system/tidy.json",
+        "system/scripts/format_files.sh",
+        "system/scripts/tidy.sh",
+        # The npm root's prebuild and pretest, and what they source: every bundle compiles
+        # in the assets they fetch.
+        "system/scripts/fetch_mngr_assets.sh",
+        "system/scripts/_mngr_git_auth.sh",
+    }
+)
+
+# The npm script that builds a package's bundle.
+NPM_BUILD_SCRIPT: Final[str] = "build"
+
 _REQUIREMENT_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 _NAME_SEPARATOR_PATTERN: Final[re.Pattern[str]] = re.compile(r"[-_.]+")
 
@@ -37,6 +58,11 @@ class PythonMember(FrozenModel):
     directory: RepoRelativePath = Field(description="The package's directory")
     name: NonEmptyStr = Field(description="Its normalized distribution name")
     dependencies: tuple[str, ...] = Field(description="Normalized names of everything it depends on")
+    runtime_dependencies: tuple[str, ...] = Field(
+        description="Normalized names of what it depends on when it runs: its [project] dependencies, "
+        "without its optional dependencies and dependency groups"
+    )
+    scripts: tuple[str, ...] = Field(description="The console scripts its [project.scripts] declares")
 
 
 class NpmPackage(FrozenModel):
@@ -102,6 +128,11 @@ def _string_list(value: object) -> list[str]:
     return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
 
 
+def _runtime_dependency_names(pyproject: Mapping[str, object]) -> tuple[str, ...]:
+    """The normalized names a ``pyproject.toml``'s ``[project] dependencies`` name."""
+    return _requirement_names(_string_list(_table(pyproject.get("project")).get("dependencies")))
+
+
 def _declared_dependency_names(pyproject: Mapping[str, object]) -> tuple[str, ...]:
     """The normalized names a ``pyproject.toml`` depends on: its dependencies, optional
     dependencies and dependency groups."""
@@ -149,13 +180,16 @@ def _read_python_package(repo_root: Path, directory: Path) -> PythonMember | Non
     if not pyproject_path.is_file():
         return None
     pyproject = _read_toml(pyproject_path)
-    name = _table(pyproject.get("project")).get("name")
+    project = _table(pyproject.get("project"))
+    name = project.get("name")
     if not isinstance(name, str) or not name:
         return None
     return PythonMember(
         directory=RepoRelativePath(directory.relative_to(repo_root).as_posix()),
         name=NonEmptyStr(normalize_distribution_name(name)),
         dependencies=_declared_dependency_names(pyproject),
+        runtime_dependencies=_runtime_dependency_names(pyproject),
+        scripts=tuple(_table(project.get("scripts")).keys()),
     )
 
 
@@ -183,18 +217,36 @@ def _reverse_transitive_closure(
 
 
 @pure
-def python_consumers(members: Sequence[PythonMember]) -> dict[str, tuple[str, ...]]:
-    """Each package directory's consumers: the packages that depend on it, directly or transitively."""
-    directory_by_name = {str(member.name): str(member.directory) for member in members}
+def _consumers_by_directory(packages: Sequence[tuple[str, str, Sequence[str]]]) -> dict[str, tuple[str, ...]]:
+    """Each package directory's consumers, from each package's directory, name and dependency names."""
+    directory_by_name = {name: directory for directory, name, _ in packages}
     edges = {
-        str(member.directory): [
+        directory: [
             directory_by_name[dependency]
-            for dependency in member.dependencies
-            if dependency in directory_by_name and directory_by_name[dependency] != str(member.directory)
+            for dependency in dependencies
+            if dependency in directory_by_name and directory_by_name[dependency] != directory
         ]
-        for member in members
+        for directory, _, dependencies in packages
     }
     return _reverse_transitive_closure(edges)
+
+
+@pure
+def python_consumers(members: Sequence[PythonMember]) -> dict[str, tuple[str, ...]]:
+    """Each package directory's consumers: the packages that depend on it, directly or transitively,
+    through any dependency they declare."""
+    return _consumers_by_directory(
+        [(str(member.directory), str(member.name), member.dependencies) for member in members]
+    )
+
+
+@pure
+def python_runtime_consumers(members: Sequence[PythonMember]) -> dict[str, tuple[str, ...]]:
+    """Each package directory's runtime consumers: the packages that import it when they run,
+    directly or transitively, through their ``[project] dependencies`` alone."""
+    return _consumers_by_directory(
+        [(str(member.directory), str(member.name), member.runtime_dependencies) for member in members]
+    )
 
 
 def read_npm_packages(repo_root: Path) -> tuple[NpmPackage, ...]:
