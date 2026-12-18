@@ -62,7 +62,9 @@ why it matters to them. Nothing on how you found it or what you tried.
 
 What happened overnight, one line each, at most five lines. For a pass, its
 `done` report's `User will notice:` and `Decisions made:` lines say which
-kind of line it gets:
+kind of line it gets, and `.agents/shared/references/harden-lead.md`
+("Telling the user what changed") how to word it, with the offer to put it
+back left to the closing line:
 
 - A repair or a pass that changed something the user would notice or relies
   on: what is different now, in their terms ("All replies under your Substack
