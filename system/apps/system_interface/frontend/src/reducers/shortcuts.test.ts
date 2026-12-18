@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { DesktopShortcut } from "../model/records";
+import { OWNER_KEY } from "../model/Roster";
 import {
   appRecord,
   desktopRecord,
@@ -6,24 +8,36 @@ import {
   layoutRecord,
   placementRecord,
   screenAppRecord,
+  shortcutRecord,
   windowRecord,
 } from "../testing/records";
 import { initialDesktopState, reduceDesktopState } from "./desktopState";
 import type { DesktopEvent, DesktopState } from "./desktopState";
-import { cellForAddedShortcut, nextDesktopName, resolveLaunchRun } from "./shortcuts";
+import {
+  cellForAddedShortcut,
+  drawnShortcutsOf,
+  findShortcut,
+  nextDesktopName,
+  resolveLaunchRun,
+  shortcutHolderOf,
+  shortcutsOfDesktop,
+  shortcutsOfPerson,
+  withPersonShortcuts,
+} from "./shortcuts";
 
 const MODES = { isPhone: false, isTouch: false };
 const home = desktopRecord("home", {
   windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-2", "docs", "/b")],
-  shortcuts: [
-    { target: { kind: "launch", app: "docs", launch: "new" }, mode: "focus", cell: { column: 0, row: 0 } },
-    { target: { kind: "launch", app: "notes", launch: "new" }, mode: "new", cell: { column: 0, row: 1 } },
-  ],
 });
+const ownerShortcuts: DesktopShortcut[] = [
+  { target: { kind: "launch", app: "docs", launch: "new" }, mode: "focus", cell: { column: 0, row: 0 } },
+  { target: { kind: "launch", app: "notes", launch: "new" }, mode: "new", cell: { column: 0, row: 1 } },
+];
 
 function stateWith(...events: DesktopEvent[]): DesktopState {
   return [
     { type: "apps_updated", apps: [appRecord("docs"), appRecord("notes")] } as DesktopEvent,
+    { type: "shortcuts_updated", shortcutsByPerson: { [OWNER_KEY]: ownerShortcuts } } as DesktopEvent,
     { type: "desktops_updated", desktops: [home] } as DesktopEvent,
     { type: "desktop_activated", desktopId: "home" } as DesktopEvent,
     ...events,
@@ -114,7 +128,71 @@ describe("new desktops and added shortcuts", () => {
   });
 
   it("puts an added shortcut at the first free cell in reading order over the current grid", () => {
-    expect(cellForAddedShortcut(home, { columns: 3, rows: 3 })).toEqual({ column: 1, row: 0 });
-    expect(cellForAddedShortcut(home, { columns: 1, rows: 3 })).toEqual({ column: 0, row: 2 });
+    const state = stateWith();
+    expect(cellForAddedShortcut(state, home, { columns: 3, rows: 3 })).toEqual({ column: 1, row: 0 });
+    expect(cellForAddedShortcut(state, home, { columns: 1, rows: 3 })).toEqual({ column: 0, row: 2 });
+  });
+});
+
+describe("whose shortcuts a desktop shows", () => {
+  const ALICE = "user:user-alice-0001";
+  const work = desktopRecord("work");
+  const alices = desktopRecord("alice", { owner: ALICE });
+  const agents = desktopRecord("agent", { owner: "agent:visitor-1" });
+  const aliceShortcuts = [shortcutRecord("notes", { column: 2, row: 2 })];
+
+  function sharedState(): DesktopState {
+    return stateWith({
+      type: "shortcuts_updated",
+      shortcutsByPerson: { [OWNER_KEY]: ownerShortcuts, [ALICE]: aliceShortcuts },
+    });
+  }
+
+  it("holds a desktop's shortcuts under its owner's key, the workspace owner's for a desktop with no owner", () => {
+    expect(shortcutHolderOf(home)).toBe(OWNER_KEY);
+    expect(shortcutHolderOf(alices)).toBe(ALICE);
+  });
+
+  it("shows the owner's list on every desktop of theirs, and another person's on that person's desktop", () => {
+    const state = sharedState();
+    expect(shortcutsOfDesktop(state, home)).toBe(ownerShortcuts);
+    expect(shortcutsOfDesktop(state, work)).toBe(ownerShortcuts);
+    expect(shortcutsOfDesktop(state, alices)).toBe(aliceShortcuts);
+    expect(findShortcut(state, alices, "notes", "new")).toBe(aliceShortcuts[0]);
+    expect(findShortcut(state, alices, "docs", "new")).toBeUndefined();
+    expect(findShortcut(state, home, "docs", "new")).toBe(ownerShortcuts[0]);
+  });
+
+  it("falls back to the workspace owner's list for a desktop whose owner has none on file", () => {
+    const state = sharedState();
+    expect(shortcutsOfDesktop(state, agents)).toBe(ownerShortcuts);
+    expect(cellForAddedShortcut(state, agents, { columns: 3, rows: 3 })).toEqual({ column: 1, row: 0 });
+  });
+
+  it("shows nothing for a person whose own list is empty, and nothing before any list has arrived", () => {
+    expect(shortcutsOfPerson({ [OWNER_KEY]: ownerShortcuts, [ALICE]: [] }, ALICE)).toEqual([]);
+    expect(shortcutsOfPerson({}, ALICE)).toEqual([]);
+    expect(shortcutsOfDesktop(initialDesktopState("client-1", MODES), home)).toEqual([]);
+  });
+
+  it("draws all of the shown list but an internal app's shortcuts", () => {
+    const state = reduceDesktopState(sharedState(), {
+      type: "apps_updated",
+      apps: [appRecord("docs"), appRecord("notes", { internal: true })],
+    });
+    expect(drawnShortcutsOf(state, home).map((shortcut) => shortcut.target.app)).toEqual(["docs"]);
+    expect(drawnShortcutsOf(state, alices)).toEqual([]);
+  });
+
+  it("takes a pushed map whole, and replaces one person's list leaving the others'", () => {
+    const state = reduceDesktopState(sharedState(), {
+      type: "shortcuts_updated",
+      shortcutsByPerson: { [ALICE]: aliceShortcuts },
+    });
+    expect(state.shortcutsByPerson).toEqual({ [ALICE]: aliceShortcuts });
+    expect(shortcutsOfDesktop(state, home)).toEqual([]);
+    const edited = withPersonShortcuts(state.shortcutsByPerson, OWNER_KEY, ownerShortcuts);
+    expect(edited).toEqual({ [OWNER_KEY]: ownerShortcuts, [ALICE]: aliceShortcuts });
+    expect(state.shortcutsByPerson).toEqual({ [ALICE]: aliceShortcuts });
   });
 });

@@ -46,7 +46,7 @@ Agent-facing helper for the workspace desktop: read what is open, open and arran
 
 Subcommands:
     context                             Show each browser client: its active desktop, connection state, recent messages.
-    desktops                            List every desktop with its windows and shortcuts, and every client.
+    desktops                            List every desktop with its windows, and every client.
     list                                List every app (launch paths, running or not) with its windows, plus the desktops.
     load <desktop>                      Switch the target client onto a desktop.
     open <app|url> [--path P | --launch ID --param k=v ...] [--if-present focus|new] [--minimized]
@@ -68,12 +68,12 @@ Subcommands:
     close <window>                      Close a window for everyone.
     navigate <window> <path>            Point a window at another path under its app.
     refresh <window> | --app <name>     Reload one window's page, or every page of an app.
-    shortcuts                           List a desktop's backdrop shortcuts.
+    shortcuts                           List a person's backdrop shortcuts: the ones every desktop of theirs draws.
     shortcut set <app> <launch> [--mode] [--cell c,r]
-                                        Add a shortcut to a desktop, or change its mode or cell.
+                                        Add a shortcut to a person's desktops, or change its mode or cell.
     shortcut move <app> <launch> --cell c,r
                                         Move a shortcut to another cell.
-    shortcut remove <app> <launch>      Take a shortcut off a desktop.
+    shortcut remove <app> <launch>      Take a shortcut off a person's desktops.
     wallpaper <kind> <name> | none      Set a desktop's wallpaper (a bundled image, a file), or clear it.
 
 A *desktop* is a named, shared collection of *windows*: each window is one page of an app,
@@ -102,6 +102,11 @@ The shell edits that client's placements itself, so an op lands whether or not a
 connected, and a connected window shows it within a redraw. An op edits the client's active
 desktop; ``--desktop <name>`` edits that desktop and switches the client to it.
 
+Shortcuts are a person's, not a desktop's: every desktop a person owns draws the same ones. The
+``shortcuts`` and ``shortcut`` verbs read and edit those of the target client's user (a client
+with no user on record counts as the workspace owner's), take no ``--desktop``, and switch
+nothing.
+
 ``open`` opens a window at ``--path``, or at one of the app's *launch paths* (``--launch <id>``
 with ``--param name=value`` for its parameters; with neither, the app's default launch path).
 A GET launch path is the page itself with the params as its query; a POST launch path is posted
@@ -129,7 +134,7 @@ client (the one that last messaged that chat). ``desktops`` and ``list`` read ``
 
 The read commands print JSON, indented, in the shell's own order (windows in opening
 order). Descriptions of what an op did go to stderr; stdout carries only the window id of an
-``open`` or a ``show``, the JSON of the read commands, and the desktop's shortcuts as they stand
+``open`` or a ``show``, the JSON of the read commands, and the person's shortcuts as they stand
 after a ``shortcut`` write.
 
 The shell checks every value an op names (an app name, a window, a path, a frame, a cell, a
@@ -598,7 +603,6 @@ def _listed_desktops(inventory: _Answer) -> list[dict[str, Any]]:
             "id": desktop["id"],
             "name": desktop["name"],
             "wallpaper": desktop["wallpaper"],
-            "shortcuts": desktop["shortcuts"],
             "windows": [_listed(window, _LISTED_WINDOW_FIELDS) for window in desktop["windows"]],
         }
         for desktop in inventory["desktops"]
@@ -889,20 +893,30 @@ def _cmd_refresh(args: argparse.Namespace, context: LayoutCliContext) -> int:
 # Shortcuts and the wallpaper
 
 
+def _person_fields(args: argparse.Namespace) -> dict[str, Any]:
+    """The ``--client`` a shortcut op names, as its arguments' target key: the shortcuts are those of the person
+    behind that client, whatever desktop it is on."""
+    return {"client": args.client} if args.client else {}
+
+
 def _shortcuts_document(answer: _Answer) -> str:
-    """The desktop's shortcuts as the read and write verbs print them: ``{desktop, shortcuts}``."""
-    return _structured({"desktop": answer["desktop_id"], "shortcuts": answer["desktop"]["shortcuts"]})
+    """A person's shortcuts as the read and write verbs print them: ``{person, shortcuts}``."""
+    return _structured({"person": answer["person"], "shortcuts": answer["shortcuts"]})
 
 
 def _run_shortcut_write(context: LayoutCliContext, op: str, args: Mapping[str, Any], done: str) -> int:
-    """Post one shortcut write and print the desktop's shortcuts as they stand after it."""
+    """Post one shortcut write and print the person's shortcuts as they stand after it."""
     return _run_desktop_op(
-        context, op, args, lambda answer: f"{done} on {_describe_target(answer)}", _shortcuts_document
+        context,
+        op,
+        args,
+        lambda answer: f"{done} for {answer['person']} (client {answer['client_id']})",
+        _shortcuts_document,
     )
 
 
 def _cmd_shortcuts(args: argparse.Namespace, context: LayoutCliContext) -> int:
-    answer = _post(context, "shortcuts", _target_fields(args), context.read_timeout_seconds)
+    answer = _post(context, "shortcuts", _person_fields(args), context.read_timeout_seconds)
     if isinstance(answer, int):
         return answer
     try:
@@ -920,13 +934,13 @@ def _cmd_shortcut_set(args: argparse.Namespace, context: LayoutCliContext) -> in
     if args.cell:
         fields["cell"] = _parse_cell(args.cell)
     return _run_shortcut_write(
-        context, "shortcut_set", {**fields, **_target_fields(args)}, f"set shortcut {app} {args.launch} ({args.mode})"
+        context, "shortcut_set", {**fields, **_person_fields(args)}, f"set shortcut {app} {args.launch} ({args.mode})"
     )
 
 
 def _cmd_shortcut_move(args: argparse.Namespace, context: LayoutCliContext) -> int:
     app = app_name_argument(args.app)
-    fields = {"app": app, "launch": args.launch, "cell": _parse_cell(args.cell), **_target_fields(args)}
+    fields = {"app": app, "launch": args.launch, "cell": _parse_cell(args.cell), **_person_fields(args)}
     return _run_shortcut_write(
         context, "shortcut_move", fields, f"moved shortcut {app} {args.launch} to cell {args.cell}"
     )
@@ -934,7 +948,7 @@ def _cmd_shortcut_move(args: argparse.Namespace, context: LayoutCliContext) -> i
 
 def _cmd_shortcut_remove(args: argparse.Namespace, context: LayoutCliContext) -> int:
     app = app_name_argument(args.app)
-    fields = {"app": app, "launch": args.launch, **_target_fields(args)}
+    fields = {"app": app, "launch": args.launch, **_person_fields(args)}
     return _run_shortcut_write(context, "shortcut_remove", fields, f"removed shortcut {app} {args.launch}")
 
 
@@ -985,6 +999,17 @@ def _add_target_arguments(subparser: argparse.ArgumentParser) -> None:
     subparser.add_argument("--desktop", default=None, help=_DESKTOP_HELP)
 
 
+_PERSON_CLIENT_HELP: Final[str] = (
+    "The client whose user's shortcuts the op reads or edits (an id from ``context``), connected or not; a client "
+    "with no user on record counts as the workspace owner's. Defaults as every op's ``--client`` does."
+)
+
+
+def _add_person_argument(subparser: argparse.ArgumentParser) -> None:
+    """The one target a shortcut verb takes: shortcuts are a person's, so there is no ``--desktop``."""
+    subparser.add_argument("--client", default=None, help=_PERSON_CLIENT_HELP)
+
+
 _FORCE_HELP: Final[str] = (
     "Apply the op even to a window the user popped out into its own window, bringing it back onto the desktop "
     "(minimize, restore, maximize, place, open --beside); ignored where nothing is refused."
@@ -1024,9 +1049,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_json_argument(p_context)
     p_context.set_defaults(func=_cmd_context)
 
-    p_desktops = subparsers.add_parser(
-        "desktops", help="List every desktop with its windows and shortcuts, and every client"
-    )
+    p_desktops = subparsers.add_parser("desktops", help="List every desktop with its windows, and every client")
     _add_json_argument(p_desktops)
     p_desktops.set_defaults(func=_cmd_desktops)
 
@@ -1156,12 +1179,12 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_force_argument(p_refresh)
     p_refresh.set_defaults(func=_cmd_refresh)
 
-    p_shortcuts = subparsers.add_parser("shortcuts", help="List a desktop's backdrop shortcuts")
+    p_shortcuts = subparsers.add_parser("shortcuts", help="List a person's backdrop shortcuts")
     _add_json_argument(p_shortcuts)
-    _add_target_arguments(p_shortcuts)
+    _add_person_argument(p_shortcuts)
     p_shortcuts.set_defaults(func=_cmd_shortcuts)
 
-    p_shortcut = subparsers.add_parser("shortcut", help="Add, move, or remove a desktop's shortcuts")
+    p_shortcut = subparsers.add_parser("shortcut", help="Add, move, or remove a person's shortcuts")
     shortcut_subparsers = p_shortcut.add_subparsers(dest="shortcut_command", required=True)
     p_shortcut_set = shortcut_subparsers.add_parser("set", help="Add a shortcut, or change its mode or cell")
     p_shortcut_set.add_argument("app", help="The registered app")
@@ -1175,20 +1198,20 @@ def _build_parser() -> argparse.ArgumentParser:
     p_shortcut_set.add_argument(
         "--cell", default=None, metavar="COLUMN,ROW", help="The grid cell; the next free one by default"
     )
-    _add_target_arguments(p_shortcut_set)
+    _add_person_argument(p_shortcut_set)
     _add_force_argument(p_shortcut_set)
     p_shortcut_set.set_defaults(func=_cmd_shortcut_set)
     p_shortcut_move = shortcut_subparsers.add_parser("move", help="Move a shortcut to another cell")
     p_shortcut_move.add_argument("app", help="The registered app")
     p_shortcut_move.add_argument("launch", help="The launch path the shortcut runs")
     p_shortcut_move.add_argument("--cell", required=True, metavar="COLUMN,ROW", help="The grid cell to move to")
-    _add_target_arguments(p_shortcut_move)
+    _add_person_argument(p_shortcut_move)
     _add_force_argument(p_shortcut_move)
     p_shortcut_move.set_defaults(func=_cmd_shortcut_move)
-    p_shortcut_remove = shortcut_subparsers.add_parser("remove", help="Take a shortcut off the desktop")
+    p_shortcut_remove = shortcut_subparsers.add_parser("remove", help="Take a shortcut off the person's desktops")
     p_shortcut_remove.add_argument("app", help="The registered app")
     p_shortcut_remove.add_argument("launch", help="The launch path the shortcut runs")
-    _add_target_arguments(p_shortcut_remove)
+    _add_person_argument(p_shortcut_remove)
     _add_force_argument(p_shortcut_remove)
     p_shortcut_remove.set_defaults(func=_cmd_shortcut_remove)
 

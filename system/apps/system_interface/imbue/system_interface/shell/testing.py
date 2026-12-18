@@ -1,4 +1,5 @@
-"""Test helpers for the shell subpackage: registry rows and files, an inventory over them, and desktop records."""
+"""Test helpers for the shell subpackage: registry rows and files, an inventory over them, desktop records, and
+people's shortcuts."""
 
 import json
 import os
@@ -34,6 +35,7 @@ from workspace_layout.ops import ClientActivityReport
 from workspace_layout.primitives import ClientActivityKind
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import WindowId
 from workspace_layout.primitives import WindowPath
 from workspace_layout.primitives import WindowState
@@ -54,12 +56,14 @@ from imbue.system_interface.shell.data_types import DesktopsDocument
 from imbue.system_interface.shell.desktop_document import DESKTOPS_FILE_VERSION
 from imbue.system_interface.shell.desktop_document import cascade_frame
 from imbue.system_interface.shell.desktop_document import default_shortcut_targets
-from imbue.system_interface.shell.desktops import DEFAULT_SHORTCUTS_OFFERED_FILENAME
-from imbue.system_interface.shell.desktops import DEFAULT_SHORTCUTS_OFFERED_FILE_VERSION
 from imbue.system_interface.shell.desktops import DESKTOPS_FILENAME
 from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.launches import LaunchPoster
 from imbue.system_interface.shell.primitives import PageId
+from imbue.system_interface.shell.shortcuts import DEFAULT_SHORTCUTS_OFFERED_FILENAME
+from imbue.system_interface.shell.shortcuts import DEFAULT_SHORTCUTS_OFFERED_FILE_VERSION
+from imbue.system_interface.shell.shortcuts import SHORTCUTS_FILENAME
+from imbue.system_interface.shell.shortcuts import SHORTCUTS_FILE_VERSION
 from imbue.system_interface.shell.state_files import write_json_atomic
 from imbue.system_interface.shell.update_notice import LAST_GOOD_RECORD_REL
 from imbue.system_interface.shell.update_notice import UPDATE_SELF_SCRIPT_REL
@@ -233,7 +237,7 @@ def write_two_app_registry(tmp_path: Path, *extra_rows: str) -> Path:
     )
 
 
-# The apps the built-in rows seed a desktop with, in launcher order: without the chat, and with it.
+# The apps the built-in rows seed the standard set of shortcuts with, in launcher order: without the chat, and with it.
 BUILTIN_SHORTCUT_APPS_BEFORE_CHAT: Final[tuple[str, ...]] = ("getting-started", "files", "browser", "terminal")
 BUILTIN_SHORTCUT_APPS_WITH_CHAT: Final[tuple[str, ...]] = ("chat", *BUILTIN_SHORTCUT_APPS_BEFORE_CHAT)
 
@@ -332,22 +336,66 @@ def shortcut_at(
     )
 
 
-def shortcut_apps_on(desktop: Desktop) -> tuple[str, ...]:
-    return tuple(str(shortcut.target.app) for shortcut in desktop.shortcuts)
+def shortcut_apps_of(shortcuts: Sequence[DesktopShortcut]) -> tuple[str, ...]:
+    return tuple(str(shortcut.target.app) for shortcut in shortcuts)
 
 
-def targets_and_cells(desktop: Desktop) -> list[tuple[str, str, int, int]]:
+def targets_and_cells(shortcuts: Sequence[DesktopShortcut]) -> list[tuple[str, str, int, int]]:
     return [
         (str(shortcut.target.app), str(shortcut.target.launch), shortcut.cell.column, shortcut.cell.row)
-        for shortcut in desktop.shortcuts
+        for shortcut in shortcuts
     ]
 
 
 def write_desktops_file(state_directory: Path, *desktops: Desktop) -> None:
+    """``desktops.json`` holding ``desktops`` and nothing of a shell from before per-person shortcuts: no desktop
+    carries a list of its own."""
     write_json_atomic(
         state_directory / DESKTOPS_FILENAME,
         DesktopsDocument(version=DESKTOPS_FILE_VERSION, desktops=desktops).model_dump(mode="json"),
     )
+
+
+def write_desktops_file_from_before_per_person_shortcuts(
+    state_directory: Path, *desktops_and_shortcuts: tuple[Desktop, Sequence[DesktopShortcut]]
+) -> None:
+    """``desktops.json`` as a shell from before per-person shortcuts wrote it: each desktop with a list of its own."""
+    document = DesktopsDocument(
+        version=DESKTOPS_FILE_VERSION, desktops=tuple(desktop for desktop, _ in desktops_and_shortcuts)
+    ).model_dump(mode="json")
+    for stored, (_, shortcuts) in zip(document["desktops"], desktops_and_shortcuts, strict=True):
+        stored["shortcuts"] = [shortcut.model_dump(mode="json") for shortcut in shortcuts]
+    write_json_atomic(state_directory / DESKTOPS_FILENAME, document)
+
+
+def write_shortcuts_file(state_directory: Path, lists: Mapping[str, Sequence[DesktopShortcut]]) -> None:
+    """``shortcuts.json`` holding each person's list, by person key."""
+    write_json_atomic(
+        state_directory / SHORTCUTS_FILENAME,
+        {
+            "version": SHORTCUTS_FILE_VERSION,
+            "people": {
+                person: [shortcut.model_dump(mode="json") for shortcut in shortcuts]
+                for person, shortcuts in lists.items()
+            },
+        },
+    )
+
+
+def read_shortcuts_file(state_directory: Path) -> dict[str, tuple[DesktopShortcut, ...]]:
+    """Each person's list as ``shortcuts.json`` holds it, by person key, after checking it is the current version
+    and holds nothing else."""
+    raw = json.loads((state_directory / SHORTCUTS_FILENAME).read_text())
+    assert set(raw) == {"version", "people"} and raw["version"] == SHORTCUTS_FILE_VERSION
+    return {
+        person: tuple(DesktopShortcut.model_validate(shortcut) for shortcut in shortcuts)
+        for person, shortcuts in raw["people"].items()
+    }
+
+
+def user_key(user_id: str) -> ParticipantKey:
+    """The key a signed-in visitor's desktops and shortcuts are kept under."""
+    return ParticipantKey(f"user:{user_id}")
 
 
 def read_default_shortcuts_offered(state_directory: Path) -> dict[str, Any]:
@@ -363,11 +411,13 @@ def offered_targets_recorded(state_directory: Path) -> list[tuple[str, str]]:
 
 
 def default_target_pairs(rows: Sequence[RegistryRow]) -> list[tuple[str, str]]:
-    """The ``(app, launch)`` of every default shortcut ``rows`` seed a desktop with, sorted as the record keeps them."""
+    """The ``(app, launch)`` of every default shortcut ``rows`` seed the standard set with, sorted as the record keeps
+    them."""
     return sorted((str(target.app), str(target.launch)) for target in default_shortcut_targets(rows))
 
 
-# The ``desktops.json`` a released shell reads: its version, and its keys at the top and per desktop.
+# The ``desktops.json`` a released shell reads: its version, and its keys at the top and per desktop. A shell from
+# before per-person shortcuts refuses a desktop without ``shortcuts`` and one with a key it does not know.
 _RELEASED_DESKTOPS_FILE_VERSION: Final[int] = 1
 _RELEASED_DESKTOPS_FILE_KEYS: Final[frozenset[str]] = frozenset({"version", "desktops"})
 _RELEASED_DESKTOP_KEYS: Final[frozenset[str]] = frozenset(
@@ -375,14 +425,38 @@ _RELEASED_DESKTOP_KEYS: Final[frozenset[str]] = frozenset(
 )
 
 
-def read_desktops_file_in_its_released_shape(state_directory: Path) -> tuple[Desktop, ...]:
-    """The desktops ``desktops.json`` holds, after checking it is the version and has exactly the keys a released
-    shell reads."""
+def _desktops_file_in_its_released_shape(state_directory: Path) -> dict[str, Any]:
+    """The raw ``desktops.json``, after checking it is the version and has exactly the keys a released shell reads,
+    each desktop's ``shortcuts`` a list of shortcuts."""
     raw = json.loads((state_directory / DESKTOPS_FILENAME).read_text())
     assert set(raw) == _RELEASED_DESKTOPS_FILE_KEYS and raw["version"] == _RELEASED_DESKTOPS_FILE_VERSION
     for desktop in raw["desktops"]:
         assert set(desktop) == _RELEASED_DESKTOP_KEYS
-    return DesktopsDocument.model_validate(raw).desktops
+        assert isinstance(desktop["shortcuts"], list)
+        for shortcut in desktop["shortcuts"]:
+            DesktopShortcut.model_validate(shortcut)
+    return raw
+
+
+def read_desktops_file_in_its_released_shape(state_directory: Path) -> tuple[Desktop, ...]:
+    """The desktops ``desktops.json`` holds, after checking a released shell reads the file (its version, exactly its
+    keys, and a list of shortcuts on every desktop). The desktops are answered as this shell reads them: without the
+    lists, which are a person's now."""
+    raw = _desktops_file_in_its_released_shape(state_directory)
+    without_lists = [
+        {key: value for key, value in desktop.items() if key != "shortcuts"} for desktop in raw["desktops"]
+    ]
+    return DesktopsDocument.model_validate({**raw, "desktops": without_lists}).desktops
+
+
+def shortcuts_kept_in_desktops_file(state_directory: Path) -> dict[str, tuple[DesktopShortcut, ...]]:
+    """The list ``desktops.json`` keeps on each desktop for a shell from before per-person shortcuts, by desktop id,
+    after checking that shell reads the file."""
+    raw = _desktops_file_in_its_released_shape(state_directory)
+    return {
+        desktop["id"]: tuple(DesktopShortcut.model_validate(shortcut) for shortcut in desktop["shortcuts"])
+        for desktop in raw["desktops"]
+    }
 
 
 def shell_application(
@@ -572,14 +646,13 @@ def placement_record(
 
 
 def desktop_with_windows(*windows: Window) -> Desktop:
-    """The ``home`` desktop holding ``windows`` and no shortcuts."""
+    """The ``home`` desktop holding ``windows``."""
     return Desktop(
         id=DesktopId("home"),
         name="Home",
         color="#2f6b4f",
         glyph=0,
         wallpaper=None,
-        shortcuts=(),
         windows=windows,
     )
 
