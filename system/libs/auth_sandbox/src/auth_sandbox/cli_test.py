@@ -501,18 +501,34 @@ def test_a_registration_that_is_not_its_origins_fails_the_sign_in_and_launches_n
     assert "custom_https_api_example_com" not in config["registeredServices"]
 
 
-def _real_session(paths: SandboxPaths, latchkey: Path) -> SandboxSession:
+def _real_session(
+    paths: SandboxPaths, latchkey: Path, callback_payload: str | None = None
+) -> SandboxSession:
+    """A session whose sign-in program is the real one over a stand-in ``latchkey``, with the stand-in for
+    ``xdg-open`` where this library keeps it; with a ``callback_payload``, the session of a sandbox that was
+    created with one."""
+    environment = {**os.environ, LATCHKEY_BINARY_ENV_VAR: str(latchkey)}
+    if callback_payload is not None:
+        environment[CALLBACK_PAYLOAD_ENV_VAR] = callback_payload
     return SandboxSession(
         paths=paths,
-        sign_in_command=REAL_SIGN_IN_COMMAND,
-        base_environment={**os.environ, LATCHKEY_BINARY_ENV_VAR: str(latchkey)},
+        sign_in_command=(
+            *REAL_SIGN_IN_COMMAND,
+            SHIMS_DIR_OPTION,
+            str(SHIMS_SOURCE_DIR),
+        ),
+        base_environment=environment,
         stop_grace_seconds=1.0,
     )
 
 
-def _client(session: SandboxSession, paths: SandboxPaths) -> FlaskClient:
+def _client(
+    session: SandboxSession, paths: SandboxPaths, callback_payload: str | None = None
+) -> FlaskClient:
     claim(paths, CONTROL_TOKEN)
-    return build_service_app(session, paths, FakeScreenProbe()).test_client()
+    return build_service_app(
+        session, paths, FakeScreenProbe(), callback_payload
+    ).test_client()
 
 
 def test_the_service_runs_the_real_sign_in_program_to_its_result(
@@ -562,24 +578,8 @@ def test_the_service_carries_a_callback_from_the_owners_own_browser_to_the_real_
                 f' while [ ! -e "{released}" ]; do sleep 0.05; done'
             ),
         )
-        session = SandboxSession(
-            paths=sandbox_paths,
-            sign_in_command=(
-                *REAL_SIGN_IN_COMMAND,
-                SHIMS_DIR_OPTION,
-                str(SHIMS_SOURCE_DIR),
-            ),
-            base_environment={
-                **os.environ,
-                LATCHKEY_BINARY_ENV_VAR: str(latchkey),
-                CALLBACK_PAYLOAD_ENV_VAR: CALLBACK_PAYLOAD,
-            },
-            stop_grace_seconds=1.0,
-        )
-        claim(sandbox_paths, CONTROL_TOKEN)
-        client = build_service_app(
-            session, sandbox_paths, FakeScreenProbe(), CALLBACK_PAYLOAD
-        ).test_client()
+        session = _real_session(sandbox_paths, latchkey, CALLBACK_PAYLOAD)
+        client = _client(session, sandbox_paths, CALLBACK_PAYLOAD)
         headers = bearer(CONTROL_TOKEN)
         try:
             installed = client.put("/session", json=session_body(), headers=headers)
