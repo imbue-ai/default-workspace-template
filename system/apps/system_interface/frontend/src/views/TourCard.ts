@@ -409,7 +409,16 @@ function bubbleView(arrow: TourPlacement["arrow"], size: Size, isSized: boolean,
               },
             },
             [
-              m("span", { class: "absolute inset-0 bg-surface-raised", style: { clipPath: tail.fillClip } }),
+              m("span", {
+                class: "absolute bg-surface-raised",
+                style: {
+                  left: `${tail.fill.left}px`,
+                  top: `${tail.fill.top}px`,
+                  width: `${tail.fill.width}px`,
+                  height: `${tail.fill.height}px`,
+                  clipPath: tail.fillClip,
+                },
+              }),
               m("span", { class: "tour-tail-outline absolute inset-0", style: { clipPath: tail.outlineClip } }),
             ],
           ),
