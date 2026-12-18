@@ -10,10 +10,10 @@ starts from already-published content rather than a clean base.
   PUBLISHED TIP and overlays only the approved delta -- the finished manifest
   prose, "## Recipe", thumbnail, and adopters' "Adaptation history"
   are never regenerated. `build_template.py` is never run for an update.
-- **One atomic post-cleanup commit.** The mint is a single `commit-tree` from the
+- **One atomic post-cleanup commit.** The push mints a single commit from the
   final, scanned, generalized tree, parented on the published tip -- no pre-scan
-  or pre-generalization state ever exists as its own commit, and `merge-base(template, tip)`
-  stays `BASE_REF`.
+  or pre-generalization state is ever published as its own commit, and
+  `merge-base(template, tip)` stays `BASE_REF`.
 - **Private-by-default; visibility never changes on an update**, and the final
   gate restates it.
 - **The hard secret scan is the authoritative blocker** -- re-run over every
