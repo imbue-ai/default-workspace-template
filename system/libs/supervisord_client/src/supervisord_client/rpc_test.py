@@ -308,3 +308,29 @@ def test_an_update_reports_a_config_supervisord_cannot_reread_and_an_answer_it_c
             rpc.update_programs(sock)
 
     assert refused.value.method is SupervisorMethod.RELOAD_CONFIG
+
+
+def test_a_programs_stderr_tail_is_read_and_an_unknown_program_or_a_bad_answer_raises() -> (
+    None
+):
+    logs = {"files": "starting\nTraceback: boom\n"}
+
+    def tail(name: str, offset: int, length: int) -> list[object]:
+        if name not in logs:
+            raise xmlrpc.client.Fault(_BAD_NAME_FAULT, f"BAD_NAME: {name}")
+        assert offset == 0
+        return [logs[name][-length:], len(logs[name]), False]
+
+    with fake_supervisord(tailProcessStderrLog=tail) as sock:
+        assert rpc.tail_stderr_log("files", 10, sock) == logs["files"][-10:]
+        with pytest.raises(SupervisorFaultError) as unknown:
+            rpc.tail_stderr_log("absent", 10, sock)
+    assert unknown.value.method is SupervisorMethod.TAIL_PROCESS_STDERR_LOG
+    with fake_supervisord(
+        tailProcessStderrLog=lambda name, offset, length: "not a list"
+    ) as sock:
+        with pytest.raises(
+            SupervisorUnreachableError,
+            match="where \\[text, offset, overflow\\] was expected",
+        ):
+            rpc.tail_stderr_log("files", 10, sock)

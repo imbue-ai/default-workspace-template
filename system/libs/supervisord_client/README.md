@@ -16,6 +16,7 @@ process. `supervisord_client.rpc` has:
   `wait_for_start` the start waits out `startsecs` and a program that dies
   first is a fault, as with `supervisorctl restart`; without it the caller
   reads readiness from the program itself.
+- `tail_stderr_log`: the end of a program's stderr log, up to a given length.
 - `update_programs`: applies the program files as they are now, as
   `supervisorctl reread` and `update` do, and returns the groups it added,
   changed and removed, and any gone group it could not stop (left running).

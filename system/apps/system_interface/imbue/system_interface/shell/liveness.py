@@ -25,6 +25,7 @@ from supervisord_client.rpc import all_process_info
 from supervisord_client.rpc import start_program
 from supervisord_client.rpc import stop_program
 from supervisord_client.rpc import supervisor_socket_path
+from supervisord_client.rpc import tail_stderr_log
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.system_interface.shell.errors import SupervisorProgramActionError
@@ -87,6 +88,20 @@ def stop_supervisor_program(program: str, socket_path: Path) -> None:
         raise SupervisorProgramActionError(f"supervisord refused to stop {program!r}: {e.fault_string}") from e
     except SupervisorUnreachableError as e:
         raise SupervisorProgramActionError(f"could not reach supervisord to stop {program!r}: {e.reason}") from e
+
+
+def tail_supervisor_program_stderr(program: str, length: int, socket_path: Path) -> str | None:
+    """The last ``length`` bytes of ``program``'s stderr log, as supervisord's ``tailProcessStderrLog`` answers them
+    (``[bytes, offset, overflow]``; an offset of 0 with a log longer than ``length`` moves to the log's end); None
+    when supervisord refuses (an unknown program) or cannot be reached."""
+    try:
+        return tail_stderr_log(program, length, socket_path, _PROBE_TIMEOUT_SECONDS)
+    except SupervisorFaultError as e:
+        _loguru_logger.debug("Supervisord refused the stderr tail of {!r}: {}", program, e.fault_string)
+        return None
+    except SupervisorUnreachableError as e:
+        _loguru_logger.debug("Failed to reach supervisord for the stderr tail of {!r}: {}", program, e.reason)
+        return None
 
 
 def fetch_supervisor_program_states(socket_path: Path) -> dict[str, bool] | None:

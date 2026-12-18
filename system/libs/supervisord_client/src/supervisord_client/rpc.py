@@ -212,6 +212,32 @@ def stop_program(
             raise
 
 
+def tail_stderr_log(
+    name: str,
+    length: int,
+    socket_path: Path = SUPERVISOR_SOCKET,
+    timeout: float | None = DEFAULT_TIMEOUT_SECONDS,
+) -> str:
+    """The last ``length`` bytes of ``name``'s stderr log (supervisor's ``tailProcessStderrLog``, asked from the
+    start so a longer log answers its end); a program supervisord does not know is a fault, and an answer that is
+    not ``[text, offset, overflow]`` cannot be read."""
+    answer = _call(
+        SupervisorMethod.TAIL_PROCESS_STDERR_LOG,
+        name,
+        0,
+        length,
+        socket_path=socket_path,
+        timeout=timeout,
+    )
+    if not isinstance(answer, list) or not answer or not isinstance(answer[0], str):
+        raise SupervisorUnreachableError(
+            SupervisorMethod.TAIL_PROCESS_STDERR_LOG,
+            socket_path,
+            f"answered {answer!r} where [text, offset, overflow] was expected",
+        )
+    return answer[0]
+
+
 def needs_stop(statename: str) -> bool:
     """Whether supervisord must stop a program in this state before it can be started again."""
     return statename in STOPPABLE_STATES

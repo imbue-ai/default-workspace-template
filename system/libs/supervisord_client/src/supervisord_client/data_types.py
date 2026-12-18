@@ -29,6 +29,7 @@ class SupervisorMethod(StrEnum):
     ADD_PROCESS_GROUP = "addProcessGroup"
     REMOVE_PROCESS_GROUP = "removeProcessGroup"
     STOP_PROCESS_GROUP = "stopProcessGroup"
+    TAIL_PROCESS_STDERR_LOG = "tailProcessStderrLog"
 
 
 class ProgramsUpdate(NamedTuple):

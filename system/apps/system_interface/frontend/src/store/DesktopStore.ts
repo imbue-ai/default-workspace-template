@@ -37,14 +37,23 @@ import {
   assistRequest,
 } from "@imbue/workspace-ui/src/app_contract";
 import type { AskDelivery, AskOrigin } from "@imbue/workspace-ui/src/app_contract";
-import type { ReportedFailure, ShownFailure, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
+import type {
+  PageFailureState,
+  ReportedFailure,
+  ShownFailure,
+  StartOutcome,
+} from "@imbue/workspace-ui/src/app_contract";
 import type { FailureStateAttrs } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import {
   FREE_SPACE_INSTRUCTION,
   appNotFoundSentence,
+  STOPPED_ASK_LABEL,
+  couldNotStartRequest,
   isRetryable,
   refusalKindOf,
+  stoppedFixRequest,
+  stoppedSentence,
   retryAdviceOf,
   retryAdviceSentence,
   tookLaunchLead,
@@ -903,6 +912,8 @@ export class DesktopStore {
   readonly toasts: ToastQueue;
   /** The requests of the agents asked from the shell's own buttons whose launch has not settled. */
   private readonly agentAsks = new Set<string>();
+  /** The stopped apps' notes up, by toast id, with whether the app list has shown the app stopped since. */
+  private readonly toastsUntilRunning = new Map<number, { readonly app: string; isSeenStopped: boolean }>();
   /** The speech bubbles up over the tray (the multiplayer spec, section 6.5), in arrival order. */
   private bubbles: BubbleStack = [];
   private bubbleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1080,13 +1091,34 @@ export class DesktopStore {
       this.toasts.show(notice.message, { isLasting: false, details: notice.details });
       return;
     }
-    this.toasts.show(notice.message, {
+    const shownId = this.toasts.show(notice.message, {
       isLasting: true,
       details: notice.details,
       actions: notice.actions,
       isHelpOwed: notice.isBugReportOffered,
       isAgentWithheld: true,
     });
+    if (notice.untilRunning !== undefined) {
+      const app = appByName(this.state, notice.untilRunning);
+      this.toastsUntilRunning.set(shownId, { app: notice.untilRunning, isSeenStopped: app?.is_running === false });
+    }
+  }
+
+  /** Take down each stopped app's note once its app runs again. The app list may still say an app runs when its
+   *  launch found it stopped, so only a reading of it running after one of it stopped counts. */
+  private dismissNotesOfRunningApps(): void {
+    const current = new Set(this.toasts.current().map((toast) => toast.id));
+    for (const [id, watch] of this.toastsUntilRunning) {
+      const app = appByName(this.state, watch.app);
+      if (!current.has(id) || app === undefined) {
+        this.toastsUntilRunning.delete(id);
+      } else if (!app.is_running) {
+        watch.isSeenStopped = true;
+      } else if (watch.isSeenStopped) {
+        this.toastsUntilRunning.delete(id);
+        this.toasts.dismiss(id);
+      }
+    }
   }
 
   /** What users call the app, or "This app" for one this window no longer knows. */
@@ -1143,6 +1175,24 @@ export class DesktopStore {
       case "not_saved":
         // The shell's sentence says only that a change was not saved; what failed names which one.
         return this.noticeOf({ ...told, message: `${whatFailed}.` }, tryAgain, { agent: "shell" });
+      case "app_stopped":
+        if (app === undefined) break;
+        return { ...this.stoppedNotice(app), details: failure.details, untilRunning: app.name };
+      case "app_could_not_start":
+        if (app === undefined) break;
+        return this.couldNotStartNotice(app, `${app.display_name} couldn't start.`, failure.details, tryAgain);
+      case "app_start_budget_spent":
+        if (app === undefined) break;
+        return this.couldNotStartNotice(app, told.message, failure.details, []);
+      case "app_still_starting":
+        // The shell's sentence ends by saying to try again in a moment, which a Try again beside it says itself.
+        return this.noticeOf(
+          app === undefined || tryAgain.length === 0
+            ? told
+            : { ...told, message: `${app.display_name} is still starting.` },
+          tryAgain,
+          { agent: "withheld" },
+        );
       case "launched_not_opened_out_of_space":
         return this.noticeOf(told, [], { agent: "shell", task: freeSpaceTask(told) });
       case "launched_not_opened":
@@ -1259,6 +1309,20 @@ export class DesktopStore {
   private async draftAskAndTell(drafting: Promise<StartOutcome>): Promise<void> {
     const outcome = await drafting;
     if (!outcome.isOpened) this.showStartFailure(outcome.failure);
+  }
+
+  /** An app that could not start, as its could-not-start page says it: ``sentence``, then ``actions`` and an agent
+   *  asked to look at it, unless the app is the one agents are asked through, which can only be reported. */
+  private couldNotStartNotice(
+    app: AppRecord,
+    sentence: string,
+    details: string | null,
+    actions: readonly ToastAction[],
+  ): FailureNotice {
+    return this.noticeOf({ message: sentence, details, isHelpOwed: true }, actions, {
+      agent: { about: app, windowId: null },
+      task: { label: "Ask an agent to look at it", request: couldNotStartRequest(app) },
+    });
   }
 
   /** Tell the user, in a toast, that what they asked for failed with ``error`` (see ``tellFailure`` and
@@ -1621,6 +1685,27 @@ export class DesktopStore {
     return gridDimensions(this.frameBackdrop(), this.metrics);
   }
 
+  /** What a toast about ``app``, stopped and not started by the workspace on a request, says: that it isn't running,
+   *  and the next step the workspace has. That is an agent asked to start it, in the chat about the app, unless the
+   *  app is the one agents are asked through, which can only be reported. */
+  stoppedNotice(app: AppRecord): FailureNotice {
+    return this.noticeOf({ message: stoppedSentence(app), details: null, isHelpOwed: true }, [], {
+      agent: { about: app, windowId: null },
+      task: { label: STOPPED_ASK_LABEL, request: agentFixTask(stoppedFixRequest(app)) },
+    });
+  }
+
+  /** What a window of ``app``, stopped and not started by the workspace on a request, shows in place of its page: the
+   *  shared failure state saying it isn't running, its remedy an agent asked to start it (through the window's
+   *  ``windowFailureConnection``). */
+  stoppedFailureState(app: AppRecord): PageFailureState {
+    return {
+      failure: { message: stoppedSentence(app), details: null, isHelpOwed: true },
+      request: stoppedFixRequest(app),
+      askLabel: STOPPED_ASK_LABEL,
+    };
+  }
+
   /** What a window of ``appName``, an app the app list no longer has, says in place of its page: that the app
    *  couldn't be found (the list drops an app taken out and one whose record could not be read alike, so no removal
    *  is claimed). It owes help, the window being stuck: an agent, through ``failureConnection``. */
@@ -1635,16 +1720,30 @@ export class DesktopStore {
   /** What the shared in-page failure state asks through where the shell draws one in its own page (a window whose app
    *  is gone, a dialog's list that could not load): an agent is asked as an ask with no window is, in the main chat,
    *  wherever any app takes one, and a refused ask is toasted; a bug report opens wherever the embedder opens one. */
-  readonly failureConnection: FailureConnection = {
-    hasShell: () => freeTextRowsOf(openableApps(this.state)).length > 0,
-    askAgent: async (text, delivery) => {
-      const outcome = await this.askAgent(text, null, delivery);
-      if (!outcome.isOpened) this.showAskFailure(outcome.failure, text, null);
-      return outcome;
-    },
-    canReportBug: () => this.canReportBug,
-    reportBug: (failure) => this.reportBug(failure),
-  };
+  readonly failureConnection: FailureConnection = this.windowFailureConnection(null);
+
+  /** ``failureConnection`` for a failure state in the window ``windowId``: an ask about the window's app goes to the
+   *  chat about it, beside the window, as a page's ask from it does, and none can be asked where it would go through
+   *  that app itself (Chat). */
+  windowFailureConnection(windowId: string | null): FailureConnection {
+    const aboutApp = (): AppRecord | undefined => {
+      const found = windowId === null ? null : findWindow(this.state, windowId);
+      return found === null ? undefined : appByName(this.state, found.window.app);
+    };
+    return {
+      hasShell: () => {
+        const about = aboutApp();
+        return about === undefined ? freeTextRowsOf(openableApps(this.state)).length > 0 : !this.isAskedThrough(about);
+      },
+      askAgent: async (text, delivery) => {
+        const outcome = await this.askAgent(text, windowId, delivery);
+        if (!outcome.isOpened) this.showAskFailure(outcome.failure, text, windowId);
+        return outcome;
+      },
+      canReportBug: () => this.canReportBug,
+      reportBug: (failure) => this.reportBug(failure),
+    };
+  }
 
   /** Whether ``app`` is the one an ask about it would be sent through (the app of the launch ``askAgent`` runs for
    *  it, Chat on a stock workspace), or there is none, so no agent can be asked about it. */
@@ -2275,6 +2374,7 @@ export class DesktopStore {
     const themingBefore = new Map(this.state.apps.map((app) => [app.name, app.theming]));
     this.dispatch({ type: "apps_updated", apps });
     this.markAppsLoaded();
+    this.dismissNotesOfRunningApps();
     for (const app of apps) {
       const before = themingBefore.get(app.name);
       if (before !== undefined && before !== app.theming) this.pageDriver?.resendTheme(app.name);

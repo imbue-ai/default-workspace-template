@@ -26,5 +26,5 @@ _OVERFLOW_SCRIPT = (
 @pytest.mark.parametrize("kind", list(ParkedPageKind))
 def test_the_parked_page_shows_whole_in_a_small_window_without_scrolling(page: Page, kind: ParkedPageKind) -> None:
     page.set_viewport_size({"width": _SMALL_WINDOW_PAGE_WIDTH, "height": _SMALL_WINDOW_PAGE_HEIGHT})
-    page.set_content(parked_page_html(kind, "Weekly sales report", "weekly-sales-report"))
+    page.set_content(parked_page_html(kind, "Weekly sales report", "weekly-sales-report", None))
     assert page.evaluate(_OVERFLOW_SCRIPT) == [0, 0]

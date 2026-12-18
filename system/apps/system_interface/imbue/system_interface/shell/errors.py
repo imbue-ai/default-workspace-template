@@ -15,6 +15,11 @@ class RefusalKind(LowerCaseStrEnum):
     # A state file could not be written: the frontend offers to try the change again.
     OUT_OF_SPACE = auto()
     NOT_SAVED = auto()
+    # A POST launch reached an app that is not running: stopped and not started on a request, or woken and not up.
+    APP_STOPPED = auto()
+    APP_COULD_NOT_START = auto()
+    APP_START_BUDGET_SPENT = auto()
+    APP_STILL_STARTING = auto()
     # The app took the launch, but the shell could not write the window that would show it: the disk was full (the
     # frontend offers an agent to free up space), or another write failed.
     LAUNCHED_NOT_OPENED_OUT_OF_SPACE = auto()
@@ -139,17 +144,19 @@ class LaunchFailureError(ShellError):
     sentence the app itself wrote for people about it, passed on as written, ``is_routine`` the app's own word that
     the refusal is ordinary operation its sentence fully explains (nothing is broken, so no help is owed), and
     ``retry_advice`` the app's word on when asking again can help; each is None when the app gave none (the frontends
-    word it then)."""
+    word it then). ``kind`` is set only where the shell knows why the app could not take the launch (it is not
+    running)."""
 
     def __init__(
         self,
         message: str,
         user_facing_message: str | None = None,
         is_routine: bool | None = None,
+        kind: RefusalKind | None = None,
         retry_advice: RetryAdvice | None = None,
     ) -> None:
         self.retry_advice = retry_advice
-        super().__init__(message, user_facing_message=user_facing_message, is_routine=is_routine)
+        super().__init__(message, user_facing_message=user_facing_message, kind=kind, is_routine=is_routine)
 
 
 class LaunchRefusedError(LaunchFailureError, ValueError):
@@ -162,6 +169,10 @@ class LaunchUnavailableError(LaunchFailureError, RuntimeError):
     than a page path (answered 502). The shell's frontend asks a launch again by how three of these read (an app
     that refused the connection, could not be woken, or answered 503): ``APP_NOT_READY_DETAILS`` in
     ``frontend/src/model/api.ts``."""
+
+
+class LaunchUnreachableError(LaunchUnavailableError):
+    """Nothing listens at the app's address: the POST launch's connection was refused (answered 502)."""
 
 
 class LaunchedNotOpenedError(ShellError):
