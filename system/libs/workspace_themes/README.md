@@ -40,3 +40,5 @@ uv run --no-sync workspace-themes icon check <icon.png> --theme <theme>
 uv run --no-sync workspace-themes icon install <icon.png> --theme <theme> --app <app>
 uv run --no-sync workspace-themes lint-app <app package>
 ```
+
+Throwaway line for a stacked-PR changelog check test. Do not merge.
