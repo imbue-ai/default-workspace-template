@@ -579,9 +579,11 @@ Selection reads only what the workspace declares. A path selects:
   that app, since no Python code loads its frontend; an app the root suite
   runs runs whole instead, since a marker run over an app none of whose tests
   carry the markers collects nothing, which pytest fails); the npm root's
-  configuration and its prebuild script
+  configuration, its prebuild script
   (`system/scripts/fetch_mngr_assets.sh`, with the `_mngr_git_auth.sh` it
-  sources) select every npm package.
+  sources) and the formatter scripts every `format:check` runs
+  (`system/scripts/format_files.sh`, `system/scripts/tidy.sh`) select every
+  npm package.
 
 Everything a user app carries in its directory (its skills, routines, and
 environment units among the rest) is a path in that app's package. A user app
