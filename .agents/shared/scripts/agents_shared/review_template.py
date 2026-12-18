@@ -226,7 +226,7 @@ def search_template(
     own = [
         path
         for path in _git(
-            repo, "diff", "--name-only", "--diff-filter=AM", base, fetched
+            repo, "diff", "--name-only", "--no-renames", "--diff-filter=AM", base, fetched
         ).splitlines()
         if path
     ]
@@ -287,6 +287,7 @@ def render_report(
                     worktree,
                     "diff",
                     "--name-status",
+                    "--no-renames",
                     base.commit,
                     merged,
                     "--",

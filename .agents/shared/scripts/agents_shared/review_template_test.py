@@ -13,6 +13,8 @@ from pathlib import Path
 
 _SKILL = ".agents/skills/digest/SKILL.md"
 _CORE = ".agents/shared/references/core.md"
+_GUIDE = "docs/digest.md"
+_GUIDE_TEXT = "# Digest\n\nStep one.\nStep two.\nStep three.\nStep four.\n"
 
 
 def _env() -> dict[str, str]:
@@ -59,6 +61,7 @@ def _releases(root: Path) -> tuple[Path, str]:
             'old-cmd = "tools.digest:main"\n',
             _CORE: "# Core\n\nRun the digest weekly.\n",
             ".agents/skills/old-skill/SKILL.md": "---\nname: old-skill\n---\n",
+            _GUIDE: _GUIDE_TEXT,
         },
         "Template release one",
     )
@@ -184,6 +187,24 @@ def test_a_shared_file_the_template_names_that_exists_nowhere_is_reported(
 
     assert f"- {gone}: in neither the template's base nor this workspace" in report
     assert f"- {gone}: the same here" not in report
+
+
+def test_a_file_the_template_renamed_from_its_base_is_searched_for_retired_names(
+    tmp_path: Path,
+) -> None:
+    upstream, release_one = _releases(tmp_path)
+    template = _template_on(tmp_path, upstream, release_one, records_base=True)
+    _git(template, "mv", _GUIDE, "docs/weekly-digest.md")
+    _commit(
+        template,
+        {"docs/weekly-digest.md": _GUIDE_TEXT + "Then run old-cmd.\n"},
+        "template: digest v2",
+    )
+    workspace = _workspace_on_release_two(tmp_path, upstream)
+
+    report = _review(workspace, template)
+
+    assert "- `old-cmd` at docs/weekly-digest.md:7:" in report
 
 
 def test_a_name_the_template_brings_with_it_is_not_reported_as_retired(
