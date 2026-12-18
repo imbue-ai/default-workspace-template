@@ -199,6 +199,19 @@ def test_an_app_refusing_a_mention_is_a_warning_naming_its_answer_though_the_inb
     ]
 
 
+def test_a_mention_with_nothing_to_say_sends_nothing_and_is_a_warning(loguru_records: list[str]) -> None:
+    # Breaks: the refusal is raised on the worker, into a future nobody reads, and the mention vanishes unlogged.
+    with _served_client(200, {"agent-lounge": "agent-lounge"}) as (gateway, outbox, client):
+        client.notify_mention(ChatId("agent-lounge"), "Bob mentioned you in Lounge", "  ").result(
+            timeout=_FUTURE_TIMEOUT_SECONDS
+        )
+    assert gateway.received == []
+    assert outbox.deliveries == ()
+    assert [record for record in loguru_records if record.startswith("WARNING")] == [
+        "WARNING Not notifying the owner of a mention in agent-lounge: the message is empty"
+    ]
+
+
 def test_notify_mention_adds_an_unwatched_agent_message_to_the_inbox_under_the_desktops_id() -> None:
     with _served_client(200, {"agent-lounge": "agent-lounge"}) as (gateway, outbox, client):
         client.notify_mention(ChatId("agent-lounge"), "Bob mentioned you in Lounge", "@Josh look").result(

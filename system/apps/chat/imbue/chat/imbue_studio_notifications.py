@@ -27,6 +27,7 @@ from notification_sender.outbox_client import InboxOutcome
 from notification_sender.outbox_client import OutboxClientInterface
 from notification_sender.sender import DesktopRoute
 from notification_sender.sender import HttpClient
+from notification_sender.sender import InvalidNotificationError
 from notification_sender.sender import new_agent_message
 from notification_sender.sender import report_chat_read
 from notification_sender.sender import send_notification
@@ -102,13 +103,17 @@ class ImbueStudioNotificationsClient(MutableModel):
         if self.gateway is None:
             logger.debug("Not {}: no latchkey gateway", purpose)
             return
-        notification = new_agent_message(
-            chat_id=str(chat_id),
-            title=title,
-            message=message,
-            destination=_focus_chat_destination(chat_id),
-            watched_by=watched_by,
-        )
+        try:
+            notification = new_agent_message(
+                chat_id=str(chat_id),
+                title=title,
+                message=message,
+                destination=_focus_chat_destination(chat_id),
+                watched_by=watched_by,
+            )
+        except InvalidNotificationError as e:
+            logger.warning("Not {}: {}", purpose, e)
+            return
         result = send_notification(
             notification, desktop=self._desktop_route_of(chat_id, self.gateway), outbox=self.outbox, http=self._http
         )
