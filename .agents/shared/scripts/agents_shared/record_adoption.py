@@ -48,11 +48,14 @@ def add_adoption_entry(
     lines: list[str], slug: str, repo_url: str, version: int, date: str, note: str
 ) -> bool:
     """Add the line in place; False when the slug's heading already records `version`."""
-    if _SECTION not in lines:
+    section = next(
+        (index for index, line in enumerate(lines) if line.rstrip() == _SECTION), None
+    )
+    if section is None:
         while lines and not lines[-1].strip():
             lines.pop()
         lines.extend(["", _SECTION])
-    section = lines.index(_SECTION)
+        section = len(lines) - 1
     section_end = _next_heading(lines, section + 1, ("## ",))
     title = f"### {slug}  --  {repo_url}"
     heading = next(

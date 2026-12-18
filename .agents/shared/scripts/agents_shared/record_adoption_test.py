@@ -45,3 +45,20 @@ def test_a_retried_update_records_nothing_and_each_slug_keeps_its_own_heading(
         "### tracker  --  github.com/octo/tracker\n"
         "- v1  2026-12-02  adopted\n"
     )
+
+
+def test_a_hand_edited_section_heading_still_takes_the_entry(tmp_path: Path) -> None:
+    ledger = tmp_path / VERSION_HISTORY_REL
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(
+        "# Version history\n\n## Adopted templates  \n\n"
+        "### digest  --  github.com/octo/digest\n"
+        "- v2  2026-12-01  first update\n"
+    )
+
+    assert record(tmp_path, *_DIGEST, 3, "2026-12-18", "second update")
+
+    assert _ledger(tmp_path).count("## Adopted templates") == 1
+    assert _ledger(tmp_path).endswith(
+        "- v2  2026-12-01  first update\n- v3  2026-12-18  second update\n"
+    )
