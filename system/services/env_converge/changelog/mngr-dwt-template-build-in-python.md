@@ -1,0 +1,1 @@
+The template manifest schema's comments name `publish-template`'s Python assembly script (`build_template.py`), which replaced `build_template.sh`, and say how the publish flow loads the schema now. No behaviour change.
