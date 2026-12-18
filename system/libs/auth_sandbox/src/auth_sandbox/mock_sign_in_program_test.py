@@ -2,6 +2,10 @@
 arguments, outcome file and exit codes as ``auth-sandbox-sign-in``, with a plan (a file an environment variable
 names) in place of latchkey and the browser.
 
+For a sign-in in the owner's own browser the stand-in does what latchkey does with the authorization address: it
+starts ``xdg-open`` with the address as its one argument, under the sign-in's environment, so the program's own
+``PATH`` decides what runs.
+
 Run as ``python -m auth_sandbox.mock_sign_in_program_test``.
 """
 
@@ -23,6 +27,8 @@ from auth_sandbox.latchkey_adapter import SystemClock
 from auth_sandbox.mock_browser_window_test import FakeBrowserWindow
 from auth_sandbox.mock_latchkey_test import FakeLatchkey, FakeLatchkeyRunner
 from auth_sandbox.primitives import (
+    AUTHORIZATION_URL_FILE_ENV_VAR,
+    PATH_ENV_VAR,
     TILION_COUNTRY_ENV_VAR,
     TILION_SEED_ENV_VAR,
     TILION_TZ_ENV_VAR,
@@ -77,6 +83,13 @@ class FakeSignInPlan(FrozenModel):
         default_factory=dict,
         description="Files the sign-in leaves in the latchkey directory, by name",
     )
+    authorization_url: str | None = Field(
+        default=None,
+        description=(
+            "The address a sign-in in the owner's own browser opens with xdg-open, as latchkey does; None opens"
+            " none"
+        ),
+    )
 
 
 class FakeSignInRecord(FrozenModel):
@@ -96,6 +109,13 @@ class FakeSignInRecord(FrozenModel):
     )
     method_calls: list[tuple[str, SignInMethod]] = Field(
         description="(service, method) per sign-in by a method"
+    )
+    own_browser_calls: list[tuple[str, str, str | None]] = Field(
+        description="(service, state payload, account) per sign-in in the owner's own browser"
+    )
+    search_path: str = Field(description="PATH of the sign-in's environment")
+    authorization_url_file: str | None = Field(
+        description="Where the sign-in's environment tells the stand-in for xdg-open to leave the address, if it does"
     )
     launcher_seed: str = Field(description="TILION_SEED of the sign-in's environment")
     launcher_timezone: str = Field(description="TILION_TZ of the sign-in's environment")
@@ -125,6 +145,13 @@ def _build_fake_dependencies(
     )
 
     def stand_for_the_browser() -> None:
+        if latchkey.own_browser_calls and plan.authorization_url is not None:
+            subprocess.run(
+                ["xdg-open", plan.authorization_url],
+                env=dict(environment),
+                stdin=subprocess.DEVNULL,
+                check=True,
+            )
         browser = (
             subprocess.Popen(
                 [sys.executable, "-c", _IDLE_PROGRAM], start_new_session=True
@@ -140,6 +167,9 @@ def _build_fake_dependencies(
             registrations=latchkey.registrations,
             browser_calls=latchkey.browser_calls,
             method_calls=latchkey.method_calls,
+            own_browser_calls=latchkey.own_browser_calls,
+            search_path=environment.get(PATH_ENV_VAR, ""),
+            authorization_url_file=environment.get(AUTHORIZATION_URL_FILE_ENV_VAR),
             launcher_seed=environment[TILION_SEED_ENV_VAR],
             launcher_timezone=environment[TILION_TZ_ENV_VAR],
             launcher_country=environment[TILION_COUNTRY_ENV_VAR],

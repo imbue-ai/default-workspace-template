@@ -297,6 +297,27 @@ def test_a_repair_that_failed_right_after_the_yes_does_not_wake_the_chat_again(c
     assert not _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=1))
 
 
+def test_a_problem_the_user_dismissed_stays_quiet_through_their_yes_and_its_return_until_it_worsens(
+    caretaker_workspace: Path,
+) -> None:
+    low_disk = make_finding("disk", FindingKind.DISK, "LOW")
+    _start(caretaker_workspace)
+    assert _check(caretaker_workspace, (), timedelta(0))
+    assert _check(caretaker_workspace, (low_disk,), timedelta(days=1))
+
+    # The user explains it is no problem, and later says yes.
+    assert _run_cli("finding", "disk", "dismissed").exit_code == 0
+    assert _run_cli("consent", "yes").exit_code == 0
+
+    (record,) = CaretakerStateStore(repo_root=caretaker_workspace).read().findings
+    assert record.status is FindingStatus.DISMISSED
+    assert not _check(caretaker_workspace, (low_disk,), timedelta(days=2))
+    # It goes away for a night and comes back as it was.
+    assert not _check(caretaker_workspace, (), timedelta(days=3))
+    assert not _check(caretaker_workspace, (low_disk,), timedelta(days=4))
+    assert _check(caretaker_workspace, (make_finding("disk", FindingKind.DISK, "CRITICAL"),), timedelta(days=5))
+
+
 def test_passes_are_handed_out_one_at_a_time_and_a_failed_one_waits_for_a_change(caretaker_workspace: Path) -> None:
     _start(caretaker_workspace)
     _build_app(caretaker_workspace, "news")

@@ -1,0 +1,1 @@
+The chat's cloud-connections endpoints import the app SDK directly instead of the legacy `app_schema` names, which the chat never declared as a dependency, so `app-manifest critical-reach` sees every library the chat imports at runtime.

@@ -1,1 +1,0 @@
-The `/dev`-as-another-filesystem test is marked flaky: in some CI sandboxes `/dev` reports the same size as the test's temp directory, so the size-based filesystem check reads it as the quota's filesystem (MIND-1061).
