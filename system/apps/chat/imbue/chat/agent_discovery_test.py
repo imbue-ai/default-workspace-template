@@ -40,6 +40,7 @@ from imbue.mngr.primitives import HostName
 from imbue.mngr.primitives import ProviderInstanceName
 from imbue.mngr_autocompact.manager import COMPACTION_MESSAGE_LOCK_TIMEOUT_SECONDS
 from imbue.mngr_autocompact.manager import compact_stale_agents_by_name
+from imbue.mngr_claude.dialogs import ClaudeInputBlocker
 
 
 def test_reads_claude_config_dir_from_env_file(tmp_path: Path) -> None:
@@ -591,15 +592,23 @@ def test_reports_the_harness_reason_for_a_refused_send() -> None:
     def _send(matches: Sequence[AgentMatch], message: str, ctx: MngrContext) -> MessageResult:
         return MessageResult(
             successful_agents=[],
-            failures=[AgentSendFailure(agent_name="alpha", reason=refusal, kind=SendFailureKind.INPUT_BLOCKED)],
+            failures=[
+                AgentSendFailure(
+                    agent_name="alpha",
+                    reason=refusal,
+                    kind=SendFailureKind.INPUT_BLOCKED,
+                    blocked_by=ClaudeInputBlocker.PENDING_SHELL_COMMAND,
+                )
+            ],
         )
 
     messenger = MngrMessenger(discover=_discover, send=_send)
     failure = messenger.send_to_agent(_AGENT_ID, "hi", ())
     assert isinstance(failure, SendFailure)
     assert failure.reason == refusal
-    # mngr classified it, and that classification comes through beside the words.
+    # mngr classified it, and that classification comes through beside the words, with its name for what holds it.
     assert failure.kind == "input_blocked"
+    assert failure.blocked_by == ClaudeInputBlocker.PENDING_SHELL_COMMAND
 
 
 def test_a_delivered_but_blocked_send_reports_the_dialog_not_an_unreachable_agent() -> None:

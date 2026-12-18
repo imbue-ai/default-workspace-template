@@ -1,0 +1,1 @@
+mngr is pinned to a public export of the mngr `name-claude-input-blockers` branch. It carries `blocked_by` on a refused send, mngr's name for what holds the agent's input, which the chat app now words its notice by.
