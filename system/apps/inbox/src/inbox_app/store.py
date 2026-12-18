@@ -1,4 +1,4 @@
-"""The workspace's one inbox, kept under the app's data directory (D14).
+"""The workspace's one inbox, kept under the app's data directory.
 
 - ``entries/<sha256 of the id, hex>.json``: one agent message each, with its change numbers.
 - ``state.json``: the inbox id, the change counter, the removal mark, the reports and records, and the times of the
@@ -12,7 +12,7 @@ Within one commit every entry file it changes is written first, made durable tog
 memory moves only after both. A call is one commit, except that a dismissal of all and a chat read view a backlog in
 commits of at most 200 entries, letting other calls take the lock between them. A call that fails partway reads back
 the entries it touched, so memory matches what was written; sending the call again finishes it, since every call is
-idempotent (D16).
+idempotent.
 """
 
 import hashlib
@@ -71,7 +71,7 @@ ADD_CAP_WINDOW: Final[timedelta] = timedelta(hours=24)
 # The most entries a dismissal of all or a chat read views in one commit, under one hold of the lock, so a backlog
 # never keeps the other calls waiting for long.
 MAX_ENTRIES_PER_COMMIT: Final[int] = 200
-# How long a removal is remembered and listed; a client that missed one after that is reset (D6).
+# How long a removal is remembered and listed; a client that missed one after that is reset.
 REMOVAL_RECORD_RETENTION: Final[timedelta] = timedelta(days=7)
 
 _CURSOR_PATTERN: Final[re.Pattern[str]] = re.compile(r"([0-9a-f]{16})\.(0|[1-9][0-9]{0,17})\.(0|[1-9][0-9]{0,17})")
@@ -130,7 +130,7 @@ def write_files_then_sync_directories(
 ) -> None:
     """Replace each file in turn, then sync once each directory a file was replaced in. When a file fails, the
     directories of the files already replaced are synced before the error leaves, since a reader may already see
-    those files and their change numbers must survive a crash (D16)."""
+    those files and their change numbers must survive a crash."""
     replaced_directories: dict[Path, None] = {}
     try:
         for file in files:
@@ -287,7 +287,7 @@ class _Reconciled(FrozenModel):
 @pure
 def _reconcile(entry_by_id: Mapping[str, EntryMetadata], state: InboxState) -> _Reconciled:
     """Keep per id only the record with the highest change number, whichever of an entry, a dismissal or a removal
-    it is, so an id is in one list even after a call that failed between its writes (D16). A remembered view of an
+    it is, so an id is in one list even after a call that failed between its writes. A remembered view of an
     id held as an entry is dropped too, having served."""
     change_by_id: dict[str, int] = {}
     for notification_id, change in (
@@ -373,7 +373,7 @@ class InboxStore(MutableModel):
 
     def _load(self) -> None:
         """Read the state and every entry file, keep per id only the record with the highest change number, and
-        take new numbers above every number any of them holds (D16)."""
+        take new numbers above every number any of them holds."""
         state = self._read_state_file()
         stored_entries = self._read_all_entry_files()
         self._counter = max(
@@ -399,7 +399,7 @@ class InboxStore(MutableModel):
 
     def _read_back_entries(self, notification_ids: Sequence[str]) -> None:
         """After a call failed partway, take the entries it touched as they now are on disk, and keep per id only
-        the record with the highest change number, as loading does, so memory matches what was written (D16)."""
+        the record with the highest change number, as loading does, so memory matches what was written."""
         entry_by_id = dict(self._entry_by_id)
         for notification_id in notification_ids:
             if not (self._entries_directory / entry_file_name(notification_id)).exists():
@@ -412,7 +412,7 @@ class InboxStore(MutableModel):
 
     def _read_state_file(self) -> InboxState:
         """The state file, or a new state when there is none; one that cannot be read starts a new inbox, which
-        resets every client (D17)."""
+        resets every client."""
         try:
             text = self._state_path.read_text(encoding="utf-8")
         except FileNotFoundError:
@@ -592,7 +592,7 @@ class InboxStore(MutableModel):
 
     def dismiss_all(self, listed_through: str) -> DismissAllAnswer:
         """View each unviewed entry that arrived at or before the cursor's change, which the client was shown; ''
-        views nothing. A cursor of another inbox, or ahead of this one, views nothing and answers a reset (D7).
+        views nothing. A cursor of another inbox, or ahead of this one, views nothing and answers a reset.
         Raises StaleCursorError for a cursor this app did not write."""
         if listed_through == "":
             logger.info("Changed nothing for a dismissal of all listed from the start")
@@ -638,7 +638,7 @@ class InboxStore(MutableModel):
 
     def sweep(self) -> None:
         """Remove entries past retention, drop expired and excess reports (a dismissal becoming a removal), forget
-        removal records past their 7 days (raising the mark) and prune the adds older than 24 hours (D30). The state
+        removal records past their 7 days (raising the mark) and prune the adds older than 24 hours. The state
         is written before any entry file is deleted."""
         with self._lock:
             now = self.clock()
@@ -763,7 +763,7 @@ class InboxStore(MutableModel):
 
     def _is_reset(self, cursor: _Cursor) -> bool:
         """Whether a cursor's holder must drop what it holds: it names another inbox, is ahead of this one, or missed
-        a removal whose record was forgotten since it was answered (D6)."""
+        a removal whose record was forgotten since it was answered."""
         mark = self._state.removal_mark
         return (
             cursor.inbox_id != self._state.inbox_id
@@ -832,7 +832,7 @@ class InboxStore(MutableModel):
 
     def _read_entry_path(self, path: Path) -> StoredEntry | None:
         """The entry a file holds, or None, logged by the file's name alone, for a file that cannot be read, is not
-        an entry, or names an id whose file name is another (D17)."""
+        an entry, or names an id whose file name is another."""
         try:
             text = path.read_text(encoding="utf-8")
         except OSError as e:

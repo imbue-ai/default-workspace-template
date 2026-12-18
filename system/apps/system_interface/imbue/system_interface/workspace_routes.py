@@ -123,11 +123,11 @@ from imbue.system_interface.shell.desktop_routes import wallpaper_directories
 from imbue.system_interface.shell.errors import ChatAppUnavailableError
 from imbue.system_interface.shell.errors import CloudConnectionsUnavailableError
 from imbue.system_interface.shell.errors import CloudConnectionsUnsupportedError
+from imbue.system_interface.shell.errors import InboxNotRegisteredError
+from imbue.system_interface.shell.errors import InboxServesNoSuchCallError
+from imbue.system_interface.shell.errors import InboxUnavailableError
 from imbue.system_interface.shell.errors import SuggestionSettingsUnavailableError
 from imbue.system_interface.shell.errors import SuggestionSettingsUnsupportedError
-from imbue.system_interface.shell.notifications import InboxNotRegisteredError
-from imbue.system_interface.shell.notifications import InboxServesNoSuchCallError
-from imbue.system_interface.shell.notifications import InboxUnavailableError
 from imbue.system_interface.shell.notifications import pass_to_inbox
 from imbue.system_interface.shell.route_helpers import HTTP_ACCEPTED
 from imbue.system_interface.shell.route_helpers import HTTP_BAD_REQUEST
@@ -1284,7 +1284,8 @@ def relay_notifications(version: str, operation: str) -> ResponseReturnValue:
     with any body, which is a version or operation it does not serve or a route a change to it broke, the answer
     is 409 NO_INBOX: the workspace has no inbox a client of that version can use. When the inbox does not take the
     connection in 5 seconds, does not answer in 10, or answers anything else that is no JSON object, the answer is
-    503 INBOX_UNAVAILABLE, and asking again later is right. A preview shell carries nothing to the live inbox, and answers 403 PREVIEW.
+    503 INBOX_UNAVAILABLE, and asking again later is right. A preview shell carries nothing to the live inbox, and
+    answers 403 PREVIEW.
     """
     request_identity()
     # A read reaches the live inbox as a write does, so a preview carries neither.

@@ -95,7 +95,7 @@ VIEWS_PATH: Final[str] = "/api/notifications/v1/views"
 DISMISS_PATH: Final[str] = "/api/notifications/v1/dismiss"
 DISMISS_ALL_PATH: Final[str] = "/api/notifications/v1/dismiss-all"
 # Any add within the contract's sizes fits, however its characters are escaped: about 13,200 code points, at most 12
-# bytes each as Python's default JSON escaping writes an emoji (D13).
+# bytes each as Python's default JSON escaping writes an emoji.
 MAX_BODY_BYTES: Final[int] = 256 * 1024
 
 _STATUS_BY_REFUSAL_CODE: Final[dict[RefusalCode, int]] = {
@@ -246,7 +246,7 @@ def _answer_not_served(error: NotFound | MethodNotAllowed) -> ResponseReturnValu
 
 
 class InboxSweeper(MutableModel):
-    """Sweeps the inbox on a daemon thread: once as it starts, then every interval (D30)."""
+    """Sweeps the inbox on a daemon thread: once as it starts, then every interval."""
 
     sweep: Callable[[], None] = Field(frozen=True, description="One sweep of the inbox: InboxStore.sweep")
     interval_seconds: float = Field(frozen=True, gt=0, description="How long after one sweep the next runs")

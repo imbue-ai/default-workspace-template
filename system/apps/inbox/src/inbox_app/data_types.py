@@ -75,7 +75,7 @@ class CapReachedRefusal(InboxRefusal):
 
 # The bodies of the contract's version 1, as the API document describes them. The views read each body with the
 # readers of inbox_app.values, which ignore members they do not know, so a sender or client written against a later
-# revision of the version is still understood (D12); these models ignore them too, and check nothing themselves.
+# revision of the version is still understood; these models ignore them too, and check nothing themselves.
 
 
 class AddRequest(FrozenModel):

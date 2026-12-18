@@ -3,7 +3,6 @@
 The inbox app keeps the workspace's notifications as data under `data/.apps/inbox/`, so that a
 notification sent while nobody is looking waits, and one viewed on any device clears on all of
 them. It has no window, runs whenever the workspace does, and is never stopped by the shell.
-The design is `specs/notification-inbox/spec.md` in the mngr repository.
 
 Who calls it:
 

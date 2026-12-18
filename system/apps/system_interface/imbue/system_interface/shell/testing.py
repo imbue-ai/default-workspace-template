@@ -6,6 +6,7 @@ import queue
 import shutil
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from collections.abc import Generator
 from collections.abc import Mapping
@@ -66,6 +67,7 @@ from imbue.system_interface.shell.update_notice import UPDATE_SELF_SCRIPT_REL
 from imbue.system_interface.testing import build_test_state
 from imbue.system_interface.testing import find_free_port
 from imbue.system_interface.testing import is_server_answering
+from imbue.system_interface.workspace_routes import NOTIFICATIONS_ROUTE
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
 
 # The one clock the shell tests stamp records with.
@@ -521,6 +523,35 @@ def first_run_provider_step_app(answer: Any, asked: list[str], path: str, status
         return json.dumps(answer), status, {"Content-Type": "application/json"}
 
     app.add_url_rule(path, view_func=read, methods=["GET"], endpoint="read")
+    return app
+
+
+def notifications_route_path(version: str, operation: str) -> str:
+    """The path of the shell's notifications route for ``operation`` of the inbox's contract ``version``."""
+    return NOTIFICATIONS_ROUTE.replace("{version}", version).replace("{operation}", operation)
+
+
+def shell_over_inbox(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, inbox_url: str | None, is_preview: bool = False
+) -> Flask:
+    """The shell over a registry that holds an app named ``inbox`` at ``inbox_url``, or none when it is None."""
+    extra_rows = (
+        () if inbox_url is None else (registry_row_toml("inbox", inbox_url, is_internal=True, is_system=True),)
+    )
+    inventory = build_inventory(write_two_app_registry(tmp_path, *extra_rows), broadcaster)
+    return shell_application(tmp_path, inventory, broadcaster, is_preview=is_preview)
+
+
+def hung_inbox_app(released: threading.Event, release_limit_seconds: float) -> Flask:
+    """A stand-in for an inbox app that has hung: it takes the connection and answers nothing until ``released``,
+    or until ``release_limit_seconds`` pass should a test fail before releasing it."""
+    app = Flask("hung-inbox")
+
+    def hang(rest: str) -> tuple[str, int, dict[str, str]]:
+        released.wait(timeout=release_limit_seconds)
+        return "{}", 200, {"Content-Type": "application/json"}
+
+    app.add_url_rule("/api/notifications/<path:rest>", view_func=hang, methods=["GET"], endpoint="hang")
     return app
 
 

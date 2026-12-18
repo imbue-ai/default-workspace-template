@@ -2243,7 +2243,6 @@ name = "inbox-app"
 version = "0.1.0"
 source = { editable = "system/apps/inbox" }
 dependencies = [
-    { name = "app-manifest" },
     { name = "flask" },
     { name = "imbue-app-sdk" },
     { name = "imbue-common" },
@@ -2264,7 +2263,6 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "flask", specifier = ">=3.0" },
     { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=b2c468615c46ff9340257ff3a0448f893f8e660a" },
     { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=b2c468615c46ff9340257ff3a0448f893f8e660a" },

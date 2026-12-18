@@ -5,7 +5,6 @@ description = "The inbox app: the workspace's notifications, kept as its data, r
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "app-manifest",
     "imbue-app-sdk",
     "flask>=3.0",
     "imbue-common",
@@ -43,7 +42,7 @@ ignore = ["E501"]
 force-single-line = true
 case-sensitive = true
 order-by-type = false
-known-first-party = ["inbox_app", "imbue", "app_manifest"]
+known-first-party = ["inbox_app", "imbue"]
 
 # Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
 [tool.ty]
