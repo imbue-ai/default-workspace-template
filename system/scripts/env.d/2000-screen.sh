@@ -92,8 +92,9 @@ _apt_install() {
 # metapackage without the goodies plus its terminal, PulseAudio, GStreamer with
 # the x264 encoder (in plugins-ugly), the X and PulseAudio capture elements,
 # the tools the service drives the display with (xdotool, wmctrl, xclip,
-# xrandr from x11-xserver-utils), dbus-x11 for the session bus startxfce4
-# launches, x11-apps for xeyes (the smoke test's window), and the shared
+# xrandr from x11-xserver-utils), dbus-x11 for dbus-launch and, through its
+# dbus-daemon dependency, the dbus-run-session the XFCE session runs under,
+# x11-apps for xeyes (the smoke test's window), and the shared
 # libraries the neko binary links that nothing else here pulls in.
 readonly _SCREEN_APT_PACKAGES=(
     xserver-xorg-core
@@ -134,6 +135,7 @@ _install_screen_packages() {
         && command -v xrandr >/dev/null 2>&1 \
         && command -v xeyes >/dev/null 2>&1 \
         && command -v dbus-launch >/dev/null 2>&1 \
+        && command -v dbus-run-session >/dev/null 2>&1 \
         && [ -n "$(find /usr/lib -path '*/gstreamer-1.0/libgstx264.so' -print -quit 2>/dev/null)" ] \
         && [ -n "$(find /usr/lib -path '*/gstreamer-1.0/libgstximagesrc.so' -print -quit 2>/dev/null)" ] \
         && [ -n "$(find /usr/lib -path '*/gstreamer-1.0/libgstpulseaudio.so' -print -quit 2>/dev/null)" ] \

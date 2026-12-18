@@ -11,6 +11,7 @@ import pytest
 
 from oom_priority.proctree import (
     is_thread,
+    list_child_pids,
     list_descendant_pids,
     read_environ_value,
     read_start_ticks,
@@ -43,7 +44,9 @@ def _write_fake_proc_status(proc_dir: Path, pid: int, tgid: int) -> None:
     status.write_text(f"Name:\tchrome\nTgid:\t{tgid}\nPid:\t{pid}\nVmRSS:\t1000 kB\n")
 
 
-def test_descendant_walk_leaves_out_threads_listed_as_children(tmp_path: Path) -> None:
+def test_children_and_the_descendant_walk_leave_out_threads_listed_as_children(
+    tmp_path: Path,
+) -> None:
     # gVisor lists a child process's threads beside it in ``children``: 14 is a thread of 11.
     _write_fake_proc_children(tmp_path, 10, [11, 14])
     _write_fake_proc_children(tmp_path, 11, [12])
@@ -53,6 +56,7 @@ def test_descendant_walk_leaves_out_threads_listed_as_children(tmp_path: Path) -
     _write_fake_proc_status(tmp_path, 14, tgid=11)
     found = list_descendant_pids(10, proc_dir=tmp_path)
     assert sorted(found) == [11, 12]
+    assert list_child_pids(10, proc_dir=tmp_path) == [11]
 
 
 def test_start_ticks_are_read_past_a_command_name_with_spaces_and_parentheses(

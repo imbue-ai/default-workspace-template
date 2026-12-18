@@ -1,6 +1,7 @@
 """The raise-only band sweep over a recorded process tree (spec section 9.4)."""
 
 from mock_process_tree_test import FakeProcessTree
+from mock_process_tree_test import ForkingProcessTree
 from oom_priority import bands
 from screen.band_sweep import BandSweeper
 from screen.band_sweep import sweep_once
@@ -9,14 +10,18 @@ from testing import ManualClock
 from testing import wait_until
 
 _SESSION_BAND = bands.SCREEN_STACK
+_SESSION_PROGRAM_PID = 99
 
 
 def _tree() -> FakeProcessTree:
-    # The session (pid 100) runs its own programs, a terminal the user opened from the panel (its shell and a
-    # build in it), and a Chromium the user started from that terminal; the service's Chromium (pid 500) hangs
-    # elsewhere in the tree with its gpu process and two renderers.
+    # The session program (pid 99, dbus-run-session) runs its bus (98) and the session (100), which runs its own
+    # programs, a terminal the user opened from the panel (its shell and a build in it), and a Chromium the user
+    # started from that terminal; the service's Chromium (pid 500) hangs elsewhere in the tree with its gpu process
+    # and two renderers.
     return FakeProcessTree(
         parents={
+            98: 99,
+            100: 99,
             101: 100,
             102: 100,
             103: 100,
@@ -31,6 +36,8 @@ def _tree() -> FakeProcessTree:
             503: 500,
         },
         names={
+            98: "dbus-daemon",
+            99: "dbus-run-session",
             100: "xfce4-session",
             101: "xfwm4",
             102: "xfce4-panel",
@@ -47,6 +54,8 @@ def _tree() -> FakeProcessTree:
             503: "chrome",
         },
         adjustments={
+            98: _SESSION_BAND,
+            99: _SESSION_BAND,
             100: _SESSION_BAND,
             101: _SESSION_BAND,
             102: _SESSION_BAND,
@@ -67,19 +76,40 @@ def _tree() -> FakeProcessTree:
 
 def test_programs_on_the_screen_are_raised_and_the_sessions_own_are_not() -> None:
     tree = _tree()
-    writes = sweep_once(100, [500], tree)
+    writes = sweep_once(_SESSION_PROGRAM_PID, [500], tree)
     raised = {write.pid: write.new for write in writes}
     assert raised[110] == bands.AGENT_SUBPROCESS
     assert raised[111] == bands.AGENT_SUBPROCESS
     assert raised[112] == bands.AGENT_SUBPROCESS
-    for own in (100, 101, 102, 103, 104):
+    for own in (98, 99, 100, 101, 102, 103, 104):
         assert own not in raised
         assert tree.adjustments[own] == _SESSION_BAND
 
 
+def test_the_session_keeps_the_stacks_band_while_it_is_still_startxfce4s_shell() -> None:
+    tree = _tree()
+    tree.names[100] = "sh"
+    raised = {write.pid: write.new for write in sweep_once(_SESSION_PROGRAM_PID, [], tree)}
+    assert 100 not in raised
+    assert tree.adjustments[100] == _SESSION_BAND
+    assert raised[110] == bands.AGENT_SUBPROCESS
+
+
+def test_the_session_forked_between_the_sweeps_reads_of_the_tree_keeps_the_stacks_band() -> None:
+    # dbus-run-session forks startxfce4 (still a shell) only once its bus is up, which can land mid-sweep.
+    tree = ForkingProcessTree(
+        parents={98: _SESSION_PROGRAM_PID},
+        names={98: "dbus-daemon", _SESSION_PROGRAM_PID: "dbus-run-session", 100: "sh"},
+        adjustments={98: _SESSION_BAND, _SESSION_PROGRAM_PID: _SESSION_BAND, 100: _SESSION_BAND},
+        pending_forks={100: _SESSION_PROGRAM_PID},
+    )
+    assert sweep_once(_SESSION_PROGRAM_PID, [], tree) == []
+    assert tree.adjustments[100] == _SESSION_BAND
+
+
 def test_chromiums_processes_land_in_the_shared_browser_band_preserving_chromes_order() -> None:
     tree = _tree()
-    sweep_once(100, [500], tree)
+    sweep_once(_SESSION_PROGRAM_PID, [500], tree)
     assert tree.adjustments[500] == bands.SHARED_BROWSER_FLOOR
     assert (
         tree.adjustments[500]
@@ -99,16 +129,16 @@ def test_chromiums_processes_land_in_the_shared_browser_band_preserving_chromes_
 def test_the_sweep_only_raises_and_repeating_it_writes_nothing_more() -> None:
     tree = _tree()
     tree.adjustments[112] = 950
-    first = sweep_once(100, [500], tree)
+    first = sweep_once(_SESSION_PROGRAM_PID, [500], tree)
     assert all(write.new > write.old for write in first)
     assert 112 not in {write.pid for write in first}
-    assert sweep_once(100, [500], tree) == []
+    assert sweep_once(_SESSION_PROGRAM_PID, [500], tree) == []
 
 
 def test_a_process_that_exited_and_a_missing_session_are_skipped() -> None:
     tree = _tree()
     del tree.names[112]
-    writes = sweep_once(100, [], tree)
+    writes = sweep_once(_SESSION_PROGRAM_PID, [], tree)
     assert 112 not in {write.pid for write in writes}
     assert sweep_once(None, [], tree) == []
 
@@ -126,7 +156,7 @@ def test_the_sweeper_sweeps_on_its_interval_and_in_a_burst_after_a_kick() -> Non
     tree = _tree()
     clock = ManualClock()
     sweeper = BandSweeper(
-        session_pid=lambda: 100,
+        session_pid=lambda: _SESSION_PROGRAM_PID,
         chromium_pids=lambda: [500],
         tree=tree,
         interval_seconds=30.0,

@@ -295,7 +295,7 @@ A supervisord group `screen` of four programs, each tagged `oom_tag_service.py s
 | program | command |
 |---|---|
 | `screen-xorg` | `Xorg :99 -config data/.state/screen/xorg.conf -noreset -nolisten tcp` |
-| `screen-session` | `startxfce4` with `DISPLAY=:99` |
+| `screen-session` | `dbus-run-session --config-file=<state dir>/session-bus.conf -- startxfce4` with `DISPLAY=:99`; the bus listens also at `unix:path=/tmp/screen-runtime/bus` |
 | `screen-pulse` | `pulseaudio --daemonize=no --exit-idle-time=-1` with the null sink loaded |
 | `screen-neko` | `neko serve --config data/.state/screen/neko.yaml` |
 
@@ -305,8 +305,8 @@ The manifest's `[wiring] programs` names the four.
 ### 9.2 Start on demand
 
 The service starts the group when it has to: a page load of the viewer (`GET /`), the stopped overlay's Start button, the `browser` launch path, `screen run`, or an agent's `acquire`.
-It renders `xorg.conf` and `neko.yaml`, starts `screen-xorg`, waits for the display socket and the input driver's socket (neko dials the driver once at its start and exits without it), then `screen-pulse`, `screen-session`, and `screen-neko`, and answers `starting` until neko's health route answers.
-Programs the user or an agent start on the Screen are launched with `DISPLAY=:99` and tagged `AGENT_SUBPROCESS` by `screen run`, which is the band above the group's (section 9.4).
+It renders `xorg.conf`, `neko.yaml` and `session-bus.conf`, starts `screen-xorg`, waits for the display socket and the input driver's socket (neko dials the driver once at its start and exits without it), then `screen-pulse`, `screen-session`, and `screen-neko`, and answers `starting` until neko's health route answers.
+Programs the user or an agent start on the Screen are launched with `DISPLAY=:99` and the session's D-Bus address (`unix:path=/tmp/screen-runtime/bus`, so their notifications and settings changes reach XFCE) and tagged `AGENT_SUBPROCESS` by `screen run`, which is the band above the group's (section 9.4).
 
 ### 9.3 The group ends together
 
@@ -320,7 +320,7 @@ Nothing stops the group for lack of viewers, windows, or apps (D3).
 
 `SERVICE_BANDS` gains `screen = 72`, between `system_interface` and `files` (the `browser` and `xvfb` bands go with the browser app), for the service; the four group members and the watcher sit at `SCREEN_STACK` (850), above every worker and every fresh chat (such a chat sits at 560 or below; one left for hours climbs past the stack) and below `AGENT_SUBPROCESS`, since the desktop is something an agent or the user launched and ending its X server takes every program on it along.
 Chromium's processes are re-tagged into the shared-browser band by the migrated `oom_retag` sweep as today, and `screen run` launches land in `AGENT_SUBPROCESS` (900).
-Programs started from the Screen itself (the XFCE menu, a terminal on it) inherit the session's band, so the service runs a raise-only sweep every 10 seconds, the shape of the Chromium retag: every descendant of `screen-session` whose executable is not one of the session's own (`xfce4-session`, `xfwm4`, `xfce4-panel`, `xfdesktop`, `xfsettingsd`, `xfconfd`, and the D-Bus daemon they start) is raised to `AGENT_SUBPROCESS`, and Chromium's to the shared-browser band as today.
+Programs started from the Screen itself (the XFCE menu, a terminal on it) inherit the session's band, so the service runs a raise-only sweep every 10 seconds, the shape of the Chromium retag: every descendant of `screen-session` below its two children (the D-Bus bus `dbus-run-session` starts and the XFCE session it runs, which keep the stack's band) whose executable is not one of the session's own (`xfce4-session`, `xfwm4`, `xfce4-panel`, `xfdesktop`, `xfsettingsd`, `xfconfd`, and the D-Bus daemon) is raised to `AGENT_SUBPROCESS`, and Chromium's to the shared-browser band as today.
 Under pressure the order is therefore: programs on the Screen, then Chromium's renderers, then the stack, then the agents, then the services (the Screen service among them, which starts the stack again on the next open).
 The manifest's `priority = "screen"`; `system/test_app_manifests.py` and the band ordering tests pin it.
 
