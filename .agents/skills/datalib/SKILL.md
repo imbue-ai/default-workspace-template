@@ -104,9 +104,10 @@ root), its config is `config.toml` inside it, and each source's raw store is
 `<source id>/ingest/entities.doltlite_db` inside it. Data that belongs to one
 app stays under `data/.apps/<app>/`. The binaries live in
 `/home/user/.local/bin`, which is not on PATH for every shell, and the paths
-are spelled out from `/home/user`, not `$HOME`: an agent's shell has
-`HOME=/root`, which is not the home the workspace and the Datalib app live
-under. Start all datalib shell work with:
+are spelled out from `/home/user`, not `$HOME`: an agent's shell does not
+always have `HOME=/home/user`, the home the workspace and the Datalib app live
+under (an Antigravity chat's is a folder of its own, and some Lima and Modal
+workspaces run with `/root`). Start all datalib shell work with:
 
 ```bash
 export PATH="/home/user/.local/bin:$PATH"
