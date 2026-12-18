@@ -6,4 +6,4 @@ Non-Python files are formatted by tidy (https://tidy.lukeed.com), a Rust port of
 
 - A new `tidy` pre-commit hook formats staged files. A new `check-format` CI job checks every file, opt-in through the `ENFORCE_FORMAT` repository variable so workspace repos made from the template are not held to it; each frontend's `npm run format:check` still runs in CI regardless.
 
-- The npm workspace drops prettier and prettier-plugin-tailwindcss. One mechanical commit formats the repo; `.git-blame-ignore-revs` lists it.
+- The npm workspace drops prettier and prettier-plugin-tailwindcss. Mechanical commits format the repo; `.git-blame-ignore-revs` lists them so `git blame` skips them.
