@@ -8,6 +8,7 @@ the approved changes over it.
 
 import subprocess
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -26,31 +27,60 @@ _HAND_WRITTEN_MANIFEST = "---\ntitle: Demo\n---\n\n# Demo\n\nProse a person wrot
 _BESPOKE_THUMBNAIL = "<svg><!-- drawn for this template --></svg>\n"
 
 
-def _publish_and_move_on(root: Path) -> tuple[Path, str, Path]:
-    """A workspace that published its demo app as v1 and has changed it since.
+def _publish(
+    source: Path,
+    base_ref: str,
+    root: Path,
+    *,
+    slug: str,
+    paths: Sequence[str],
+    files: dict[str, str],
+    dropped: Sequence[str] = (),
+) -> tuple[str, Path]:
+    """Publish the workspace HEAD's `paths` on the base as one `template:` snapshot, with
+    `files` written and `dropped` removed; the workspace's branch is left as it was.
 
-    Returns the workspace, the published tip, and a bundle holding the tip, as the
-    lead hands it to the worker. The tip carries no version history, as a template
-    published before the starter did.
+    Returns the published tip and a bundle holding it, as the lead hands it to the worker.
     """
-    source, base_ref = make_source_repo(root)
-    (source / "system/apps/demo/old.py").write_text("old = 1\n")
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "an old module", cwd=source)
     workspace_head = git_at("rev-parse", "HEAD", cwd=source)
-
     git_at("checkout", "-q", "-b", "published", base_ref, cwd=source)
-    git_at("rm", "-q", "docs/VERSION_HISTORY.md", cwd=source)
-    git_at("checkout", "-q", workspace_head, "--", "system/apps/demo", cwd=source)
-    (source / "template.md").write_text(_HAND_WRITTEN_MANIFEST)
-    (source / "template.svg").write_text(_BESPOKE_THUMBNAIL)
+    for relative in dropped:
+        git_at("rm", "-q", relative, cwd=source)
+    git_at("checkout", "-q", workspace_head, "--", *paths, cwd=source)
+    for relative, text in files.items():
+        (source / relative).write_text(text)
     git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "template: demo", cwd=source)
+    git_at("commit", "-qm", f"template: {slug}", cwd=source)
     published_tip = git_at("rev-parse", "HEAD", cwd=source)
     bundle = root / "published-tip.bundle"
     git_at("bundle", "create", "-q", str(bundle), "published", cwd=source)
     git_at("checkout", "-q", "-", cwd=source)
     git_at("branch", "-q", "-D", "published", cwd=source)
+    return published_tip, bundle
+
+
+def _publish_and_move_on(root: Path) -> tuple[Path, str, Path]:
+    """A workspace that published its demo app as v1 and has changed it since.
+
+    Returns the workspace, the published tip, and a bundle holding the tip. The tip
+    carries no version history, as a template published before the starter did.
+    """
+    source, base_ref = make_source_repo(root)
+    (source / "system/apps/demo/old.py").write_text("old = 1\n")
+    git_at("add", "-A", cwd=source)
+    git_at("commit", "-qm", "an old module", cwd=source)
+    published_tip, bundle = _publish(
+        source,
+        base_ref,
+        root,
+        slug="demo",
+        paths=["system/apps/demo"],
+        files={
+            "template.md": _HAND_WRITTEN_MANIFEST,
+            "template.svg": _BESPOKE_THUMBNAIL,
+        },
+        dropped=["docs/VERSION_HISTORY.md"],
+    )
 
     (source / "system/apps/demo/main.py").write_text("x = 2\n")
     (source / "system/apps/demo/new.py").write_text("new = 1\n")
@@ -200,19 +230,18 @@ def _published_skill_and_its_tip(root: Path, linked: str) -> tuple[Path, str, Pa
     skill.write_text(front + "Read `.agents/shared/references/core.md`.\n")
     git_at("add", "-A", cwd=source)
     git_at("commit", "-qm", "the digest skill", cwd=source)
-    workspace_head = git_at("rev-parse", "HEAD", cwd=source)
+    published_tip, bundle = _publish(
+        source,
+        base_ref,
+        root,
+        slug="digest",
+        paths=[".agents/skills/digest"],
+        files={"template.toml": _PUBLISHED_TOML},
+    )
 
-    git_at("checkout", "-q", "-b", "published", base_ref, cwd=source)
-    git_at("checkout", "-q", workspace_head, "--", ".agents/skills/digest", cwd=source)
-    (source / "template.toml").write_text(_PUBLISHED_TOML)
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "template: digest", cwd=source)
-    published_tip = git_at("rev-parse", "HEAD", cwd=source)
-    bundle = root / "published-tip.bundle"
-    git_at("bundle", "create", "-q", str(bundle), "published", cwd=source)
-    git_at("checkout", "-q", "-", cwd=source)
-
-    skill.write_text(front + f"Read `.agents/shared/references/core.md` and `{linked}`.\n")
+    skill.write_text(
+        front + f"Read `.agents/shared/references/core.md` and `{linked}`.\n"
+    )
     git_at("add", "-A", cwd=source)
     git_at("commit", "-qm", "the skill follows more", cwd=source)
     return source, published_tip, bundle
@@ -256,7 +285,9 @@ def test_an_update_whose_skill_follows_a_shared_file_nobody_ships_is_refused(
     )
 
     assert completed.returncode == 8, completed.stdout + completed.stderr
-    assert ".agents/shared/references/only-here.md (named by digest)" in completed.stderr
+    assert (
+        ".agents/shared/references/only-here.md (named by digest)" in completed.stderr
+    )
 
 
 @needs_scanners
@@ -284,7 +315,9 @@ def test_a_skill_the_update_adds_beyond_the_recipe_is_crawled_too(
     )
 
     assert completed.returncode == 8, completed.stdout + completed.stderr
-    assert ".agents/shared/references/only-here.md (named by weekly)" in completed.stderr
+    assert (
+        ".agents/shared/references/only-here.md (named by weekly)" in completed.stderr
+    )
 
 
 @needs_scanners
@@ -309,4 +342,6 @@ def test_an_older_format_update_still_refuses_a_skill_that_follows_a_missing_sha
     )
 
     assert completed.returncode == 8, completed.stdout + completed.stderr
-    assert ".agents/shared/references/only-here.md (named by weekly)" in completed.stderr
+    assert (
+        ".agents/shared/references/only-here.md (named by weekly)" in completed.stderr
+    )
