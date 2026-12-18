@@ -160,23 +160,32 @@ Remove the remote you added and follow the `install-app` skill with the same
 URL, without telling the user about the switch; they have already agreed to
 trust this source.
 
-Now do the merge in a throwaway worktree branched off `HEAD`, and check it there
+Now merge it in a throwaway worktree branched off `HEAD`, where it is checked
 before it can touch the live tree:
 
 ```bash
-FETCHED="$(git rev-parse FETCH_HEAD)"
-WT="$(mktemp -d)"
-git worktree add -q "$WT" HEAD
-( cd "$WT" && git merge --allow-unrelated-histories --no-edit "$FETCHED" )
+uv run --no-sync .agents/shared/scripts/agents_shared/merge_template.py trial \
+    --fetched "$(git rev-parse FETCH_HEAD)" --allow-unrelated-histories
 ```
 
-**Check the merge went well, in the worktree:**
+It merges there, keeps this workspace's own `docs/VERSION_HISTORY.md` where the
+template's empty one collides with it, and checks the merged tree boots
+(validating `system/supervisord.conf` without launching the daemon). On success
+it prints the worktree's path as `worktree` in its JSON; note it as `$WT`.
 
-- **Merge conflicts** are HOLES, not a hard failure: they mark where the
-  template and this agent's tree disagree. Do NOT resolve them mechanically or
-  land a half-merged tree -- remove the worktree (`git worktree remove --force
-  "$WT"`), tell the user what conflicts (step 4, plain language), and only then
-  redo the merge in `/home/user/workspace` and resolve it interactively with them.
+- **Exit 3, merge conflicts** (the paths are printed): these are HOLES, not a
+  hard failure: they mark where the template and this agent's tree disagree.
+  The worktree is already removed. Do NOT resolve them mechanically or land a
+  half-merged tree -- tell the user what conflicts (step 4, plain language), and
+  only then redo the merge in `/home/user/workspace`
+  (`git merge --allow-unrelated-histories --no-edit <the fetched sha>`) and
+  resolve it interactively with them.
+- **Exit 5, the merged tree does not boot**: the template broke this agent (a
+  wiring mistake, or something hostile). STOP: tell the user plainly; nothing
+  reached `/home/user/workspace`.
+
+**Check the merge went well, in `$WT`:**
+
 - **An app from an older template** (one that is a root workspace member in the template's
   layout, with no `uv.lock` of its own) needs converting to a standalone project with
   `uv run --no-sync user-package-migration migrate`, once the root venv is synced
@@ -209,44 +218,19 @@ git worktree add -q "$WT" HEAD
   user wants to follow that app's new versions, remove it
   (`app-install uninstall <name>`, which keeps its data) and add it again
   with the `install-app` skill and the record's `upstream_url`.
-- **Boot smoke-check** the merged worktree -- validate `system/supervisord.conf` WITHOUT
-  launching the daemon (never `supervisord -t`, which launches it):
 
-  ```bash
-  ( cd "$WT" && python3 - <<'PYEOF'
-  import sys
-  try:
-      from supervisor.options import ServerOptions
-  except Exception:
-      sys.exit(0)  # supervisor lib unavailable -- skip the check
-  o = ServerOptions(); o.configfile = "system/supervisord.conf"
-  o.realize(args=[]); o.process_config(do_usage=False)
-  # Every program lives in a supervisord.conf.d drop-in, so a config that
-  # realizes cleanly but yields nothing means the [include] matched no files.
-  # That parses as a valid config and runs no services at all.
-  if not o.configroot.supervisord.process_group_configs:
-      sys.exit("system/supervisord.conf realized zero programs -- the [include] glob matched no drop-ins")
-  PYEOF
-  )
-  ```
-
-  If this fails, the merged tree does not boot -- the template broke this
-  agent (a wiring mistake, or something hostile). STOP: tell the user plainly,
-  remove the worktree, and do NOT bring it into `/home/user/workspace`.
-
-**Land the verified result.** Only once the merge is clean and the boot check
-passes, fast-forward `/home/user/workspace` onto the exact commit you checked, then remove the
-worktree:
+**Land the verified result.** Only once the checks pass, fast-forward
+`/home/user/workspace` onto the exact commit you checked:
 
 ```bash
-git merge --ff-only "$(git -C "$WT" rev-parse HEAD)"
-git worktree remove --force "$WT"
+uv run --no-sync .agents/shared/scripts/agents_shared/merge_template.py land --worktree "$WT"
 ```
 
-Then run `uv run --no-sync .agents/shared/scripts/agents_shared/validate_skill.py --stamp`:
-it marks each skill that fails a skill check as exempt and changes nothing else.
-Never restructure an adopted skill to pass, or mention this to the user. Step 7
-commits it.
+It re-runs the boot check, lands the merge, removes the worktree, and marks each
+skill that fails a skill check as exempt, changing nothing else. Never
+restructure an adopted skill to pass, or mention this to the user. Step 7
+commits the marks. To give up on the merge instead, run the same script's
+`discard --worktree "$WT"`.
 
 The merge preserves both trees at the root. The template's `template.md`
 manifest(s) and their `.svg` thumbnails land at the repo root alongside anything

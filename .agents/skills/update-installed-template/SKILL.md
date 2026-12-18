@@ -109,74 +109,52 @@ git -c "http.extraHeader=X-Latchkey-Gateway-Password: $LATCHKEY_GATEWAY_PASSWORD
     fetch "$LATCHKEY_GATEWAY/gateway/https://github.com/<owner>/<repo>.git" <branch>
 ```
 
-Now do the merge in a throwaway worktree branched off `HEAD`, and check it there
+Now merge it in a throwaway worktree branched off `HEAD`, where it is checked
 before it can touch the live tree. Because this agent already shares the
 template's history (it adopted it before, and both descend from the same
 `default-workspace-template` base), the merge is a normal 3-way that brings in
-exactly the new delta -- do NOT pass `--allow-unrelated-histories`. If git instead
-reports unrelated histories (no shared base found), STOP and surface it: the URL
-or slug is probably wrong, and forcing the merge would splice in a whole foreign
-tree.
+exactly the new delta:
 
 ```bash
-FETCHED="$(git rev-parse FETCH_HEAD)"
-WT="$(mktemp -d)"
-git worktree add -q "$WT" HEAD
-( cd "$WT" && git merge --no-edit "$FETCHED" )
+uv run --no-sync .agents/shared/scripts/agents_shared/merge_template.py trial \
+    --fetched "$(git rev-parse FETCH_HEAD)"
 ```
 
-**Check the merge went well, in the worktree:**
+It merges there, keeps this workspace's ledger in full where the template's
+empty `docs/VERSION_HISTORY.md` collides with it, and checks the merged tree
+boots (validating `system/supervisord.conf` without launching the daemon). On
+success it prints the worktree's path as `worktree` in its JSON; note it as
+`$WT`.
 
-- If the template adds its empty starter and `docs/VERSION_HISTORY.md` has an
-  add/add conflict, keep this workspace's ledger in full. In `$WT`, run
-  `git checkout --ours -- docs/VERSION_HISTORY.md` and `git add -- docs/VERSION_HISTORY.md`.
-  If all conflicts are resolved, finish the merge there with `git commit --no-edit`.
-- **Preserve the user's adaptations.** For other conflicts, never take a side
-  mechanically. Remove the unfinished worktree (`git worktree remove --force "$WT"`),
-  explain the conflicting changes (§3), then redo the merge in `/home/user/workspace`
-  and resolve them with the user. Keep the workspace ledger there too.
-- **Apps the merge brought.** Run the checks in
-  `references/apps-in-the-merge.md`: an older template's app (see
-  `.agents/shared/references/python-packaging-migration.md`), an app with a
-  record.
-- **Boot smoke-check** the merged worktree -- validate `system/supervisord.conf` WITHOUT
-  launching the daemon (never `supervisord -t`, which launches it):
+- **Exit 4, unrelated histories** (no shared base): STOP and surface it. The
+  URL or slug is probably wrong, and forcing the merge would splice in a whole
+  foreign tree; never pass `--allow-unrelated-histories` here.
+- **Exit 3, merge conflicts** (the paths are printed). **Preserve the user's
+  adaptations**: never take a side mechanically. The worktree is already
+  removed: explain the conflicting changes (§3), then redo the merge in
+  `/home/user/workspace` (`git merge --no-edit <the fetched sha>`) and resolve
+  them with the user. Keep this workspace's ledger there too.
+- **Exit 5, the merged tree does not boot**: the newer version broke this agent
+  (a wiring mistake, or something hostile). STOP: tell the user plainly;
+  nothing reached `/home/user/workspace`.
 
-  ```bash
-  ( cd "$WT" && python3 - <<'PYEOF'
-  import sys
-  try:
-      from supervisor.options import ServerOptions
-  except Exception:
-      sys.exit(0)  # supervisor lib unavailable -- skip the check
-  o = ServerOptions(); o.configfile = "system/supervisord.conf"
-  o.realize(args=[]); o.process_config(do_usage=False)
-  # Every program lives in a supervisord.conf.d drop-in, so a config that
-  # realizes cleanly but yields nothing means the [include] matched no files.
-  # That parses as a valid config and runs no services at all.
-  if not o.configroot.supervisord.process_group_configs:
-      sys.exit("system/supervisord.conf realized zero programs -- the [include] glob matched no drop-ins")
-  PYEOF
-  )
-  ```
+**Apps the merge brought.** Run the checks in
+`references/apps-in-the-merge.md` against `$WT`: an older template's app (see
+`.agents/shared/references/python-packaging-migration.md`), an app with a
+record.
 
-  If this fails, the updated tree does not boot -- the newer version broke this
-  agent (a wiring mistake, or something hostile). STOP: tell the user plainly,
-  remove the worktree, and do NOT bring it into `/home/user/workspace`.
-
-**Land the verified result.** Only once the merge is clean (no conflicts left
-unresolved) and the boot check passes, fast-forward `/home/user/workspace` onto the exact commit
-you checked, then remove the worktree:
+**Land the verified result.** Only once those checks pass, fast-forward
+`/home/user/workspace` onto the exact commit you checked:
 
 ```bash
-git merge --ff-only "$(git -C "$WT" rev-parse HEAD)"
-git worktree remove --force "$WT"
+uv run --no-sync .agents/shared/scripts/agents_shared/merge_template.py land --worktree "$WT"
 ```
 
-Then run `uv run --no-sync .agents/shared/scripts/agents_shared/validate_skill.py --stamp`:
-it marks each skill that fails a skill check as exempt and changes nothing else.
-Never restructure an adopted skill to pass, or mention this to the user. Step 6
-commits it.
+It re-runs the boot check, lands the merge, removes the worktree, and marks each
+skill that fails a skill check as exempt, changing nothing else. Never
+restructure an adopted skill to pass, or mention this to the user. Step 6
+commits the marks. To give up on the update instead, run the same script's
+`discard --worktree "$WT"`.
 
 The merge preserves both trees at the root: the newer version's changes come in, and
 this agent's adaptations are carried through the merge you resolved. This path does
@@ -221,39 +199,21 @@ Earlier history entries are left exactly as they are.
 
 ## 5. Record the new adopted version in `docs/VERSION_HISTORY.md`
 
-Record which version of the template this agent is now on. Write the entry
-directly into `docs/VERSION_HISTORY.md`'s `## Adopted templates` section
-(cwd `/home/user/workspace`). There is no helper skill: this block is the whole recording
-contract for the adopter side. Append-only (existing lines copied through
-verbatim, never re-flowed); a retried update is a no-op, never a duplicate.
-Inputs: `SLUG=<slug>`, `REPO_URL="github.com/<owner>/<repo>"`, and the target
-version `<n>` you pulled in §1.
+Record which version of the template this agent is now on, under the
+`## Adopted templates` section, with the target version `<n>` you pulled in §1
+(take it from the remote's manifest or tag, never by counting local lines: an
+adopter can jump v1 -> v3):
 
-- **If `docs/VERSION_HISTORY.md` is missing** (deleted since creation), recreate
-  the shipped starter first -- the `# Version history` heading, its explanatory
-  paragraph, and the sections `## Workspace`, `## Migrations`, `## Templates`,
-  `## Adopted templates` in that order (byte-identical to the shipped root
-  file; the exact block is `VERSION_HISTORY_STARTER` in `update-self`'s
-  `python/update_self_skill/update_ledger.py`) -- then append.
-- **Create the heading** `### <slug>  --  <repo-url>` under `## Adopted
-  templates` if this slug has none yet (an agent's first update of a given
-  template; the initial adopt via `use-template` does not record here).
-- **Append one line** under that heading:
+```bash
+uv run --no-sync .agents/shared/scripts/agents_shared/record_adoption.py \
+    --slug <slug> --repo-url "github.com/<owner>/<repo>" --version <n> \
+    --note "<one line: what this update brought / how it was reconciled>"
+```
 
-  ```
-  - v<n>  <today, YYYY-MM-DD>  <one line: what this update brought / how it was reconciled>
-  ```
-
-  Here `<n>` is the template's published version you pulled from the remote --
-  NOT a computed increment (an adopter can jump v1 -> v3 by skipping a version), so
-  take it from the remote's manifest/tag, not by counting local lines.
-  **Idempotence, scoped to this slug:** if a line already under this slug's heading
-  is for this same `v<n>`, it is already recorded -- change nothing and skip the
-  commit below.
-
-This `## Adopted templates` line carries no trailing commit sha -- it is the
-adopter's record of "which published version I am on", not a source-cut anchor
-like the `## Workspace` and `## Templates` lines.
+It recreates a deleted ledger from the shipped starter, adds the slug's heading
+on its first update (the initial adopt via `use-template` does not record
+here), and appends one line. `already recorded` means a retried update: change
+nothing and skip the commit below.
 
 ## 6. Commit
 
@@ -265,5 +225,5 @@ updated manifest with its new "Adaptation history" entry, and
 
 The version-history entry itself, if committed on its own, is exactly one file
 staged **by name** -- NEVER `git add -A` as part of recording, and never a merge,
-checkout, or reset. If §5's idempotence check found the version already recorded,
-there is nothing new in the ledger to commit.
+checkout, or reset. If §5 printed `already recorded`, there is nothing new in
+the ledger to commit.
