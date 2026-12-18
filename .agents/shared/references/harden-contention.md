@@ -66,7 +66,8 @@ done
       | {name, id, state, archived_at: .labels.archived_at}' /tmp/harden-agents.jsonl
   ```
 
-  The holder is running when its state is RUNNING or WAITING, found either by
+  The holder is running when its state is RUNNING, RUNNING_BACKGROUND, WAITING
+  or STARTING (still being created), found either by
   the ticket's name or by the chat id in the worker's `lead_agent` label (the
   chat's first agent, or a later one carrying it as `chat_id`): a chat
   renamed since it took the ticket has no record under the old name, but
