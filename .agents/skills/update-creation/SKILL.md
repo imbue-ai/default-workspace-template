@@ -1,6 +1,6 @@
 ---
 name: update-creation
-description: "Change an existing skill, app, service, or shared script/reference -- extend it, refactor it, or just verify it still works. Invoke at turn-end when a skill ran but extra repeatable work had to be done by hand, or when a change to it was discussed with the user and applied live."
+description: "Change an existing skill, app, service, or shared script/reference -- extend it, refactor it, or just verify it still works. Invoke at turn-end when a skill ran but extra repeatable work had to be done by hand, or when a change to it, a fix the user asked for included, was discussed with the user and applied live."
 metadata:
   author: imbue
 ---
@@ -177,7 +177,8 @@ ORIGIN: emergent
 <emergent: 2-5 sentences -- what the user asked for, how the creations fell
 short, and the additional repeatable work you did by hand.>
 <committed: branch, commit range (see commit.log), a summary of what changed and
-why, and the design rationale the worker checks the diff against.>
+why, and the design rationale the worker checks the diff against. For a bug
+fix: the fault as the user saw it and the root cause you found.>
 
 ## Anchors (verbatim quotes)
 The worker uses these with \`mngr transcript\` to locate the relevant turns.
