@@ -104,7 +104,9 @@ or not an Imbue Studio app is connected, and they see it the next time they
 open one, so a request you filed is filed: wait for the message. The request
 was kept too when the answer is an HTTP 503 or 502 that carries a
 `request_id`, or an HTTP 200 whose `responses` all carry an `error` (no device
-answered): do not file it again.
+answered): do not file it again. How the header routes a request to one device or
+several, and what to tell the user when no desktop is connected, is in
+`.agents/shared/references/devices.md`.
 
 ### File exactly one permission request per tool call
 

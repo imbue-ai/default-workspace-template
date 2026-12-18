@@ -117,7 +117,9 @@ def test_skill_listing_fits_every_harness() -> None:
         "harness gives its agent, so that harness cuts descriptions and the agent stops finding those "
         "skills:\n"
         + "\n".join(over)
-        + "\nShorten descriptions, or remove a skill nothing needs. The longest "
+        + "\nShorten descriptions, list a skill that only a caller's /name or another agent's task "
+        "runs as name-only under skillOverrides in .claude/settings.json, or remove a skill nothing "
+        "needs. The longest "
         "descriptions: "
         + ", ".join(
             f"{name} ({len(description)} characters)" for name, description in longest
