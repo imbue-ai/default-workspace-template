@@ -5,7 +5,8 @@ import signal
 import stat
 import subprocess
 import sys
-from contextlib import ExitStack
+from collections.abc import Generator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import httpx2
@@ -730,6 +731,40 @@ def test_the_service_refuses_to_start_with_a_callback_payload_outside_its_alphab
     )
 
 
+@contextmanager
+def _real_service(
+    paths: SandboxPaths, *arguments: str, environment: dict[str, str] | None = None
+) -> Generator[tuple[subprocess.Popen[str], str], None, None]:
+    """The real service as a process of its own, with the address it serves at; the process is ended with the
+    block."""
+    with subprocess.Popen(
+        [
+            *_REAL_SERVICE_COMMAND,
+            "--port",
+            "0",
+            "--runtime-dir",
+            str(paths.runtime_dir),
+            *arguments,
+        ],
+        env={**os.environ, CHROME_ORIGIN_ENV_VAR: CHROME_ORIGIN, **(environment or {})},
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as process:
+        try:
+            assert process.stderr is not None
+            port = ""
+            for line in process.stderr:
+                served = _SERVING_LINE.search(line)
+                if served is not None:
+                    port = served.group(1)
+                    break
+            assert port, "the service never said where it serves"
+            yield process, f"http://127.0.0.1:{port}"
+        finally:
+            process.kill()
+            process.wait()
+
+
 def test_the_service_answers_its_health_with_the_screens_and_stops_on_sigterm(
     sandbox_paths: SandboxPaths,
 ) -> None:
@@ -743,46 +778,37 @@ def test_the_service_answers_its_health_with_the_screens_and_stops_on_sigterm(
         screen_server = the_screen.enter_context(
             serve_in_background("127.0.0.1", 0, screen)
         )
-        with subprocess.Popen(
-            [
-                *_REAL_SERVICE_COMMAND,
-                "--port",
-                "0",
-                "--runtime-dir",
-                str(sandbox_paths.runtime_dir),
-                "--screen-health-url",
-                f"http://127.0.0.1:{screen_server.port}/health",
-            ],
-            env={**os.environ, CHROME_ORIGIN_ENV_VAR: CHROME_ORIGIN},
-            stderr=subprocess.PIPE,
-            text=True,
-        ) as process:
-            try:
-                assert process.stderr is not None
-                port = ""
-                for line in process.stderr:
-                    served = _SERVING_LINE.search(line)
-                    if served is not None:
-                        port = served.group(1)
-                        break
-                assert port, "the service never said where it serves"
-                url = f"http://127.0.0.1:{port}"
+        with _real_service(
+            sandbox_paths,
+            "--screen-health-url",
+            f"http://127.0.0.1:{screen_server.port}/health",
+        ) as (process, url):
+            health = httpx2.get(f"{url}/health")
+            assert health.status_code == 200
+            assert health.json() == {"sign_in_methods": {"github": ["APP"]}}
+            unclaimed = httpx2.get(f"{url}/sign-in", headers=bearer(CONTROL_TOKEN))
+            assert unclaimed.status_code == 401
 
-                health = httpx2.get(f"{url}/health")
-                assert health.status_code == 200
-                assert health.json() == {"sign_in_methods": {"github": ["APP"]}}
-                unclaimed = httpx2.get(f"{url}/sign-in", headers=bearer(CONTROL_TOKEN))
-                assert unclaimed.status_code == 401
+            the_screen.close()
+            without_screen = httpx2.get(f"{url}/health")
+            assert without_screen.status_code == 503
+            assert without_screen.json() == {}
 
-                the_screen.close()
-                without_screen = httpx2.get(f"{url}/health")
-                assert without_screen.status_code == 503
-                assert without_screen.json() == {}
+            process.send_signal(signal.SIGTERM)
+            assert process.wait(timeout=SIGN_IN_WAIT_SECONDS) == 128 + signal.SIGTERM
 
-                process.send_signal(signal.SIGTERM)
-                assert (
-                    process.wait(timeout=SIGN_IN_WAIT_SECONDS) == 128 + signal.SIGTERM
-                )
-            finally:
-                process.kill()
-                process.wait()
+
+def test_the_service_of_a_sandbox_created_with_a_callback_payload_offers_the_owners_own_browser(
+    sandbox_paths: SandboxPaths,
+) -> None:
+    claim(sandbox_paths, CONTROL_TOKEN)
+
+    with _real_service(
+        sandbox_paths, environment={CALLBACK_PAYLOAD_ENV_VAR: CALLBACK_PAYLOAD}
+    ) as (_, url):
+        installed = httpx2.put(
+            f"{url}/session", json=session_body(), headers=bearer(CONTROL_TOKEN)
+        )
+
+        assert installed.status_code == 200
+        assert installed.json() == {"sign_in_browsers": ["SANDBOX", "OWN"]}
