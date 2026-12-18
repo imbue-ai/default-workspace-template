@@ -27,8 +27,9 @@ say, so a declaration that lies breaks adoption silently. The aggregated lines
 are also written to `--secret-lines-output` so `template.md` carries the matching
 `requires_secret:` lines.
 
-Strings are emitted with `json.dumps`, whose escaping is a valid subset of
-TOML's basic-string escaping -- and any mistake is caught immediately, because
+Strings are emitted with `json.dumps(..., ensure_ascii=False)`, whose escaping
+of quotes, backslashes and control characters is a valid subset of TOML's
+basic-string escaping -- and any mistake is caught immediately, because
 `build_template.py` validates the file it just wrote.
 """
 
@@ -86,7 +87,9 @@ class SecretDeclaration:
 
 
 def _toml_string(value: str) -> str:
-    return json.dumps(value)
+    # Non-ASCII characters are written as they are: json.dumps's default escapes an
+    # emoji as a surrogate pair, which TOML rejects. TOML also forbids a raw DEL.
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 def _toml_string_array(values: list[str]) -> str:

@@ -13,7 +13,11 @@ from pathlib import Path
 import pytest
 from update_self_skill.update_ledger import VERSION_HISTORY_STARTER
 
-from publish_template_skill.build_template import reset_to
+from publish_template_skill.build_template import (
+    AssemblyRequest,
+    render_manifest_markdown,
+    reset_to,
+)
 from publish_template_skill.publish_testing import (
     REAL_ASSEMBLY_TIMEOUT_SECONDS,
     REPO_ROOT,
@@ -23,6 +27,8 @@ from publish_template_skill.publish_testing import (
     needs_scanners,
     run_assembly,
 )
+from publish_template_skill.validate_template import load_schema_module
+from publish_template_skill.write_template_manifest import render_manifest
 
 _RESOLVE_TEMPLATE_BASE = (
     REPO_ROOT / ".agents/shared/scripts/agents_shared/resolve_template_base.py"
@@ -406,3 +412,48 @@ def test_a_failing_git_step_reports_what_git_said(
         reset_to(source, "no-such-ref")
 
     assert "no-such-ref" in capfd.readouterr().err
+
+
+def test_a_title_outside_ascii_reads_the_same_in_both_halves_of_the_manifest(
+    tmp_path: Path,
+) -> None:
+    """The validator holds template.md's front matter to template.toml, so the user's
+    own words, accents and emoji included, have to survive both encodings."""
+    title = "Café Digest 🚀"
+    description = "Résumé of the week's mail, “quoted” and all."
+    (tmp_path / "template.toml").write_text(
+        render_manifest(
+            slug="demo",
+            title=title,
+            description=description,
+            version="v1",
+            manifest_format="v2",
+            thumbnail="template.svg",
+            include=["system/apps/demo"],
+            data_include=[],
+            lineage=[],
+            secret_declarations={},
+        ),
+        encoding="utf-8",
+    )
+    markdown = render_manifest_markdown(
+        AssemblyRequest(
+            base_ref="HEAD",
+            slug="demo",
+            title=title,
+            description=description,
+            include_paths=("system/apps/demo",),
+            data_include_paths=(),
+        ),
+        description,
+        "",
+    )
+    schema = load_schema_module(
+        REPO_ROOT
+        / ".agents/skills/publish-template/python/publish_template_skill/validate_template.py"
+    )
+
+    manifest = schema.load_template_manifest(tmp_path / "template.toml")
+
+    assert manifest.template.title == title
+    assert schema.check_markdown_agreement(manifest, markdown) == ()

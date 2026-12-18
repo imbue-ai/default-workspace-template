@@ -371,8 +371,9 @@ def crawl_shared_references(repo: Path, skill_dirs_published: Sequence[Path]) ->
 
 
 def _yaml_scalar(value: str) -> str:
-    # JSON string syntax is a valid subset of YAML's double-quoted style.
-    return json.dumps(value)
+    # JSON string syntax is a valid subset of YAML's double-quoted style. Non-ASCII
+    # characters are written as they are: the front-matter reader undoes no \u escape.
+    return json.dumps(value, ensure_ascii=False)
 
 
 def render_manifest_markdown(
