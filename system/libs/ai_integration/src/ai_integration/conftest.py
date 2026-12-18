@@ -6,6 +6,10 @@ from typing import Final
 
 import pytest
 
+# pi-ai's table of provider credential variables, under the directory pi's packages are installed in
+_PI_CREDENTIAL_TABLE: Final = Path(
+    "node_modules", "@earendil-works", "pi-ai", "dist", "env-api-keys.js"
+)
 _QUOTED_VARIABLE_NAME: Final = re.compile(r'"([A-Z][A-Z0-9_]*)"')
 
 
@@ -41,14 +45,7 @@ def installed_pi_credential_variables() -> frozenset[str]:
     if executable is None:
         pytest.skip("pi not on PATH")
     for directory in Path(executable).resolve().parents:
-        table = Path(
-            directory,
-            "node_modules",
-            "@earendil-works",
-            "pi-ai",
-            "dist",
-            "env-api-keys.js",
-        )
+        table = directory / _PI_CREDENTIAL_TABLE
         if table.is_file():
             return frozenset(_QUOTED_VARIABLE_NAME.findall(table.read_text()))
     pytest.skip("the pi on PATH has no credential table")

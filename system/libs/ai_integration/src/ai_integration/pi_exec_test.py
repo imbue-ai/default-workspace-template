@@ -215,7 +215,8 @@ def test_environment_strips_every_credential_variable_the_installed_pi_names(
     environment = pi_environment(Path("/accounts/k1"), base_environment)
 
     assert installed_pi_credential_variables
-    assert environment == {"PI_CODING_AGENT_DIR": "/accounts/k1"}
+    kept = sorted(installed_pi_credential_variables & environment.keys())
+    assert kept == [], f"not stripped from a pi call's environment: {kept}"
 
 
 def test_parse_returns_the_answer_usage_and_cost_of_a_single_message() -> None:

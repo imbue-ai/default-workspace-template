@@ -132,7 +132,7 @@ def _supported_thinking_levels(model: dict[str, Any]) -> tuple[str, ...]:
 
 
 def _is_chat_model(model: dict[str, Any]) -> bool:
-    """pi-ai's ``isModelType(model, "chat")``: a model with no ``type`` is a chat model."""
+    """pi-ai's rule: a model with no ``type`` is a chat model."""
     return model.get("type") in (None, "chat")
 
 
