@@ -71,8 +71,12 @@ def test_build_catalog_tags_and_string_efforts(tmp_path: Path) -> None:
         data_dir,
         "anthropic",
         {
-            "claude-sonnet-5": {"reasoning": True, "thinkingLevelMap": {"off": None, "xhigh": "xhigh"}},
-            "haiku-lite": {"reasoning": False},
+            "claude-sonnet-5": {
+                "id": "claude-sonnet-5",
+                "reasoning": True,
+                "thinkingLevelMap": {"off": None, "xhigh": "xhigh"},
+            },
+            "haiku-lite": {"id": "haiku-lite", "reasoning": False},
         },
     )
     catalog = build_catalog(data_dir)
@@ -93,6 +97,37 @@ def test_build_catalog_tags_and_string_efforts(tmp_path: Path) -> None:
     assert [e.level for e in by_id["anthropic/haiku-lite"].efforts] == ["off"]
     # no model supports fast
     assert all(not opt.supports_fast for opt in catalog.options)
+
+
+def test_build_catalog_takes_the_model_id_from_the_model_when_its_key_carries_the_type(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    _write_provider(
+        data_dir,
+        "zai",
+        {"chat:glm-4.7": {"id": "glm-4.7", "type": "chat", "reasoning": True}},
+    )
+
+    assert [option.id for option in build_catalog(data_dir).options] == ["zai/glm-4.7"]
+
+
+def test_build_catalog_offers_only_chat_models(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    _write_provider(
+        data_dir,
+        "openrouter",
+        {
+            "image:vendor/draws-and-talks": {"id": "vendor/draws-and-talks", "type": "image"},
+            "chat:vendor/draws-and-talks": {"id": "vendor/draws-and-talks", "type": "chat", "reasoning": True},
+            "image:vendor/only-draws": {"id": "vendor/only-draws", "type": "image"},
+            "classifier:vendor/only-sorts": {"id": "vendor/only-sorts", "type": "classifier"},
+        },
+    )
+
+    (option,) = build_catalog(data_dir).options
+
+    assert option.id == "openrouter/vendor/draws-and-talks"
+    # The chat model's thinking levels, not the single "off" of the image model that shares its id.
+    assert [effort.level for effort in option.efforts] == ["off", "minimal", "low", "medium", "high"]
 
 
 def test_the_pi_catalog_is_read_from_the_pi_on_path_even_after_another_pi_was_read(
