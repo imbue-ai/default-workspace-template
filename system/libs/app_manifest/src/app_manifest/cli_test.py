@@ -397,7 +397,7 @@ def test_select_tests_over_a_diff_runs_what_depended_on_a_moved_files_old_place(
     )
 
 
-def test_select_tests_in_a_fresh_worktree_builds_the_frontends_before_an_apps_tests(
+def test_select_tests_in_a_fresh_worktree_builds_the_frontends_before_a_declaring_apps_tests(
     tmp_path: Path,
 ) -> None:
     repo_root = tmp_path / "workspace"
