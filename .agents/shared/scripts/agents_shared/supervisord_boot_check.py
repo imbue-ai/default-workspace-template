@@ -1,9 +1,7 @@
 """Check that a tree's supervisord config would boot, without starting supervisord.
 
-Shared by the flows that bring a whole tree in and must not land one that runs nothing:
-publishing a template (`publish-template`'s assembly) and adopting or updating one
-(`merge_template.py`). Never `supervisord -t`: in supervisord, `-t` means
-`--strip_ansi`, and it launches the daemon.
+For flows that bring a whole tree in and must not land one that runs nothing. Never
+`supervisord -t`: in supervisord, `-t` means `--strip_ansi`, and it launches the daemon.
 """
 
 import os
@@ -13,11 +11,9 @@ from pathlib import Path
 
 SUPERVISORD_CONF = "system/supervisord.conf"
 
-# Run with the interpreter behind the installed supervisord, which ships the supervisor
-# library: realize() and process_config() check the config without starting the daemon.
-# Every program lives in a supervisord.conf.d drop-in, so a config that realizes cleanly
-# but yields nothing means the [include] matched no files: a valid config that runs no
-# services at all. The config's path is the script's one argument.
+# realize() and process_config() check the config without starting the daemon. Every
+# program lives in a supervisord.conf.d drop-in, so zero programs means the [include]
+# matched no files.
 _CHECK_SCRIPT = """\
 import sys
 
@@ -26,7 +22,6 @@ config = sys.argv[1]
 try:
     from supervisor.options import ServerOptions
 except Exception:
-    # supervisor lib unavailable in this interpreter -- skip the check.
     sys.exit(0)
 
 options = ServerOptions()

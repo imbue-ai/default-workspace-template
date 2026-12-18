@@ -1,7 +1,6 @@
 """Show an adopting agent what an incoming template relies on that this workspace holds differently.
 
-Run by `use-template` and `update-installed-template` after `merge_template.py trial`, from
-the repo root:
+Run after `merge_template.py trial`, from the repo root:
 
     uv run --no-sync .agents/shared/scripts/agents_shared/review_template.py \\
         --fetched <sha> [--worktree <trial worktree>]
@@ -260,8 +259,7 @@ def _shared_references_section(
             )
         else:
             lines.append(f"- {path}: differs here (diff below)")
-    # Anything but an addition or a removal differs: a changed text (M), and a file that
-    # is a link on one side and a regular file on the other (T).
+    # M (changed text) and T (a link on one side, a regular file on the other) both differ.
     changed = [path for path in references if status.get(path) not in (None, "A", "D")]
     if changed:
         lines += [

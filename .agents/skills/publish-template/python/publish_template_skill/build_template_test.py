@@ -1,8 +1,7 @@
 """What `build_template.py` actually writes into a published snapshot.
 
 These run the real assembly over a real repo and assert on the files a publisher
-ships, because every one of them is read by someone who is not the publisher: a
-human browsing GitHub reads the generated README.
+ships.
 """
 
 import subprocess

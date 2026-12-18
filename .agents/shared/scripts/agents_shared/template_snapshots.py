@@ -2,10 +2,8 @@
 
 A published template's repo holds the template's history plus one snapshot commit per
 published version, each parented on the one before and the first on the template base.
-Shared by the publisher's update assembly and the adopter's review.
 """
 
-# The subject every published snapshot commit starts with.
 SNAPSHOT_SUBJECT_PREFIX = "template:"
 
 

@@ -1,8 +1,7 @@
 """What ``merge_template.py`` lands, and what it refuses to land.
 
 Each test builds a real workspace repo and a real template repo and runs the script the
-way an adopting agent does, from the workspace's root, because the point of the script
-is what reaches the live tree and what never does.
+way an adopting agent does, from the workspace's root.
 """
 
 import json

@@ -1,8 +1,7 @@
 """Merge a fetched template into this workspace off the live tree, check it boots, then land it.
 
-Shared by `use-template` (adopting a template) and `update-installed-template` (pulling a
-newer version of one). A template is unverified third-party code, so it is never merged
-straight into the live tree: the merge runs in a throwaway worktree, is checked there,
+Used to adopt a template or pull a newer version of one. A template is unverified
+third-party code, so it is never merged straight into the live tree: the merge runs in a throwaway worktree, is checked there,
 and only then is the live tree fast-forwarded onto the exact commit that was checked.
 
 Run from the repo root, after the template's branch is fetched:

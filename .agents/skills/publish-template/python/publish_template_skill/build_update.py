@@ -265,14 +265,10 @@ def refresh_base_record(
     """Re-run the publish's shared-reference crawl over the updated tree and rewrite
     `template.toml`'s `[base]` table with it.
 
-    The crawl covers the recipe's include set and the paths the update brings in: a
-    skill an approved scope change adds is not in the recipe until the worker records
-    it there afterwards, and it ships all the same. An update can change or add a
-    published skill that follows a shared file the published base does not hold, which
-    the crawl refuses exactly as at first publish. A tip with no `template.toml` (the
-    older format) has its recipe in prose and nothing to record into: the skills the
-    update brings in are still checked, and the worker writes the manifest when it
-    migrates it.
+    The crawl also covers the paths the update brings in: a skill an approved scope
+    change adds is not in the recipe until the worker records it there afterwards. A tip
+    with no `template.toml` (the older format) has nothing to record into, but the skills
+    the update brings in are still checked.
     """
     manifest_path = repo / MANIFEST_TOML
     if not manifest_path.is_file():

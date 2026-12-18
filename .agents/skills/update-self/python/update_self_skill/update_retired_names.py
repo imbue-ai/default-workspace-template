@@ -5,8 +5,6 @@ installs, a skill a routine runs. When a release drops or renames one, nothing i
 workspace fails until the creation next runs, so the worker's impact analysis searches the
 user's creations for each retired name. This module reads the two kinds of name the tree
 declares: ``[project.scripts]`` entry points and the directories under ``.agents/skills/``.
-Template adoption (``agents_shared.review_template``) asks the same question of a template's
-base and the merged tree.
 """
 
 from __future__ import annotations
@@ -105,10 +103,8 @@ def retired_skills(
     """The skills the target dropped, and the ones it renamed with their new names.
 
     ``renamed_files`` holds each file git's own rename detection pairs up, as
-    ``(old path, new path)`` (``git diff -M --diff-filter=R``, run by
-    :func:`retired_names_between`). Git
-    reports a rename per file and never for a directory, so this only goes from the files
-    to the skill: a skill is renamed when its directory is gone and most of the files git
+    ``(old path, new path)`` (``git diff -M --diff-filter=R``). Git reports a rename per
+    file and never for a directory, so this only goes from the files to the skill: a skill is renamed when its directory is gone and most of the files git
     traced went to one directory the base did not have.
     """
     gone = sorted(set(base_skills) - set(target_skills))

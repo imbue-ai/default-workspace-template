@@ -72,13 +72,10 @@ from publish_template_skill.write_template_manifest import (
     main as write_template_manifest,
 )
 
-# The templates flow's version, which is also the manifest format written into the
-# generated manifest's `format:`. v1 (slug-named inspiration-<slug>.md, a YAML recipe
-# and no TOML) is still read by adopters, but nothing writes it.
+# The templates flow's version, also written as the manifest's `format:`.
 TEMPLATE_FLOW_VERSION = "v2"
 
-# The published version of THIS template. A first publish is always v1; an update
-# publishes v2, v3, ..., and the source workspace's docs/VERSION_HISTORY.md counts them.
+# A first publish is always v1; each update bumps it.
 TEMPLATE_VERSION = "v1"
 
 # One template per repo: the manifest files carry no slug, and a new publish overrides
@@ -95,8 +92,7 @@ LIVE_WORKSPACE_DEFAULT = "/home/user/workspace"
 
 INITIAL_WORKSPACE_COMMIT = "Initial workspace commit"
 
-# Any bootable template tree has these, the drop-in directory every program is declared in
-# among them.
+# Paths every bootable template tree has.
 BOOTABLE_PATHS = (
     "pyproject.toml",
     "system/supervisord.conf",
@@ -154,8 +150,7 @@ def require_throwaway_worktree(repo: Path, live: Path | None) -> None:
     """Refuse the live workspace and any main worktree.
 
     The reset runs `git clean -fdxq`, which deletes untracked AND gitignored files: in a
-    live agent that is data/, .mngr/ and the secrets. An instruction to run in a
-    throwaway worktree cannot stop that on the run where it is not followed; this can.
+    live agent that is data/, .mngr/ and the secrets.
     """
     if live is not None and repo == live:
         raise AssemblyError(
@@ -232,10 +227,7 @@ def require_bootable_base(repo: Path, base_ref: str) -> None:
 
 
 def snapshot_scan_tools(destination: Path) -> Path:
-    """Copy the secret scan and its config out of the tree, before the reset can remove them.
-
-    There is no fallback scanner, so both files are required.
-    """
+    """Copy the secret scan and its config out of the tree, before the reset can remove them."""
     for name in _SCAN_FILES:
         source = _SCRIPTS_DIR / name
         if not source.is_file():
@@ -253,9 +245,7 @@ def stage_path(relative: str, root: Path, stage: Path) -> None:
     if os.path.lexists(root / relative):
         subprocess.run(["rsync", "-aR", relative, f"{stage}/"], cwd=root, check=True)
     else:
-        # Name the root: there are two, so "not found" alone cannot tell a path the
-        # workspace does not have from one looked for in the wrong place, and this is
-        # the only sign the manifest will declare something the snapshot does not carry.
+        # Name the root: include and data paths are read from different trees.
         print(
             f"build_template: warning: include path not found under {root}, skipping: {relative}",
             file=sys.stderr,
@@ -270,9 +260,8 @@ def reset_to(repo: Path, ref: str) -> None:
 
 def overlay(stage: Path, repo: Path) -> None:
     # The trailing slash merges the stage's CONTENTS into the repo, so apps/foo lands at
-    # apps/foo even when apps/ already exists on the base. --ignore-times copies every
-    # file: rsync's quick check would skip a staged file whose size and modification
-    # time match the one the reset just wrote, and an update's base holds the same paths.
+    # apps/foo even when apps/ exists on the base. --ignore-times: rsync's quick check
+    # would skip a staged file whose size and mtime match the one the reset just wrote.
     subprocess.run(
         ["rsync", "-a", "--ignore-times", f"{stage}/", f"{repo}/"], check=True
     )
@@ -281,9 +270,8 @@ def overlay(stage: Path, repo: Path) -> None:
 def scan_for_secrets(scan_script: Path, stage: Path) -> None:
     """The authoritative, hard-failing secret gate, over exactly the overlaid content.
 
-    The base is the public template: its own fixtures hold placeholder tokens that would
-    block every publish, and it cannot hold the user's secrets. rsync staged every file
-    at its repo-relative path, so a finding's path is repo-root-relative.
+    Not the base: it is the public template, and its fixtures hold placeholder tokens
+    that would block every publish.
     """
     scan = subprocess.run(["bash", str(scan_script), str(stage)], check=False)
     if scan.returncode != 0:
@@ -299,7 +287,7 @@ def stage_snapshot(repo: Path, data_include_paths: Sequence[str]) -> None:
 
     `git add -A` honours .gitignore and the template ignores all of data/, so without
     the force a data path would be overlaid, named in the manifest, and left out of the
-    commit. The secret scan already covered these paths.
+    commit.
     """
     _git(repo, "add", "-A")
     for relative in data_include_paths:
@@ -351,11 +339,10 @@ def crawl_shared_references(
 ) -> list[str]:
     """The shared references the published skills follow, which the snapshot must carry.
 
-    A skill reaches into `.agents/shared/`, and a workspace created from the template
-    holds only what the snapshot holds there: the base's built-ins and what the publish
-    includes. A shared file the skills name that the assembled tree lacks would work for
-    the publisher and break for everyone else, so the build refuses it. The markdown the
-    skills follow is listed for the adopting agent, which diffs each file against its own.
+    A workspace created from the template holds only the snapshot's `.agents/shared/`, so
+    a shared file the skills name that the assembled tree lacks would work for the
+    publisher and break for everyone else. The markdown the skills follow is listed for
+    the adopting agent, which diffs each file against its own.
     """
     tree = SkillTree(repo)
     reached: set[str] = set()
@@ -802,9 +789,8 @@ def assemble(request: AssemblyRequest, repo: Path, live: Path | None) -> None:
         )
         write_empty_ledger(repo)
         boot_check(repo)
-        # The apt half is skipped here and only here: the skeleton's [environment] is
-        # still empty. The worker re-runs the validator without these flags once it has
-        # filled the declarations in, and the lead runs it again before the push.
+        # The skeleton's [environment] and FILL-IN blocks are still empty; the worker's
+        # and the lead's later runs check them.
         if (
             validate_template([str(repo), "--skip-apt-check", "--allow-unfinished"])
             != 0
