@@ -53,6 +53,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from agents_shared.supervisord_boot_check import realizes_programs
+
 from publish_template_skill.snapshot_ledger import LEDGER_PATH, write_starter
 from publish_template_skill.validate_template import (
     SchemaModuleNotFoundError,
@@ -94,39 +96,9 @@ BOOTABLE_PATHS = (
     "system/supervisord.conf.d",
 )
 
-SUPERVISORD_CONF = "system/supervisord.conf"
-
 _SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
 _SCAN_FILES = ("scan_secrets.sh", "betterleaks.toml")
 _SLUG = re.compile(r"^[A-Za-z0-9._-]+$")
-
-# Run with the interpreter behind the installed supervisord, which ships the supervisor
-# library: realize() and process_config() check the config without starting the daemon.
-# Every program lives in a supervisord.conf.d drop-in, so a config that realizes cleanly
-# but yields nothing means the [include] matched no files, and that would publish as a
-# "bootable" template with no services at all.
-BOOT_CHECK_SCRIPT = """\
-import sys
-
-try:
-    from supervisor.options import ServerOptions
-except Exception:
-    # supervisor lib unavailable in this interpreter -- skip the check.
-    sys.exit(0)
-
-options = ServerOptions()
-options.configfile = "system/supervisord.conf"
-options.realize(args=[])
-options.process_config(do_usage=False)
-
-groups = options.configroot.supervisord.process_group_configs
-if not groups:
-    sys.stderr.write(
-        "system/supervisord.conf realized zero programs -- "
-        "the [include] glob matched no drop-ins\\n"
-    )
-    sys.exit(1)
-"""
 
 
 class AssemblyError(Exception):
@@ -630,37 +602,10 @@ def write_empty_ledger(repo: Path) -> None:
         ) from e
 
 
-def _boot_check_interpreter() -> str:
-    """The interpreter behind the installed supervisord, which has the supervisor library.
-
-    Not `uv run`: that would resolve and build the whole project environment to import
-    one library, which is slow on a cold base and can fail on an unrelated build error.
-    """
-    supervisord = shutil.which("supervisord")
-    if supervisord is None:
-        return "python3"
-    try:
-        with open(supervisord, encoding="utf-8", errors="replace") as handle:
-            shebang = handle.readline()
-    except OSError:
-        return "python3"
-    if shebang.startswith("#!"):
-        words = shebang[2:].split()
-        if words and os.access(words[0], os.X_OK):
-            return words[0]
-    return "python3"
-
-
 def boot_check(repo: Path) -> None:
     """Check the tree's supervisord config realizes at least one program, without
-    starting the daemon. Skipped when the tree has no config or the interpreter has no
-    supervisor library; config holes in selected apps are acceptable."""
-    if not (repo / SUPERVISORD_CONF).is_file():
-        return
-    completed = subprocess.run(
-        [_boot_check_interpreter(), "-"], input=BOOT_CHECK_SCRIPT, text=True, cwd=repo
-    )
-    if completed.returncode != 0:
+    starting the daemon."""
+    if not realizes_programs(repo):
         raise AssemblyError(
             4,
             "build_template: boot smoke-check FAILED -- system/supervisord.conf did not "
