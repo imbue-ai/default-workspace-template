@@ -1,0 +1,1 @@
+- Changed: on a phone, sending a message closes the on-screen keyboard and leaves it closed, so the reply has the whole screen. A tap on Send used to close the keyboard and then open it again a moment later; a tap on the message box brings it back for the next message. On a desktop the box keeps the focus as before.

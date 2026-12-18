@@ -14,7 +14,8 @@ to do. It leaves what it found, and why it woke you, in
 `data/.state/caretaker/briefing.json`. You are invoked the same way on every
 run -- each run starts a new agent in the Caretaker's chat, with `/caretaker`
 as its first message and nothing of the earlier runs, which stay readable above
-it -- so every run starts from that file, never from memory.
+it -- so every run starts from that file, and from what the user told earlier
+runs, which only the workspace's memory keeps.
 
 ## Standing rules
 
@@ -46,12 +47,15 @@ it -- so every run starts from that file, never from memory.
   night's check-up is recorded as failed with that line, and when nothing was
   recorded the check decides the night again tomorrow.
 - **Only what is on disk carries over.** Each run starts with an empty
-  conversation: every run is a new agent in your chat. If you are interrupted,
-  record what is done and stop: a pass left in flight is resumed by the next
-  run.
+  conversation: every run is a new agent in your chat. What the user told an
+  earlier run is in the workspace's memory, and nowhere else. If you are
+  interrupted, record what is done and stop: a pass left in flight is resumed
+  by the next run.
 - **When the user tells you something in this chat** (their answer, different
   hours, to stop, to start again), read `references/introduction.md`
-  ("Recording an answer") before you reply. When they ask you to send the
+  ("Recording an answer") before you reply. When they explain a problem or say
+  to leave it, read `references/memory.md` ("When the user explains or waves
+  off a problem") before you reply. When they ask you to send the
   pending report to Imbue, read `references/tickets.md` ("Sending the
   report"). When they want a pass put back,
   read `.agents/shared/references/harden-lead.md` ("Putting an applied pass
@@ -118,6 +122,10 @@ run has:
 Every run with a yes ends with Step 6. `problems` are what the user has not
 been told of; `known_problems` are still wrong and already reported, for
 context only: leave them be unless the user asked.
+
+Before you raise any of the `problems` or anything in the `weekly_note`, read
+`references/memory.md` ("Before you raise a problem"): the user may already
+have told an earlier run about one.
 
 If the user wrote to you instead of the routine waking you, there is no new
 briefing: answer them, as the standing rule on what they tell you says.
