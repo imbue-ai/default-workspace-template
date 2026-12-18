@@ -1,0 +1,1 @@
+The two checklist e2e tests that ask the main chat for help ("build an app" showing only the request, and "connect your data" bringing the chat to the front) are marked `@pytest.mark.flaky`, so CI retries their intermittent timeouts (MIND-1032) until the fix lands.

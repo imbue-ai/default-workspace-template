@@ -1,0 +1,1 @@
+The test that a path on another filesystem is not held to the quota is marked `@pytest.mark.flaky`: it fails in a CI sandbox where `/dev` reports the same size as the test directory's filesystem (MIND-1061).
