@@ -11,8 +11,8 @@ metadata:
 This skill posts a message from this chat to the Imbue Studio app's
 notification menu, and shows it as a bubble over the agent on the workspace's
 desktop for everyone not looking at this chat; clicking either brings them
-here. It is also stored in the workspace's inbox app, so it is no longer lost
-while every client is away. It is one-way: any answer comes back in this chat.
+here. It is also stored in the workspace's inbox app, which keeps it while
+every client is away. It is one-way: any answer comes back in this chat.
 
 ## When to use it
 

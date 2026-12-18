@@ -5,7 +5,7 @@ delivers each entry to the workspace's own inbox app (`system/apps/inbox`), so a
 notification sent while every client is away waits there. Every sender in the
 workspace (the notify skill, the chat app, the routines and the Caretaker, the
 resource gauge) reaches it through the `notification_sender` library, which also
-posts each notification to the desktop as before; this service only handles the
+posts each notification to the desktop; this service only handles the
 inbox copy.
 
 The inbox app needs no credential and the notification text stays inside the

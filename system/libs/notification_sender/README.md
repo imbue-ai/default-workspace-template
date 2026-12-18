@@ -3,9 +3,9 @@
 The one sender of the workspace's notifications. Every notification a workspace sends to its
 owner (an agent's message from the notify skill or the chat app, a routine's or the Caretaker's
 notice, the resource gauge's warning) goes through this library, so each gets an id, reaches the
-desktop as it did before, and is also stored in the workspace's inbox app
-(`system/apps/inbox`), so it is no longer lost while every client is away. Permission requests
-are not sent through it: they stay the gateway's pending requests, which both clients read.
+desktop, and is also stored in the workspace's inbox app (`system/apps/inbox`), which keeps it
+while every client is away. Permission requests are not sent through it: they stay the
+gateway's pending requests, which both clients read.
 
 It is **stdlib-only**: the notify skill runs it under a bare `python3` with no venv, through a
 `sys.path` entry for `src/`. It must not depend on any third-party package, which is also why
@@ -53,8 +53,9 @@ are best-effort and only logged.
 - `report_chat_read(chat_id, looked_at, ...)` tells the desktop that the chat was read and the
   inbox when it was looked at, and answers a `SendResult`.
 
-What the desktop gets is unchanged, plus `notification_id`. The inbox copy is the seven members
-of the inbox app's add (its README, "The contract, version 1"), fitted to its limits in
+The desktop gets the notification as its per-agent route takes it (`message`, and `title`,
+`destination` and `watched_by` when given) plus `notification_id`, never trimmed. The inbox
+copy is the seven members of the inbox app's add (its README, "The contract, version 1"), fitted to its limits in
 `limits.py`, which count characters as code points: a title over 200 characters or a message
 over 2000 is cut to its first 199 or 1999 plus `…`; a destination over the limits is sent as
 null rather than cut; a chat id that breaks the id rule is sent as `""`. A title or destination
