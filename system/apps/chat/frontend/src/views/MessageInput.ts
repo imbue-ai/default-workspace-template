@@ -1694,6 +1694,11 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         const attachments = getComposerAttachments(chatId);
 
         messageText = "";
+        // A mention being typed went out with the text.
+        mentionDraft = null;
+        // A touch device's composer lets go of the focus as its message leaves, which closes the on-screen keyboard
+        // and gives the screen to the reply; a tap on the box brings the keyboard back for the next message.
+        if (pageDeviceClass() === "touch") messageTextareaElement?.blur();
         clearComposerAttachments(chatId);
         localStorage.removeItem(messageTextKey(chatId));
         forgetDictatedSpeech(chatId);
@@ -1975,8 +1980,10 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         }
       }
 
+      /** On a desktop, put the focus back in the box for the next message. A touch device's is left alone: the
+       *  send closed its on-screen keyboard (``prepareSend``), and focusing the box would open it again. */
       function refocusAfterSend(): void {
-        requestAnimationFrame(focusMessageTextarea);
+        if (pageDeviceClass() === "desktop") requestAnimationFrame(focusMessageTextarea);
       }
 
       async function handleStopToComposer(): Promise<void> {
@@ -2368,7 +2375,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           noteSendLeftBox(forChatId, messageId);
           stopWatchingUnconfirmedTurn(recovery);
           if (notices.get(forChatId) === shown) notices.delete(forChatId);
-          if (currentChatId === forChatId) focusMessageTextarea();
+          if (currentChatId === forChatId) refocusAfterSend();
         } catch (err) {
           dropOutgoing(forChatId, outgoingId);
           if (settleSendToChatNotYetAnAgent(forChatId, messageId, null)) {
@@ -2471,7 +2478,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           await launchForFirstSend(forChatId, choice, true, recovery.sentText);
           clearRestoredMessage(forChatId, recovery.text, recovery.attachments);
           settle();
-          if (currentChatId === forChatId) focusMessageTextarea();
+          if (currentChatId === forChatId) refocusAfterSend();
         } catch (err) {
           dropOutgoing(forChatId, outgoingId);
           shown.failure = describeLaunchFailure(err, "button");
