@@ -118,12 +118,12 @@ Good morning. Three things need you.
 **Needs you**
 1. **Reconnect GitHub.** Your sign-in expired, so new garden notes can't be published.
 2. **Turn your contacts and email review refreshes back on?** They've been off since December 4, so those pages haven't updated since.
-3. **End a leftover chat?** Part of "Drafting email reply to Brandi" is still running and holding about 630 MB of memory.
+3. **End a leftover chat?** Part of "Drafting a reply to your landlord" is still running and holding about 630 MB of memory.
 
 **Overnight**
 - All replies under your Substack notes and posts come through again. About two-thirds were being skipped.
 - Open loops and the data health check no longer flag normal mornings or switched-off jobs as problems.
-- Two Today items about Reed still point to an email that's gone. Not fixed yet; I'll try again if it changes, or now if you ask.
+- Two Today items about a dentist appointment still point to an email that's gone. Not fixed yet; I'll try again if it changes, or now if you ask.
 - Made Today, CRM, Decisions and 4 more sturdier. Nothing about how they work changed.
 
 If you want: I can clear 737 identical copies of your TODO list that piled up (110 MB).
