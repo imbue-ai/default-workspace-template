@@ -179,10 +179,32 @@ it prints the worktree's path as `worktree` in its JSON; note it as `$WT`.
   half-merged tree -- tell the user what conflicts (step 4, plain language), and
   only then redo the merge in `/home/user/workspace`
   (`git merge --allow-unrelated-histories --no-edit <the fetched sha>`) and
-  resolve it interactively with them.
+  resolve it interactively with them. Once that merge is committed, run the
+  review below with no `--worktree`.
 - **Exit 5, the merged tree does not boot**: the template broke this agent (a
   wiring mistake, or something hostile). STOP: tell the user plainly; nothing
   reached `/home/user/workspace`.
+
+**Review what the template relies on**, in the merged tree:
+
+```bash
+uv run --no-sync .agents/shared/scripts/agents_shared/review_template.py \
+    --fetched "$(git rev-parse FETCH_HEAD)" --worktree "$WT"
+```
+
+It lists the shared references the template's skills follow, with the diff of
+each one that differs here from the template's base, and the commands and
+skills the template's base has that this workspace does not, with each line of
+the template's own files that names one. For each finding:
+
+- **A shared reference that differs:** read the template's skills against this
+  workspace's version. Where a skill no longer fits it, that is a requirement
+  (step 4).
+- **A retired name with a stated replacement** (a command whose code now runs
+  under another name, a renamed skill): rewrite the use in `$WT` and commit
+  there; it lands with the merge.
+- **Any other hit:** a requirement to settle with the user (step 4). Do not
+  guess a rewrite.
 
 **Check the merge went well, in `$WT`:**
 

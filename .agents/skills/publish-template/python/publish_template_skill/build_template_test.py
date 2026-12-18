@@ -7,6 +7,7 @@ human browsing GitHub reads the generated README.
 
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -329,3 +330,65 @@ def test_an_opted_in_data_path_ships_from_the_live_workspace(tmp_path: Path) -> 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     shipped = git_at("ls-tree", "-r", "--name-only", "HEAD", cwd=worktree).splitlines()
     assert "data/demo/seed.json" in shipped
+
+
+def _publishable_skill(source: Path, linked: str) -> None:
+    """A skill of the workspace's own that follows the base's shared reference and
+    `linked`, and a shared reference of the base's."""
+    (source / ".agents/skills/digest").mkdir(parents=True)
+    (source / ".agents/skills/digest/SKILL.md").write_text(
+        "---\nname: digest\ndescription: Builds the digest.\n---\n\n"
+        f"Read `.agents/shared/references/core.md`, then `{linked}`.\n"
+    )
+    git_at("add", "-A", cwd=source)
+    git_at("commit", "-qm", "the digest skill", cwd=source)
+
+
+def _with_base_reference(root: Path) -> tuple[Path, str]:
+    return make_source_repo(
+        root, base_files={".agents/shared/references/core.md": "# Core\n"}
+    )
+
+
+@needs_scanners
+@pytest.mark.timeout(REAL_ASSEMBLY_TIMEOUT_SECONDS)
+def test_a_skill_following_a_shared_file_the_template_would_not_carry_is_refused(
+    tmp_path: Path,
+) -> None:
+    source, base_ref = _with_base_reference(tmp_path)
+    (source / ".agents/shared/references/mine.md").write_text("# Mine\n")
+    _publishable_skill(source, ".agents/shared/references/mine.md")
+    worktree = linked_worktree(source, tmp_path)
+
+    refused = _assemble(worktree, base_ref, includes=(".agents/skills/digest",))
+
+    assert refused.returncode == 8, refused.stdout + refused.stderr
+    assert ".agents/shared/references/mine.md (named by digest)" in refused.stderr
+    assert "core.md" not in refused.stderr
+
+
+@needs_scanners
+@pytest.mark.timeout(REAL_ASSEMBLY_TIMEOUT_SECONDS)
+def test_the_manifest_records_the_base_and_the_shared_files_the_skills_follow(
+    tmp_path: Path,
+) -> None:
+    source, base_ref = _with_base_reference(tmp_path)
+    (source / ".agents/shared/references/mine.md").write_text("# Mine\n")
+    _publishable_skill(source, ".agents/shared/references/mine.md")
+    worktree = linked_worktree(source, tmp_path)
+
+    completed = _assemble(
+        worktree,
+        base_ref,
+        includes=(".agents/skills/digest", ".agents/shared/references/mine.md"),
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    base = tomllib.loads((worktree / "template.toml").read_text())["base"]
+    assert base == {
+        "commit": git_at("rev-parse", base_ref, cwd=source),
+        "shared_references": [
+            ".agents/shared/references/core.md",
+            ".agents/shared/references/mine.md",
+        ],
+    }

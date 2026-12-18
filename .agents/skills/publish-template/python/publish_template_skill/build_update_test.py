@@ -7,6 +7,7 @@ the approved changes over it.
 """
 
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -171,3 +172,88 @@ def test_an_update_refuses_to_run_outside_a_throwaway_worktree(tmp_path: Path) -
     assert completed.returncode == 2, completed.stdout + completed.stderr
     assert "MAIN worktree" in completed.stderr
     assert (source / "data/important.db").read_text() == "PRECIOUS USER DATA"
+
+
+_PUBLISHED_TOML = """format = "v2"
+
+[template]
+slug = "digest"
+title = "Digest"
+description = "A digest."
+thumbnail = "template.svg"
+version = "v1"
+
+[recipe]
+include = [".agents/skills/digest"]
+"""
+
+
+def _published_skill_and_its_tip(root: Path, linked: str) -> tuple[Path, str, Path]:
+    """A template that published one skill (with no `[base]` record, as before the
+    crawl), and a workspace whose skill now also follows `linked`."""
+    source, base_ref = make_source_repo(
+        root, base_files={".agents/shared/references/core.md": "# Core\n"}
+    )
+    skill = source / ".agents/skills/digest/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    front = "---\nname: digest\ndescription: Builds the digest.\n---\n\n"
+    skill.write_text(front + "Read `.agents/shared/references/core.md`.\n")
+    git_at("add", "-A", cwd=source)
+    git_at("commit", "-qm", "the digest skill", cwd=source)
+    workspace_head = git_at("rev-parse", "HEAD", cwd=source)
+
+    git_at("checkout", "-q", "-b", "published", base_ref, cwd=source)
+    git_at("checkout", "-q", workspace_head, "--", ".agents/skills/digest", cwd=source)
+    (source / "template.toml").write_text(_PUBLISHED_TOML)
+    git_at("add", "-A", cwd=source)
+    git_at("commit", "-qm", "template: digest", cwd=source)
+    published_tip = git_at("rev-parse", "HEAD", cwd=source)
+    bundle = root / "published-tip.bundle"
+    git_at("bundle", "create", "-q", str(bundle), "published", cwd=source)
+    git_at("checkout", "-q", "-", cwd=source)
+
+    skill.write_text(front + f"Read `.agents/shared/references/core.md` and `{linked}`.\n")
+    git_at("add", "-A", cwd=source)
+    git_at("commit", "-qm", "the skill follows more", cwd=source)
+    return source, published_tip, bundle
+
+
+@needs_scanners
+@pytest.mark.timeout(REAL_ASSEMBLY_TIMEOUT_SECONDS)
+def test_an_update_records_the_base_and_the_shared_files_its_skills_follow(
+    tmp_path: Path,
+) -> None:
+    source, published_tip, bundle = _published_skill_and_its_tip(
+        tmp_path, ".agents/shared/references/core.md#Steps"
+    )
+    worktree = linked_worktree(source, tmp_path)
+
+    completed = _update(
+        worktree, published_tip, bundle, "M\t.agents/skills/digest/SKILL.md\n"
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    manifest = tomllib.loads((worktree / "template.toml").read_text())
+    assert manifest["base"] == {
+        "commit": git_at("rev-parse", f"{published_tip}^", cwd=worktree),
+        "shared_references": [".agents/shared/references/core.md"],
+    }
+    assert manifest["recipe"] == {"include": [".agents/skills/digest"]}
+
+
+@needs_scanners
+@pytest.mark.timeout(REAL_ASSEMBLY_TIMEOUT_SECONDS)
+def test_an_update_whose_skill_follows_a_shared_file_nobody_ships_is_refused(
+    tmp_path: Path,
+) -> None:
+    source, published_tip, bundle = _published_skill_and_its_tip(
+        tmp_path, ".agents/shared/references/only-here.md"
+    )
+    worktree = linked_worktree(source, tmp_path)
+
+    completed = _update(
+        worktree, published_tip, bundle, "M\t.agents/skills/digest/SKILL.md\n"
+    )
+
+    assert completed.returncode == 8, completed.stdout + completed.stderr
+    assert ".agents/shared/references/only-here.md (named by digest)" in completed.stderr

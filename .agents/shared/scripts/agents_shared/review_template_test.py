@@ -1,0 +1,156 @@
+"""What ``review_template.py`` tells an adopting agent about a template from an older release.
+
+The fixture is the case the report exists for: a template published on one template
+release, adopted by a workspace on a later one that changed a shared reference the
+template's skill follows, renamed a command it runs and renamed a skill it invokes.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+_SKILL = ".agents/skills/digest/SKILL.md"
+_CORE = ".agents/shared/references/core.md"
+
+
+def _env() -> dict[str, str]:
+    return {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_SYSTEM": os.devnull,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "t@example.invalid",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "t@example.invalid",
+    }
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=_env(),
+    ).stdout.strip()
+
+
+def _commit(repo: Path, files: dict[str, str], message: str) -> str:
+    for relative, text in files.items():
+        path = repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", message)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _releases(root: Path) -> tuple[Path, str]:
+    """The template repo at release one; returns (repo, release one)."""
+    upstream = root / "upstream"
+    upstream.mkdir()
+    _git(upstream, "init", "-q", "-b", "main")
+    release_one = _commit(
+        upstream,
+        {
+            "pyproject.toml": '[project]\nname = "tools"\n\n[project.scripts]\n'
+            'old-cmd = "tools.digest:main"\n',
+            _CORE: "# Core\n\nRun the digest weekly.\n",
+            ".agents/skills/old-skill/SKILL.md": "---\nname: old-skill\n---\n",
+        },
+        "Template release one",
+    )
+    return upstream, release_one
+
+
+def _template_on(root: Path, upstream: Path, release_one: str, *, records_base: bool) -> Path:
+    template = root / "template"
+    _git(root, "clone", "-q", str(upstream), str(template))
+    files = {
+        _SKILL: "---\nname: digest\n---\n\n"
+        f"Read `{_CORE}`, run `old-cmd`, then hand over to the `old-skill` skill.\n",
+    }
+    if records_base:
+        files["template.toml"] = (
+            f'[base]\ncommit = "{release_one}"\nshared_references = ["{_CORE}"]\n'
+        )
+    _commit(template, files, "template: digest")
+    return template
+
+
+def _workspace_on_release_two(root: Path, upstream: Path) -> Path:
+    _git(upstream, "mv", ".agents/skills/old-skill", ".agents/skills/new-skill")
+    _commit(
+        upstream,
+        {
+            "pyproject.toml": '[project]\nname = "tools"\n\n[project.scripts]\n'
+            'new-cmd = "tools.digest:main"\n',
+            _CORE: "# Core\n\nRun the digest daily.\n",
+        },
+        "Template release two",
+    )
+    workspace = root / "workspace"
+    _git(root, "clone", "-q", str(upstream), str(workspace))
+    _commit(workspace, {"notes.md": "mine\n"}, "Initial workspace commit")
+    return workspace
+
+
+def _review(workspace: Path, template: Path) -> str:
+    _git(workspace, "fetch", "-q", str(template), "main")
+    fetched = _git(workspace, "rev-parse", "FETCH_HEAD")
+
+    def run(module: str, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", module, *args],
+            cwd=workspace,
+            capture_output=True,
+            text=True,
+            env=_env(),
+        )
+
+    trial = run("agents_shared.merge_template", "trial", "--fetched", fetched)
+    assert trial.returncode == 0, trial.stderr
+    review = run(
+        "agents_shared.review_template",
+        "--fetched",
+        fetched,
+        "--worktree",
+        json.loads(trial.stdout)["worktree"],
+    )
+    assert review.returncode == 0, review.stderr
+    return review.stdout
+
+
+def test_the_review_shows_what_changed_under_the_template_and_where_it_uses_retired_names(
+    tmp_path: Path,
+) -> None:
+    upstream, release_one = _releases(tmp_path)
+    template = _template_on(tmp_path, upstream, release_one, records_base=True)
+    workspace = _workspace_on_release_two(tmp_path, upstream)
+
+    report = _review(workspace, template)
+
+    assert f"Template base: {release_one} (from the template's manifest)" in report
+    assert f"- {_CORE}: differs here" in report
+    assert "-Run the digest weekly.\n+Run the digest daily." in report
+    assert "- command `old-cmd` (pyproject.toml); the same code runs as new-cmd" in report
+    assert "- skill `old-skill`, renamed `new-skill`" in report
+    assert f"- `old-cmd` at {_SKILL}:5:" in report
+    assert f"- `old-skill` at {_SKILL}:5:" in report
+
+
+def test_a_template_published_before_the_record_is_reviewed_from_its_history(
+    tmp_path: Path,
+) -> None:
+    upstream, release_one = _releases(tmp_path)
+    template = _template_on(tmp_path, upstream, release_one, records_base=False)
+    workspace = _workspace_on_release_two(tmp_path, upstream)
+
+    report = _review(workspace, template)
+
+    assert f"Template base: {release_one} (from the template's published history)" in report
+    assert "listed by a crawl of the template's skills" in report
+    assert f"- {_CORE}: differs here" in report
+    assert f"- `old-cmd` at {_SKILL}:5:" in report

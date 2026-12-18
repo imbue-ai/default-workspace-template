@@ -19,8 +19,10 @@ are read out of it, and that is all. The steps run against the worktree:
    a directory into one of the same name, which nests it);
 4. scan the staged content for secrets with `scripts/scan_secrets.sh`, a hard gate with no
    fallback scanner;
-5. generate `template.md`, `template.toml`, a placeholder `template.svg` and the README,
-   and give the snapshot its empty version history;
+5. check every shared file a published skill follows is in the tree, and generate
+   `template.md`, `template.toml` (recording the base and those files in `[base]`), a
+   placeholder `template.svg` and the README, and give the snapshot its empty version
+   history;
 6. check the base boots, through the supervisor library and never `supervisord -t`
    (which launches the daemon);
 7. validate the generated manifest, and commit the tree as one commit parented on the base.
@@ -37,7 +39,8 @@ or failed; 2 = usage error, or refused to run outside a throwaway linked worktre
 3 = nothing to publish beyond the base; 4 = boot smoke-check failed; 5 = --base-ref does
 not resolve to a bootable template tree, or carries the workspace's own history; 6 = the
 generated manifest failed validation, or the secrets check failed; 7 = the snapshot's
-empty version history could not be prepared or staged.
+empty version history could not be prepared or staged; 8 = a published skill follows a
+shared file under .agents/shared/ that the snapshot would not carry.
 """
 
 import argparse
@@ -53,6 +56,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from agents_shared.skill_checks import SkillTree, shared_references, skill_dirs
 from agents_shared.supervisord_boot_check import realizes_programs
 
 from publish_template_skill.snapshot_ledger import LEDGER_PATH, write_starter
@@ -311,6 +315,58 @@ def has_changes_beyond(repo: Path, base_ref: str) -> bool:
         ".",
         f":(exclude){LEDGER_PATH}",
     )
+
+
+def _covers(include: str, path: str) -> bool:
+    include = include.rstrip("/")
+    return (
+        path == include
+        or path.startswith(f"{include}/")
+        or include.startswith(f"{path}/")
+    )
+
+
+def published_skill_dirs(repo: Path, include_paths: Sequence[str]) -> list[Path]:
+    """The skills the include set publishes: by their entry in the skills directory, or
+    by where an app's link to one leads."""
+    published = []
+    for skill_dir in skill_dirs(repo):
+        entry = skill_dir.relative_to(repo).as_posix()
+        real = skill_dir.resolve().relative_to(repo).as_posix()
+        if any(_covers(include, path) for include in include_paths for path in (entry, real)):
+            published.append(skill_dir)
+    return published
+
+
+def crawl_shared_references(repo: Path, skill_dirs_published: Sequence[Path]) -> list[str]:
+    """The shared references the published skills follow, which the snapshot must carry.
+
+    A skill reaches into `.agents/shared/`, and a workspace created from the template
+    holds only what the snapshot holds there: the base's built-ins and what the publish
+    includes. A shared file the skills name that the assembled tree lacks would work for
+    the publisher and break for everyone else, so the build refuses it. The markdown the
+    skills follow is listed for the adopting agent, which diffs each file against its own.
+    """
+    tree = SkillTree(repo)
+    reached: set[str] = set()
+    missing: dict[str, set[str]] = {}
+    for skill_dir in skill_dirs_published:
+        found = shared_references(skill_dir, tree)
+        reached.update(path for path in found.reached if path.endswith(".md"))
+        for path in found.missing:
+            missing.setdefault(path, set()).add(skill_dir.name)
+    if missing:
+        raise AssemblyError(
+            8,
+            "build_template: a published skill follows a shared file the template does not "
+            "carry (it is neither in the base nor in the include set):",
+            *(
+                f"  {path} (named by {', '.join(sorted(skills))})"
+                for path, skills in sorted(missing.items())
+            ),
+            "build_template: include the file, or change the skill so it does not need it",
+        )
+    return sorted(reached)
 
 
 def _yaml_scalar(value: str) -> str:
@@ -665,6 +721,9 @@ def assemble(request: AssemblyRequest, repo: Path, live: Path | None) -> None:
                 "beyond the base",
             )
 
+        shared = crawl_shared_references(
+            repo, published_skill_dirs(repo, request.include_paths)
+        )
         description = request.description or f"A shareable snapshot of {request.title}."
         requires_secret_lines = tools / "requires-secret-lines.md"
         manifest_args = [
@@ -703,6 +762,9 @@ def assemble(request: AssemblyRequest, repo: Path, live: Path | None) -> None:
             str(data_source),
             "--secret-lines-output",
             str(requires_secret_lines),
+            "--base-commit",
+            _git(repo, "rev-parse", f"{request.base_ref}^{{commit}}"),
+            *(arg for path in shared for arg in ("--shared-reference", path)),
         ]
         if write_template_manifest(manifest_args) != 0:
             raise AssemblyError(

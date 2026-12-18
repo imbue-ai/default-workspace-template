@@ -1,0 +1,1 @@
+The template manifest schema has an optional `[base]` table: the commit a template was published on and the shared references its skills follow. The publish gate fails a manifest that lists a shared reference the snapshot does not carry.

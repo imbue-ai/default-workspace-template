@@ -843,3 +843,27 @@ def test_an_unparseable_included_program_is_reported_rather_than_raised(
 
     assert len(problems) == 1
     assert "widget.conf" in problems[0]
+
+
+_SHARED_REFERENCE = ".agents/shared/references/apps/code.md"
+_TOML_WITH_BASE = _MINIMAL_TOML.replace(
+    "[recipe]",
+    f'[base]\ncommit = "{"a" * 40}"\nshared_references = ["{_SHARED_REFERENCE}"]\n\n[recipe]',
+)
+
+
+def test_a_listed_shared_reference_must_ship_in_the_snapshot(tmp_path: Path) -> None:
+    """A published skill that follows a shared file the snapshot lacks breaks for
+    every workspace created from the template, while working for its publisher."""
+    _write_tree(tmp_path, toml_text=_TOML_WITH_BASE)
+
+    assert any(
+        _SHARED_REFERENCE in problem and "not in the tree" in problem
+        for problem in validate_template_tree(tmp_path)
+    )
+
+    reference = tmp_path / _SHARED_REFERENCE
+    reference.parent.mkdir(parents=True)
+    reference.write_text("# Code\n")
+    assert validate_template_tree(tmp_path) == ()
+    assert load_template_manifest(tmp_path / MANIFEST_TOML_NAME).base is not None

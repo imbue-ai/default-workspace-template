@@ -335,7 +335,7 @@ Every tool call a skill asks for costs a model turn: the model takes in its whol
 - **How many built-ins fail the non-size checks.** Unknown until the validator exists. It sets how many exemptions the foundations PR stamps.
 - **`imbue-studio` as third-party.** `test_python_launch_rules.py` and `test_skill_mngr_references.py` name it. Confirm nothing relies on it being checked.
 - **A harden worker that catches up mid-pass.** A worker launched before the update follows its own worktree's copy, which is safe. One that merges the new HEAD mid-pass loses the path its task file names.
-- **Retired names for templates published before the publish crawl.** They record no dwt commit, so adoption has no base to diff from.
+- **Retired names for templates published before the publish crawl.** Resolved: such a template (and one in the older format, with no `template.toml`) records no base, so adoption reads it from the published history, as the newest first-parent commit under the `template:` snapshot commits, and finds the shared references by crawling the template's own skills in the merged tree. The recorded `[base]` table is preferred when present, since the publish build checked it.
 - **The version floor.** Deferred until 0.10.0 is stable. The choice then is a two-hop update or staging the target's launcher.
 - **`migrate-workspace` has no behavioural check.** Accepted for now.
 - **What a transcript step's timestamp marks.** Whether it is the start or the end of an inference decides how a reply's time splits between the model and the tools. Not yet checked.

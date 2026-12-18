@@ -79,11 +79,17 @@ def git_at(*args: str, cwd: Path) -> str:
     return git(cwd, *args)
 
 
-def make_source_repo(root: Path, *, has_base_ledger: bool = True) -> tuple[Path, str]:
+def make_source_repo(
+    root: Path,
+    *,
+    has_base_ledger: bool = True,
+    base_files: dict[str, str] | None = None,
+) -> tuple[Path, str]:
     """A minimal bootable workspace with one app to publish; returns (repo, base).
 
     The template is its own commit with bootstrap's `Initial workspace commit`
-    on top, as in a real workspace; that marker is the base.
+    on top, as in a real workspace; that marker is the base. `base_files` are
+    more files the template holds.
     """
     source = root / "source"
     source.mkdir()
@@ -108,6 +114,9 @@ def make_source_repo(root: Path, *, has_base_ledger: bool = True) -> tuple[Path,
     for name in ("__init__.py", "update_ledger.py", "update_runtime.py"):
         shutil.copy(REPO_ROOT / ledger_package / name, source / ledger_package)
     (source / ".gitignore").write_text("data/*\n")
+    for relative, text in (base_files or {}).items():
+        (source / relative).parent.mkdir(parents=True, exist_ok=True)
+        (source / relative).write_text(text)
     git(source, "add", "-A")
     git(source, "commit", "-qm", "Template release one")
     git(source, "commit", "-q", "--allow-empty", "-m", "Initial workspace commit")
