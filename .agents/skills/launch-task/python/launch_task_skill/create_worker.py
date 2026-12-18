@@ -1380,8 +1380,8 @@ def _may_be_archived(record: Mapping[str, object] | None) -> bool:
 
 
 def _is_running_unarchived(chat_id: str, runner: Runner) -> bool:
-    """Whether the chat app's own agent list shows the chat's current agent in a turn or waiting for one,
-    with no ``archived_at`` label.
+    """Whether the chat app's own agent list shows the chat's current agent in a turn, waiting for one or being
+    created, with no ``archived_at`` label.
 
     The label is set only on an agent that was stopped, so one still running has none to blank and needs no
     ``mngr list`` to say so. The app learns of a stop at once and of the label later, so its word is taken
@@ -1427,8 +1427,9 @@ _IDLE_STATES = ("WAITING", _STOPPED_STATE)
 # The states in which an agent is still a live piece of work: RUNNING is
 # mid-turn, WAITING has ended a turn but is still a resumable agent its own
 # lead may be about to answer (a ``gate`` report round trip looks exactly like
-# this). Either one, in a *child*, means its parent is not finished.
-_LIVE_CHILD_STATES = ("RUNNING", "RUNNING_BACKGROUND", "WAITING")
+# this), and STARTING is still being created. Any one, in a *child*, means its
+# parent is not finished.
+_LIVE_CHILD_STATES = ("RUNNING", "RUNNING_BACKGROUND", "WAITING", "STARTING")
 
 
 # Labels ``launch`` stamps on every worker it creates.
@@ -1663,7 +1664,7 @@ def _worker_is_idle(
 
     ``mngr create`` lists the worker's agent before it has provisioned and started
     it, and ``launch`` sends the task only after that, so until then the agent
-    reads STOPPED or WAITING without having done anything. An ``await`` armed
+    reads STARTING or WAITING without having done anything. An ``await`` armed
     while ``launch`` still runs would take that for a worker that went idle
     without reporting. So the worker is idle only once the task file's
     ``task_sent_to``, which ``launch`` stamps after the send, names the worker's
@@ -1682,7 +1683,7 @@ def _worker_is_idle(
     that would abandon a perfectly healthy nested dispatch with
     ``_AWAIT_IDLE_RC``. So a worker with a live child is never idle: any agent
     whose ``lead_agent`` names this worker's chat (``_lead_chat_ids``) whose
-    state is RUNNING or WAITING and which has no pending OOM shed keeps its
+    state is in ``_LIVE_CHILD_STATES`` and which has no pending OOM shed keeps its
     parent counted as busy.
 
     The shed check is what keeps that from becoming a hang in the other

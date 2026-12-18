@@ -3,8 +3,8 @@ markers say.
 
 The chat app is the authority: it also knows a turn the observe stream has not caught up with, and a turn that is
 closing. Without it, an agent is busy when mngr says it is running a turn or waiting on its background work, or a
-marker names a live task of its chat, which is what the chat app reads too; one mngr could not observe counts as
-busy, since nothing says it is not.
+marker names a live task of its chat, which is what the chat app reads too; one mngr is still creating counts as
+busy, and so does one mngr could not observe, since nothing says it is not.
 """
 
 import subprocess
@@ -37,7 +37,13 @@ _IN_A_TURN_STATES: Final[frozenset[str]] = frozenset({"RUNNING", "RUNNING_UNKNOW
 _WAITING_ON_BACKGROUND_STATE: Final[str] = "RUNNING_BACKGROUND"
 # The lifecycle state of an agent mngr could not observe, which says nothing either way.
 _UNOBSERVED_STATE: Final[str] = "UNKNOWN"
-_BUSY_STATES: Final[frozenset[str]] = _IN_A_TURN_STATES | {_WAITING_ON_BACKGROUND_STATE, _UNOBSERVED_STATE}
+# The lifecycle state of an agent a `mngr create` has not started yet.
+_BEING_CREATED_STATE: Final[str] = "STARTING"
+_BUSY_STATES: Final[frozenset[str]] = _IN_A_TURN_STATES | {
+    _WAITING_ON_BACKGROUND_STATE,
+    _UNOBSERVED_STATE,
+    _BEING_CREATED_STATE,
+}
 _MNGR_LIST_ARGV: Final[tuple[str, ...]] = (
     "uv",
     "run",

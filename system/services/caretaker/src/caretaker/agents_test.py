@@ -61,6 +61,8 @@ def test_without_the_chat_app_mngr_and_the_markers_say_who_is_at_work(
             mngr_agent("agent-foreign", "foreign", "RUNNING_UNKNOWN_AGENT_TYPE", {}),
             # mngr could not observe it, so nothing says it is idle.
             mngr_agent("agent-unseen", "unseen", "UNKNOWN", {}),
+            # mngr is still creating it.
+            mngr_agent("agent-new", "new", "STARTING", {}),
             # A later agent of a chat whose run_in_background task is still going.
             mngr_agent("agent-later", "digest", "WAITING", {"chat_id": "agent-digest"}),
             mngr_agent("agent-w1", "crystallize-news", "STOPPED", {"archived_at": "2026-12-10T03:00:00+00:00"}),
@@ -93,6 +95,7 @@ def test_without_the_chat_app_mngr_and_the_markers_say_who_is_at_work(
         "inbox": (True, False),
         "foreign": (True, False),
         "unseen": (True, False),
+        "new": (True, False),
         "digest": (True, False),
         "crystallize-news": (False, True),
         "update-news": (False, False),
