@@ -40,7 +40,7 @@ from app_manifest.npm_workspace import NPM_ROOT
 from app_manifest.npm_workspace import NPM_ROOT_MANIFEST
 from app_manifest.primitives import RepoRelativePath
 from app_manifest.primitives import is_path_covered_by
-from app_manifest.registry import SHELL_MODULE_PATHS
+from app_manifest.registry import SHELL_STATIC_FILE_PATHS
 from app_manifest.scope import LOCKFILE
 from app_manifest.scope import LoadedManifest
 from app_manifest.scope import PassScope
@@ -67,6 +67,7 @@ from app_manifest.workspace_graph import read_own_root_units
 from app_manifest.workspace_graph import read_python_members
 from app_manifest.workspace_graph import read_root_dependencies
 from app_manifest.workspace_graph import read_root_ignored_directories
+from app_manifest.workspace_graph import read_shell_build_packages
 from app_manifest.workspace_graph import read_user_package_members
 from app_manifest.workspace_graph import read_user_packages
 from imbue.imbue_common.enums import LowerCaseStrEnum
@@ -277,7 +278,10 @@ class RepoLayout(FrozenModel):
         description="Each user app's record and each link to a skill one carries, with that app's directory"
     )
     has_shell_modules: bool = Field(
-        description="Whether the tree holds the shell's built modules that every app's pages import"
+        description="Whether the tree holds the shell's built modules and page kit, which every app's pages load"
+    )
+    shell_build_packages: frozenset[str] = Field(
+        description="The packages (members and user packages) whose tests declare they need the shell's build"
     )
 
 
@@ -465,6 +469,7 @@ def load_repo_layout(repo_root: Path) -> RepoLayout:
         )
     )
     root_dependencies = read_root_dependencies(repo_root)
+    user_package_members = read_user_package_members(repo_root, user_packages)
     return RepoLayout(
         repo_root=repo_root,
         tracked_files=tracked_files,
@@ -472,7 +477,7 @@ def load_repo_layout(repo_root: Path) -> RepoLayout:
         own_root_units=own_root_units,
         coverage_measured_units=read_coverage_measured_units(repo_root, own_root_units),
         python_members=python_members,
-        user_package_members=read_user_package_members(repo_root, user_packages),
+        user_package_members=user_package_members,
         root_dependent_members=frozenset(
             str(member.directory) for member in python_members if member.name in root_dependencies
         ),
@@ -480,7 +485,8 @@ def load_repo_layout(repo_root: Path) -> RepoLayout:
         manifests=manifests,
         wiring_owners=_wiring_owners(repo_root, manifests),
         user_app_files=_user_app_files(repo_root, manifests),
-        has_shell_modules=all((repo_root / path).is_file() for path in SHELL_MODULE_PATHS),
+        has_shell_modules=all((repo_root / path).is_file() for path in SHELL_STATIC_FILE_PATHS),
+        shell_build_packages=read_shell_build_packages(repo_root, (*python_members, *user_package_members)),
     )
 
 
@@ -1128,11 +1134,10 @@ def _browser_run_reasons(
     """The reasons of every run that may drive a browser, which needs the bundles built first:
     a run of an own-root suite with an npm package beneath it that includes its browser-marked
     tests, or one of its files named on their own (those tests skip, rather than fail, when the
-    bundles are missing). When the tree lacks the shell's built modules, as a fresh worktree
-    does, also every root-collected run of an app, every run of a user-built app (a user
-    package under ``system/apps``), and the full root suite: an app's pages import those
-    modules, so a browser test of its real right-click menu needs them built
-    (``app_manifest.testing.serving_built_shell_modules``)."""
+    bundles are missing). When the tree lacks the shell's built modules or page kit, as a fresh
+    worktree does, also every run of a package that declares its tests need them
+    (``layout.shell_build_packages``: a browser test of an app's real right-click menu or page
+    kit, through ``app_manifest.testing.serving_built_shell_modules``), and the full root suite."""
     runs_browser = [
         request
         for request in requests
@@ -1142,18 +1147,20 @@ def _browser_run_reasons(
     ]
     if layout.has_shell_modules:
         return _unique_reasons(runs_browser)
-    user_app_directories = {
-        str(member.directory)
-        for member in layout.user_package_members
-        if is_path_covered_by(_APPS_DIRECTORY, member.directory)
-    }
-    app_runs = [
-        request
-        for request in requests
-        if (request.root == ROOT_DIRECTORY and is_path_covered_by(_APPS_DIRECTORY, request.group))
-        or request.root in user_app_directories
-    ]
-    return tuple(dict.fromkeys((*_unique_reasons([*runs_browser, *app_runs]), *full_root_reasons)))
+    shell_build_runs = [request for request in requests if _runs_shell_build_tests(layout, request)]
+    return tuple(dict.fromkeys((*_unique_reasons([*runs_browser, *shell_build_runs]), *full_root_reasons)))
+
+
+def _runs_shell_build_tests(layout: RepoLayout, request: _PytestRequest) -> bool:
+    """Whether ``request`` runs tests of a package that declares they need the shell's build: its
+    files, or its group's directory, are inside such a package, or such a package is inside its group
+    (a skill's suite holds the package under its ``python/``)."""
+    scopes = request.test_files if request.test_files is not None else (request.group,)
+    return any(
+        is_path_covered_by(package, scope) or is_path_covered_by(scope, package)
+        for package in layout.shell_build_packages
+        for scope in scopes
+    )
 
 
 def select_tests(

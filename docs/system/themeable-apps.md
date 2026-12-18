@@ -27,10 +27,9 @@ instead, and the shell treats the app as not wearing the theme.
 
 The page reaches both on its own origin, never the shell's:
 
-- `/_static/workspace_theme.js`, the page kit's script, which the shell builds at
-  `system/apps/system_interface/imbue/system_interface/static/_static/workspace_theme.js`. An app
-  the `build-app` skill made already serves the shell's modules from that folder: add
-  `"workspace_theme.js"` to its `SHELL_STATIC_MODULE_NAMES`.
+- `/_static/workspace_theme.js`, the page kit's script, which the shell builds. An app on the
+  app SDK already serves it: `register_shell_module_routes(app)` from
+  `imbue.app_sdk.shell_modules` fetches the page kit from the shell beside the app contract.
 - `/_static/themes/`, the theme files the kit loads: call
   `register_workspace_theme_route(app)` from `workspace_themes.flask_routes`, and add
   `**THEME_STATIC_ROUTE_TABLE` from the same module to the app's `ROUTE_TABLE`.

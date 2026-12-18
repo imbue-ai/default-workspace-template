@@ -3,8 +3,8 @@
 The page is the frontend's built document (``static/index.html``); its bundle is served under ``/assets``. The
 catalog route answers the freshest copy the store holds, with each drawing and app icon resolved to a URL
 (``catalog`` is null when no catalog URL is configured, and a 503 says nothing could be loaded). The contract module
-the page speaks to the shell with is the shell's build output, served from this origin (desktop-interface
-contracts.md section 7).
+the page speaks to the shell with is fetched from the running shell by the app SDK and served from this origin
+(desktop-interface contracts.md section 7).
 """
 
 from pathlib import Path
@@ -14,7 +14,6 @@ from typing import assert_never
 from flask import Blueprint
 from flask import Flask
 from flask import Response
-from flask import send_file
 from flask import send_from_directory
 from flask.typing import ResponseReturnValue
 from pydantic import Field
@@ -24,7 +23,6 @@ from workspace_themes.flask_routes import register_workspace_theme_route
 
 from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.content_security_policy import url_origin
-from app_manifest.registry import APP_CONTRACT_ROUTE
 from getting_started.template_catalog import CatalogDocument
 from getting_started.template_catalog import TemplateCatalogAvailability
 from getting_started.template_catalog import TemplateCatalogStore
@@ -37,6 +35,8 @@ from imbue.app_sdk.api_schema import register_api_schema_route
 from imbue.app_sdk.request_guard import install_request_guard
 from imbue.app_sdk.routes import error_response
 from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.shell_modules import SHELL_MODULE_ROUTE_KEY
+from imbue.app_sdk.shell_modules import register_shell_module_routes
 from imbue.imbue_common.frozen_model import FrozenModel
 
 BLUEPRINT_NAME: Final[str] = "getting_started_pages"
@@ -82,21 +82,23 @@ ROUTE_TABLE: RouteTable = {
     ("GET", "/assets/{filename}"): SchemalessRoute(reason="one file of the page's built bundle"),
     ("GET", HEALTH_PATH): RouteModels(response_model=HealthResponse),
     ("GET", TEMPLATES_CATALOG_PATH): RouteModels(response_model=TemplatesCatalogResponse),
-    ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(reason="the app contract module, a JavaScript file"),
+    SHELL_MODULE_ROUTE_KEY: SchemalessRoute(reason="a browser-side file the shell builds"),
     **THEME_STATIC_ROUTE_TABLE,
 }
 
 
-def build_pages_app(static_directory: Path, catalog: TemplateCatalogStore, contract_path: Path) -> Flask:
+def build_pages_app(static_directory: Path, catalog: TemplateCatalogStore) -> Flask:
     """The pages as the one Flask app the app serves: the request guard every app installs ahead of its routes
-    (``imbue.app_sdk.request_guard``), then the blueprint ``build_pages_blueprint`` builds from the same arguments."""
+    (``imbue.app_sdk.request_guard``), then the blueprint ``build_pages_blueprint`` builds from the same arguments,
+    and the shell's browser-side files under ``/_static/``, which the app SDK fetches from the shell."""
     app = Flask(__name__, static_folder=None)
     install_request_guard(app, exempt_rules=frozenset())
-    app.register_blueprint(build_pages_blueprint(static_directory, catalog, contract_path))
+    app.register_blueprint(build_pages_blueprint(static_directory, catalog))
+    register_shell_module_routes(app)
     return app
 
 
-def build_pages_blueprint(static_directory: Path, catalog: TemplateCatalogStore, contract_path: Path) -> Blueprint:
+def build_pages_blueprint(static_directory: Path, catalog: TemplateCatalogStore) -> Blueprint:
     blueprint = Blueprint(BLUEPRINT_NAME, __name__)
     register_api_schema_route(
         blueprint,
@@ -160,15 +162,5 @@ def build_pages_blueprint(static_directory: Path, catalog: TemplateCatalogStore,
                 )
             case _ as unreachable:
                 assert_never(unreachable)
-
-    @blueprint.get(APP_CONTRACT_ROUTE)
-    def app_contract() -> ResponseReturnValue:
-        """The app contract module: how the page talks to the shell framing it."""
-        if not contract_path.is_file():
-            return error_response(
-                f"the workspace shell's frontend is not built: {contract_path} is missing", HTTP_NOT_FOUND
-            )
-        # Flask resolves a relative path against the app's own directory, not the cwd the path names.
-        return send_file(contract_path.absolute(), mimetype="text/javascript")
 
     return blueprint

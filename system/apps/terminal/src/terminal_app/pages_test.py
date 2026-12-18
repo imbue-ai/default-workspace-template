@@ -3,13 +3,14 @@ import re
 from pathlib import Path
 
 import pytest
-from app_manifest.testing import assert_document_policy_admits_page
+from app_manifest.testing import assert_document_policy_admits_page, serving_shell_files
 from flask.testing import FlaskClient
 from imbue.app_sdk.app_testing import (
     CROSS_SITE_FETCH_HEADERS,
     assert_api_schema_describes_app,
     assert_request_guard_refuses_unknown_provenance,
 )
+from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 from workspace_themes.contract import STANDARD_THEME_ID, TERMINAL_TOKENS
 
 from terminal_app.pages import (
@@ -89,9 +90,7 @@ def test_an_unregistered_pty_leaves_the_label_empty(
     session_source: TmuxSessionSource, fake_tmux: FakeTmux, tmp_path: Path
 ) -> None:
     registry_path = write_registry_labels(tmp_path / "apps.toml", {})
-    client = build_pages_test_client(
-        session_source, registry_path, tmp_path / "app_contract.js", []
-    )
+    client = build_pages_test_client(session_source, registry_path, [])
     fake_tmux.set_sessions([make_tmux_session("terminal-3", "$3")])
 
     page = client.get("/?session=terminal-3")
@@ -288,9 +287,13 @@ def test_a_window_closed_post_of_another_shape_is_refused_and_brings_no_sweep(
 
 
 def test_the_app_contract_module_is_served_from_the_terminals_own_origin(
-    pages_client: FlaskClient,
+    pages_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    response = pages_client.get("/_static/app_contract.js")
+    with serving_shell_files(
+        {"/_static/app_contract.js": TEST_APP_CONTRACT_SOURCE.encode()}
+    ) as shell_url:
+        monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, shell_url)
+        response = pages_client.get("/_static/app_contract.js")
 
     assert response.status_code == 200
     assert response.mimetype == "text/javascript"
@@ -341,22 +344,6 @@ def test_a_framed_wrapper_holds_its_first_pointing_of_the_pty_until_the_shells_h
     assert "}, HANDSHAKE_GRACE_MS);" in wrapper
     # The first handshake points the held frame even when it says the window is not viewed.
     assert "if (next === isViewing && !isFirstWord) return;" in wrapper
-
-
-def test_a_missing_app_contract_module_says_the_shell_is_not_built(
-    session_source: TmuxSessionSource, tmp_path: Path
-) -> None:
-    client = build_pages_test_client(
-        session_source,
-        tmp_path / "apps.toml",
-        tmp_path / "missing" / "app_contract.js",
-        [],
-    )
-
-    response = client.get("/_static/app_contract.js")
-
-    assert response.status_code == 404
-    assert "not built" in response.get_json()["detail"]
 
 
 def test_render_page_keeps_a_script_closer_out_of_the_config_and_escapes_the_title() -> (

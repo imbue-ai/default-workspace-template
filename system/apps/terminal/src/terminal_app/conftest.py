@@ -16,7 +16,6 @@ from terminal_app.store import JsonTerminalSessionStore
 from terminal_app.testing import (
     DEFAULT_TEST_WORKDIR,
     ENV_FAKE_TMUX_DIR,
-    TEST_APP_CONTRACT_SOURCE,
     TEST_PTY_LABEL,
     TEST_SESSION_COMMAND,
     FakeTmux,
@@ -71,11 +70,9 @@ def window_closed_posts() -> list[TmuxSessionName | None]:
 
 @pytest.fixture
 def pages_client(session_source: TmuxSessionSource, tmp_path: Path, window_closed_posts: list[TmuxSessionName | None]) -> FlaskClient:
-    """A test client over the wrapper pages, with the pty registered and a built contract module to serve."""
+    """A test client over the wrapper pages, with the pty registered."""
     registry_path = write_registry_labels(tmp_path / "apps.toml", {"terminal-pty": TEST_PTY_LABEL})
-    contract_path = tmp_path / "app_contract.js"
-    contract_path.write_text(TEST_APP_CONTRACT_SOURCE)
-    return build_pages_test_client(session_source, registry_path, contract_path, window_closed_posts)
+    return build_pages_test_client(session_source, registry_path, window_closed_posts)
 
 
 @pytest.fixture

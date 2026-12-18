@@ -3,7 +3,6 @@
 import json
 import os
 import queue
-import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -14,7 +13,6 @@ from contextlib import contextmanager
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
-from pathlib import PurePosixPath
 from typing import Any
 from typing import Final
 
@@ -25,8 +23,8 @@ from app_manifest.manifest import load_manifest
 from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
 from app_manifest.registry import RegistryRow
-from app_manifest.registry import SHELL_APP_CONTRACT_PATH
 from app_manifest.registry import read_registry
+from app_manifest.testing import serving_built_shell_modules
 from flask import Flask
 from flask import request
 from loguru import logger
@@ -47,6 +45,7 @@ from workspace_layout.records import WindowPlacement
 
 from imbue.app_sdk.identity import IDENTITY_HEADER
 from imbue.app_sdk.identity import RequestIdentity
+from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.server import create_application
 from imbue.system_interface.shell.data_types import ClientStateReport
@@ -672,41 +671,36 @@ def read_stub_update_self_calls(repo_root: Path) -> list[dict[str, Any]]:
 
 # Files (``system/apps/files``): its server, serving the Files frontend's build.
 FILES_APP_DIRECTORY: Final[Path] = Path(__file__).resolve().parents[4] / "files"
-_REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[6]
-# The workspace's own path, where Files' "not found" page imports the shell's app contract module from: Files serves
-# the filesystem root, so the module's path there is its URL.
-_WORKSPACE_ROOT: Final[PurePosixPath] = PurePosixPath("/home/user/workspace")
 
 
 @contextmanager
 def running_files(root: Path) -> Generator[str, None, None]:
-    """Run Files over ``root`` as it runs over ``/``, unregistered and with no gateway, with the shell's built app
-    contract module at its workspace path under ``root``; yields its loopback URL."""
-    served_contract = root / _WORKSPACE_ROOT.relative_to("/") / SHELL_APP_CONTRACT_PATH
-    served_contract.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(_REPO_ROOT / SHELL_APP_CONTRACT_PATH, served_contract)
+    """Run Files over ``root`` as it runs over ``/``, unregistered and with no gateway, getting the shell's app
+    contract and page kit from a stand-in for the shell serving this checkout's build; yields its loopback URL."""
     port = find_free_port()
     url = f"http://127.0.0.1:{port}"
     command = [sys.executable, "-m", "files_app.main", "--port", str(port), "--no-register"]
     command += ["--static-dir", str(FILES_APP_DIRECTORY / "static"), "--root", str(root)]
-    environment = {key: value for key, value in os.environ.items() if not key.startswith("LATCHKEY_")}
-    process = subprocess.Popen(command, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        wait_for(
-            lambda: is_server_answering(url),
-            timeout=10.0,
-            poll_interval=0.1,
-            error_message=f"Files did not come up at {url}",
-        )
-        yield url
-    finally:
-        process.terminate()
+    with serving_built_shell_modules() as shell_url:
+        environment = {key: value for key, value in os.environ.items() if not key.startswith("LATCHKEY_")}
+        environment[SHELL_URL_ENVIRONMENT_VARIABLE] = shell_url
+        process = subprocess.Popen(command, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            process.wait(timeout=5.0)
-        except subprocess.TimeoutExpired:
-            logger.warning("Files at {} did not stop on SIGTERM; killing it", url)
-            process.kill()
-            process.wait(timeout=5.0)
+            wait_for(
+                lambda: is_server_answering(url),
+                timeout=10.0,
+                poll_interval=0.1,
+                error_message=f"Files did not come up at {url}",
+            )
+            yield url
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                logger.warning("Files at {} did not stop on SIGTERM; killing it", url)
+                process.kill()
+                process.wait(timeout=5.0)
 
 
 def files_registry_row(url: str) -> str:

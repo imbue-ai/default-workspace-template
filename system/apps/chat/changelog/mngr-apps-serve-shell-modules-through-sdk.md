@@ -1,0 +1,1 @@
+Chat serves the shell's app contract and page kit, for the pages it writes whole when its frontend is not built, by fetching them from the running shell through the app SDK (`register_shell_module_routes`) instead of reading the shell's build by path. With no shell to fetch from, they answer 404 without the old "frontend is not built" detail.

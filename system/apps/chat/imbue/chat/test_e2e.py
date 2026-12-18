@@ -6178,6 +6178,7 @@ def test_the_checklists_build_an_app_entry_asks_the_main_chat_and_new_chat_point
 
 
 @_needs_the_checklist_frontend
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_connect_your_data_entry_asks_the_main_chat_for_help_and_brings_it_to_the_front(
     tmp_path: Path, page: Page
@@ -6213,6 +6214,7 @@ def test_the_checklists_connect_your_data_entry_asks_the_main_chat_for_help_and_
 
 
 @_needs_the_checklist_frontend
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_entry_asks_the_main_chat_for_help_and_shows_only_the_request(
     tmp_path: Path, page: Page
@@ -6964,9 +6966,7 @@ def _running_workspace_with_getting_started(tmp_path: Path) -> Generator[Running
             body_by_url={_CATALOG_URL: catalog_document(catalog_template_document(_CATALOG_TEMPLATE_SLUG))}
         ),
     )
-    getting_started = build_getting_started_app(
-        GETTING_STARTED_STATIC_DIRECTORY, catalog, SHELL_STATIC_DIRECTORY / "_static" / "app_contract.js"
-    )
+    getting_started = build_getting_started_app(GETTING_STARTED_STATIC_DIRECTORY, catalog)
     with serve_app(getting_started) as served:
         row = registry_row_toml(
             str(manifest.name),

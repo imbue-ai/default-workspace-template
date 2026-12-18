@@ -122,7 +122,8 @@ The rules that follow from it:
   navigate its own window.
 - **Keep the `/_static/` routes.** The runner serves the two modules the
   script imports from the app's own origin, at `/_static/app_contract.js` and
-  `/_static/context_menu.js`, through the SDK's
+  `/_static/context_menu.js`, and the page kit beside them
+  (`docs/system/themeable-apps.md`), through the SDK's
   `register_shell_module_routes(app)`, which fetches each from the running
   shell. Keep that call, and its `SHELL_MODULE_ROUTE_KEY` entry in
   `ROUTE_TABLE`. A module import is a fetch without cookies, which the
@@ -134,13 +135,17 @@ The rules that follow from it:
   shell, and the modules answer 404). A browser test of the real modules, such
   as the right-click menu, takes `url` from
   `with serving_built_shell_modules() as url:` in `app_manifest.testing`, a
-  stand-in that serves this checkout's build of the shell; the test gate
-  builds it before the app's suite. That helper needs `app-manifest[testing]`
-  in the dev group, installed editable from the checkout under
-  `[tool.uv.sources]`:
-  `app-manifest = { path = "../../libs/app_manifest", editable = true }`.
-  Never read the two modules from the shell's `static/` directory by path:
-  `system/test_user_apps_get_shell_modules_from_the_shell.py` fails on it.
+  stand-in that serves this checkout's build of the shell. That helper needs
+  `app-manifest[testing]` in the dev group, installed editable from the
+  checkout under `[tool.uv.sources]`:
+  `app-manifest = { path = "../../libs/app_manifest", editable = true }`. The
+  app then declares in its `pyproject.toml` that its tests need that build, so
+  the test gate builds it before the app's suite in a tree that lacks it
+  (`system/test_apps_get_shell_files_from_the_shell.py` fails an app that uses
+  the helper without it):
+  `[tool.app-manifest]` with `tests-need-shell-build = true`.
+  Never read the modules or the page kit from the shell's `static/` directory
+  by path: `system/test_apps_get_shell_files_from_the_shell.py` fails on it.
 - **Write plain `<a href>` links** and no link handling of your own. A
   `window.open` to any of the workspace's own addresses is routed the same way
   and returns `null`.

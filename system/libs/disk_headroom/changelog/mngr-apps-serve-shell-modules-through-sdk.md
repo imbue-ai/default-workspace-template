@@ -1,0 +1,1 @@
+The test that a path on another filesystem is not held to the quota is marked flaky: in some CI sandboxes `/dev`, its stand-in for another filesystem, reports the same size as the quota's and reads as the same filesystem (MIND-1061).

@@ -3,8 +3,6 @@ checked against (``imbue.app_sdk``)."""
 
 from typing import Final
 
-from app_manifest.registry import APP_CONTRACT_ROUTE
-from app_manifest.registry import CONTEXT_MENU_ROUTE
 from pydantic import BaseModel
 from workspace_layout.answers import ClientView
 from workspace_layout.answers import ClientsListing
@@ -45,6 +43,7 @@ from imbue.app_sdk.api_schema import AlternateResponse
 from imbue.app_sdk.api_schema import RouteModels
 from imbue.app_sdk.api_schema import RouteTable
 from imbue.app_sdk.api_schema import SchemalessRoute
+from imbue.app_sdk.shell_modules import SHELL_STATIC_CONTENT_TYPE_BY_NAME
 from imbue.system_interface.api_models import HeartbeatRequest
 from imbue.system_interface.api_models import HeartbeatResponse
 from imbue.system_interface.api_models import PresenceListing
@@ -127,7 +126,7 @@ PRESENCE_PATH: Final[str] = "/api/presence"
 PRESENCE_HEARTBEAT_PATH: Final[str] = "/api/presence/heartbeat"
 
 _PAGE: Final[SchemalessRoute] = SchemalessRoute(reason="the workspace's page")
-_SHELL_MODULE: Final[SchemalessRoute] = SchemalessRoute(reason="a browser-side module the shell builds")
+_SHELL_FILE: Final[SchemalessRoute] = SchemalessRoute(reason="a browser-side file the shell builds")
 _IMAGE: Final[SchemalessRoute] = SchemalessRoute(reason="an image")
 
 
@@ -145,8 +144,7 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("GET", TOUCH_ICON_PATH): _IMAGE,
     ("GET", MANIFEST_PATH): SchemalessRoute(reason="the web app manifest"),
     ("GET", "/assets/{filename}"): SchemalessRoute(reason="a file of the page's built bundle"),
-    ("GET", APP_CONTRACT_ROUTE): _SHELL_MODULE,
-    ("GET", CONTEXT_MENU_ROUTE): _SHELL_MODULE,
+    **{("GET", f"/_static/{basename}"): _SHELL_FILE for basename in SHELL_STATIC_CONTENT_TYPE_BY_NAME},
     ("GET", "/api/ws"): SchemalessRoute(reason="the shell's socket, which every page holds"),
     ("GET", "/api/health"): RouteModels(response_model=ShellHealthResponse),
     ("GET", PRESENCE_PATH): RouteModels(response_model=PresenceListing),

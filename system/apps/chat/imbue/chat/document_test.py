@@ -5,10 +5,11 @@ from uuid import uuid4
 
 import pytest
 from app_manifest.registry import APP_CONTRACT_ROUTE
-from app_manifest.registry import SHELL_APP_CONTRACT_PATH
+from app_manifest.testing import serving_shell_files
 from flask.testing import FlaskClient
 from workspace_layout.testing import FakeShell
 
+from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SeedRole
@@ -158,14 +159,13 @@ def test_a_chat_page_without_a_bundle_is_the_not_built_placeholder(tmp_path: Pat
 def test_the_chat_origin_serves_the_shells_app_contract_for_the_not_built_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.chdir(tmp_path)
     client, _ = _client(tmp_path / "static", _agent_id())
 
+    # The suite's shell URL is a port nothing listens on.
     missing = client.get(APP_CONTRACT_ROUTE)
-    built = tmp_path / SHELL_APP_CONTRACT_PATH
-    built.parent.mkdir(parents=True)
-    built.write_text("export function connectToShell() {}\n")
-    served = client.get(APP_CONTRACT_ROUTE)
+    with serving_shell_files({APP_CONTRACT_ROUTE: b"export function connectToShell() {}\n"}) as shell_url:
+        monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, shell_url)
+        served = client.get(APP_CONTRACT_ROUTE)
 
     assert missing.status_code == 404
     assert served.status_code == 200

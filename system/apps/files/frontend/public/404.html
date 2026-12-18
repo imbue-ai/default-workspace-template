@@ -7,9 +7,8 @@
   <title>Not found</title>
   <!-- The workspace's page kit, the standard look of a page built as plain HTML, which gives this page the system's
        tokens, type and links. This page is copied into the build as-is and carries no stylesheet of its own, so it
-       loads the kit from the workspace's files, as it loads the app contract below. -->
-  <link rel="stylesheet"
-    href="/home/user/workspace/system/apps/system_interface/imbue/system_interface/static/_static/workspace_theme.css" />
+       loads the kit the Files server serves from the shell, as it loads the app contract below. -->
+  <link rel="stylesheet" href="/_static/workspace_theme.css" />
   <style>
     body {
       padding: calc(var(--space-unit) * 20) calc(var(--space-unit) * 6);
@@ -66,7 +65,7 @@
       // The same app contract the listing and file pages speak (shell.js), and the same beacon, so
       // the window keeps this address and is titled after the name that was asked for.
       const title = segments.length === 0 ? "Files" : decode(segments[segments.length - 1]);
-      import("/home/user/workspace/system/apps/system_interface/imbue/system_interface/static/_static/app_contract.js")
+      import("/_static/app_contract.js")
         .then(({ connectToShell }) => connectToShell({}).location(location.pathname + location.search, title))
         .catch((error) => console.warn("[files] the app contract did not load", error));
 

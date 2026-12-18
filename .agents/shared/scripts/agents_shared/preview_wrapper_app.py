@@ -10,7 +10,8 @@ import tomllib
 from pathlib import Path
 from typing import Final
 
-from flask import Flask, Response, abort, jsonify, request, send_file
+from flask import Flask, Response, jsonify, request
+from imbue.app_sdk.shell_modules import register_shell_module_routes
 from werkzeug.serving import run_simple
 from workspace_bare_scripts import message_chat
 from workspace_themes.flask_routes import register_workspace_theme_route
@@ -33,15 +34,6 @@ from agents_shared.preview_wrapper_server import (
     registered_origin_label,
 )
 
-# The page kit (docs/system/design-system.md, "Plain-HTML apps"), where the shell's build writes it, relative to
-# the repo root this server runs from.
-PAGE_KIT_DIRECTORY: Final[Path] = Path(
-    "system/apps/system_interface/imbue/system_interface/static/_static"
-)
-PAGE_KIT_MIMETYPES: Final[dict[str, str]] = {
-    "workspace_theme.css": "text/css",
-    "workspace_theme.js": "text/javascript",
-}
 HTTP_OK: Final[int] = 200
 HTTP_FORBIDDEN: Final[int] = 403
 HTTP_NOT_FOUND: Final[int] = 404
@@ -65,7 +57,7 @@ def create_app(
     ``send_to_chat`` defaults to a send through the chat app registered in ``apps_file``, and
     ``is_chat_busy`` to a question to it. ``phase_record`` is
     where the frame's phase is recorded (None: the frame only ever shows its page and answers).
-    The page kit and the themes are read relative to the working directory, the repo root.
+    The themes are read relative to the working directory, the repo root; the page kit comes from the shell.
     """
     sender = (
         send_to_chat
@@ -158,17 +150,8 @@ def create_app(
         """The answer of a sketch whose real app is ready behind it: swap the real app in."""
         return answer_chat(SWITCH_MESSAGE)
 
-    @app.get("/_static/<filename>")
-    def page_kit_file(filename: str) -> Response:
-        """The page kit's script or stylesheet, as the shell's build wrote it."""
-        mimetype = PAGE_KIT_MIMETYPES.get(filename)
-        path = PAGE_KIT_DIRECTORY / filename
-        if mimetype is None or not path.is_file():
-            abort(HTTP_NOT_FOUND)
-        response = send_file(path.absolute(), mimetype=mimetype)
-        response.headers["Cache-Control"] = "no-cache"
-        return response
-
+    # The page kit (docs/system/design-system.md, "Plain-HTML apps"), from the shell.
+    register_shell_module_routes(app)
     return app
 
 

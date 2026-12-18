@@ -71,7 +71,11 @@ fills in, like `404.html` copied into the build as-is: the in-page failure
 state, drawn with the page kit and the app contract's `mountFailureState`
 (`fillsWindow`, so it is centred in the window it is the whole of), that
 says what could not be opened and why, with what was tried and the status
-behind "See details", Try again, and the remedies unless it is routine.
+behind "See details", Try again, and the remedies unless it is routine. Both
+pages load the kit and the contract from `/_static/`, which the app SDK fetches
+from the shell. Its route takes every GET of a file directly under `/_static/`,
+answering 404 for any name but the shell's, so Files cannot open a file kept
+there.
 
 `/__files/assets/` is the frontend's build, and `/__files/api/connections` lists
 what the user has shared with the workspace from their computers, read through

@@ -19,10 +19,6 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from workspace_themes.fonts import FONT_ROUTE_TABLE
 from workspace_themes.fonts import register_design_fonts_route
 
-from app_manifest.registry import APP_CONTRACT_ROUTE
-from app_manifest.registry import CONTEXT_MENU_ROUTE
-from app_manifest.registry import SHELL_APP_CONTRACT_PATH
-from app_manifest.registry import SHELL_CONTEXT_MENU_PATH
 from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
 from imbue.app_sdk.api_schema import RouteModels
 from imbue.app_sdk.api_schema import RouteTable
@@ -34,6 +30,8 @@ from imbue.app_sdk.request_guard import install_request_guard
 from imbue.app_sdk.routes import error_response
 from imbue.app_sdk.routes import model_response
 from imbue.app_sdk.routes import parse_request_body
+from imbue.app_sdk.shell_modules import SHELL_MODULE_ROUTE_KEY
+from imbue.app_sdk.shell_modules import register_shell_module_routes
 from screen.api_models import AcquireAnswer
 from screen.api_models import AcquireRequest
 from screen.api_models import ActivatedAnswer
@@ -153,8 +151,7 @@ ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/"): SchemalessRoute(reason="the viewer page"),
     ("GET", "/assets/{filename}"): SchemalessRoute(reason="a file of the viewer's built bundle"),
     **FONT_ROUTE_TABLE,
-    ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(reason="the shell's app contract module, a script"),
-    ("GET", CONTEXT_MENU_ROUTE): SchemalessRoute(reason="the shell's context menu module, a script"),
+    SHELL_MODULE_ROUTE_KEY: SchemalessRoute(reason="a browser-side file the shell builds"),
     ("GET", "/health"): RouteModels(response_model=HealthAnswer),
     ("GET", "/api/state"): RouteModels(response_model=StateDocument),
     ("POST", "/api/start"): RouteModels(response_model=StartAnswer),
@@ -274,20 +271,7 @@ def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy, 
         except NotFound:
             return Response(status=HTTP_NOT_FOUND)
 
-    def _shell_module(path: Path) -> ResponseReturnValue:
-        if not path.is_file():
-            return _error(f"the workspace shell's frontend is not built: {path} is missing", HTTP_NOT_FOUND)
-        return send_file(path.absolute(), mimetype="text/javascript")
-
-    @app.get(APP_CONTRACT_ROUTE)
-    def app_contract() -> ResponseReturnValue:
-        """The app contract module: how the page talks to the shell framing it."""
-        return _shell_module(SHELL_APP_CONTRACT_PATH)
-
-    @app.get(CONTEXT_MENU_ROUTE)
-    def context_menu() -> ResponseReturnValue:
-        """The element context menu module: the right-click menu that hands an element on a page to a chat."""
-        return _shell_module(SHELL_CONTEXT_MENU_PATH)
+    register_shell_module_routes(app)
 
     @app.get("/health")
     def health() -> ResponseReturnValue:

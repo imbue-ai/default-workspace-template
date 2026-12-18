@@ -18,6 +18,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "app-manifest[testing]",
     "imbue-app-sdk[testing]",
     "pytest>=9.0",
     "pytest-timeout>=2.3.0",
@@ -49,3 +50,8 @@ known-first-party = ["style_guide_app", "workspace_themes", "imbue", "app_manife
 
 # Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
 [tool.ty]
+
+# Its tests run the shell's real browser-side files (app_manifest.testing.serving_built_shell_modules), so the test
+# gate builds the frontends before its suite in a tree that lacks them.
+[tool.app-manifest]
+tests-need-shell-build = true

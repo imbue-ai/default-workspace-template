@@ -13,8 +13,6 @@ from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.manifest import describe_validation_error
 from app_manifest.registry import APP_CONTRACT_ROUTE
 from app_manifest.registry import CONTEXT_MENU_ROUTE
-from app_manifest.registry import SHELL_APP_CONTRACT_PATH
-from app_manifest.registry import SHELL_CONTEXT_MENU_PATH
 from flask import Flask
 from flask import Response
 from flask import request
@@ -35,6 +33,7 @@ from imbue.app_sdk.identity import participant_key_of
 from imbue.app_sdk.request_guard import install_request_guard_with_web_client_routes
 from imbue.app_sdk.routes import error_response
 from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.shell_modules import SHELL_STATIC_CONTENT_TYPE_BY_NAME
 from imbue.system_interface.api_models import HeartbeatRequest
 from imbue.system_interface.api_models import HeartbeatResponse
 from imbue.system_interface.api_models import PresenceListing
@@ -641,30 +640,25 @@ def _web_manifest() -> Response:
     return response
 
 
-def _serve_shell_module(basename: str) -> Response:
-    """Serve one of the browser-side modules every app serves (the contract, desktop contracts.md section 7, and
-    the element context menu) from the shell's own origin.
+# The two browser-side modules, which pages of other origins (the e2e stub pages) import from here: exempt from the
+# request guard and served with a CORS header. The page kit is for the shell's own callers alone.
+_CROSS_ORIGIN_MODULE_RULES: Final[frozenset[str]] = frozenset({APP_CONTRACT_ROUTE, CONTEXT_MENU_ROUTE})
 
-    An app page imports them from its own origin (each app serves the same build output), since a
-    cross-origin module import carries no cookie and the forwarder refuses it; this copy is what
-    the e2e stub pages import.
+
+def _serve_shell_file(basename: str) -> Response:
+    """Serve one of the browser-side files every app serves (the contract, desktop contracts.md section 7, the
+    element context menu, and the page kit) from the shell's own origin.
+
+    An app fetches each from here through the app SDK and serves it from its own origin, since a cross-origin module
+    import carries no cookie and the forwarder refuses it; the e2e stub pages import the modules from here directly.
     """
-    module_path = get_state().static_directory / "_static" / basename
-    if not module_path.is_file():
+    file_path = get_state().static_directory / "_static" / basename
+    if not file_path.is_file():
         return Response(status=404)
-    response = send_file(module_path, mimetype="text/javascript")
-    response.headers["Access-Control-Allow-Origin"] = "*"
+    response = send_file(file_path, mimetype=SHELL_STATIC_CONTENT_TYPE_BY_NAME[basename])
+    if f"/_static/{basename}" in _CROSS_ORIGIN_MODULE_RULES:
+        response.headers["Access-Control-Allow-Origin"] = "*"
     return response
-
-
-def _serve_app_contract() -> Response:
-    """The app contract module: how an app's page talks to the shell framing it."""
-    return _serve_shell_module(SHELL_APP_CONTRACT_PATH.name)
-
-
-def _serve_context_menu() -> Response:
-    """The element context menu module: the right-click menu that hands an element on a page to a chat."""
-    return _serve_shell_module(SHELL_CONTEXT_MENU_PATH.name)
 
 
 def _favicon() -> Response:
@@ -949,11 +943,11 @@ def create_application(state: SystemInterfaceState) -> Flask:
     # static_folder=None disables Flask's default /static route; the shell serves its own
     # static assets explicitly below.
     application = Flask(__name__, static_folder=None)
-    # The two browser-side modules are served to other origins on purpose (a CORS header below). The workspace
+    # The two browser-side modules are served to other origins on purpose (a CORS header). The workspace
     # routes are what the hosted web client's page calls, on the share gateway's word that it is the caller.
     install_request_guard_with_web_client_routes(
         application,
-        exempt_rules=frozenset({APP_CONTRACT_ROUTE, CONTEXT_MENU_ROUTE}),
+        exempt_rules=_CROSS_ORIGIN_MODULE_RULES,
         web_client_rules=WORKSPACE_ROUTE_RULES,
     )
     attach_state(application, state)
@@ -975,8 +969,15 @@ def create_application(state: SystemInterfaceState) -> Flask:
         description=APP_DESCRIPTION,
         route_table=SHELL_ROUTE_TABLE,
     )
-    application.add_url_rule(APP_CONTRACT_ROUTE, view_func=_serve_app_contract, methods=["GET"])
-    application.add_url_rule(CONTEXT_MENU_ROUTE, view_func=_serve_context_menu, methods=["GET"])
+    for basename in SHELL_STATIC_CONTENT_TYPE_BY_NAME:
+        application.add_url_rule(
+            f"/_static/{basename}",
+            # Flask reads a dot in an endpoint as a blueprint separator.
+            endpoint=f"shell_file_{basename.replace('.', '_')}",
+            view_func=_serve_shell_file,
+            defaults={"basename": basename},
+            methods=["GET"],
+        )
     application.add_url_rule(PRESENCE_PATH, view_func=_presence_endpoint, methods=["GET"])
     application.add_url_rule(PRESENCE_HEARTBEAT_PATH, view_func=_presence_heartbeat_endpoint, methods=["POST"])
     application.add_url_rule(ROSTER_ROUTE, view_func=_roster_endpoint, methods=["GET"])

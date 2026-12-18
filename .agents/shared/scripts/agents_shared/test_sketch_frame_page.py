@@ -4,9 +4,9 @@ The real wrapper server is loaded at ``sketch.localhost``, which Chromium resolv
 secure context, so it sends the fetch metadata the server checks, as it does for a workspace's own origins. The
 framed page is a stub served by request routing at the inner app's sibling origin; its controls marked
 ``data-not-built`` post what the scaffolded page script posts for one (build-app's ``test_scaffold_page_script.py``
-runs the real script inside the real frame). The page kit is the shell's build, which the frame serves from the repo
-root. A phase is driven through the frame's real record, with the chat app's word on the agents doing the work stood
-in for.
+runs the real script inside the real frame). The page kit is the shell's build, which the frame fetches from a stand-in
+for the shell. A phase is driven through the frame's real record, with the chat app's word on the agents doing the
+work stood in for.
 """
 
 import contextlib

@@ -123,19 +123,18 @@ and rendered-page rules. App specifics:
   uv run --no-sync pytest system/apps/<package>           # a built-in app
   ```
 
-  Its pages import the shell's two browser modules. An app built on the app
-  SDK serves them by fetching them from the running shell
-  (`register_shell_module_routes`) and answers 404 for both when no shell
-  runs, so its pages load without the shell's features. Its tests stand in for
-  the shell, and a browser test of the real modules, such as the right-click
-  menu, gets this checkout's build of them from the stand-in
-  `app_manifest.testing.serving_built_shell_modules`. A built-in app may
-  instead read them from the shell's `static/` directory by a path relative to
-  the repo root, where its suite runs; a user-built app may not. That build is
-  gitignored and a fresh worktree lacks it: build it once before you run
-  those tests yourself (`uv run --no-sync app-manifest ensure-frontends`), as
-  the gate does before a built-in app's browser tests and before any run of a
-  user-built app's suite.
+  Its pages import the shell's two browser modules, and a themeable page its
+  page kit. Every app serves them by fetching them from the running shell
+  (`register_shell_module_routes`) and answers 404 when no shell runs, so its
+  pages load without the shell's features. Its tests stand in for the shell,
+  and a browser test of the real files, such as the right-click menu, gets
+  this checkout's build of them from the stand-in
+  `app_manifest.testing.serving_built_shell_modules`; an app whose tests use it
+  declares `tests-need-shell-build = true` under `[tool.app-manifest]` in its
+  `pyproject.toml` (`apps/code.md`, "The shell page script"). That build is
+  gitignored and a fresh worktree lacks it: build it once before you run those
+  tests yourself (`uv run --no-sync app-manifest ensure-frontends`), as the
+  gate does before the suite of every package that declares it.
 
   The gate is `harden-creation.md`'s "The test gate": `select-tests` turns the
   app's references into the suites that exercise them (a referenced

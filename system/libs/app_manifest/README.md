@@ -173,7 +173,12 @@ what this workspace records about an app its agent built or installed, which
   the app contract module, which every app serves at `APP_CONTRACT_ROUTE` from
   its own origin (a cross-origin module import carries no cookie, and the
   forwarder refuses it); `SHELL_CONTEXT_MENU_PATH` and `CONTEXT_MENU_ROUTE` are
-  the same for the element context menu module built beside it.
+  the same for the element context menu module built beside it, and
+  `SHELL_PAGE_KIT_PATHS` names the page kit's two files there
+  (`SHELL_STATIC_FILE_PATHS` is all four). Only `select-tests`, to tell
+  whether the shell is built, and the test stand-ins read these paths: an app
+  gets the files from the running shell through the app SDK's
+  `register_shell_module_routes`.
 - `app_manifest.content_security_policy`: `attach_document_policy(app_or_blueprint,
   overrides=None)` stamps a `Content-Security-Policy` on every HTML response that
   does not set one itself: scripts from the page's own origin plus the page's own
@@ -615,12 +620,22 @@ missing). A user package's lines come after
 worker's checkout leaves a user package's venv empty, and that fills it from
 the package's own lock without ever rewriting the lock. An app's pages
 import the shell's built modules (`_static/app_contract.js` and
-`_static/context_menu.js`, in the shell's gitignored `static/`), so when the
-tree lacks them, as a fresh worktree does, the full root suite, every
-root-collected run of an app and every run of a user-built app (a user package
-under `system/apps`, whose browser tests get them from
-`testing.serving_built_shell_modules`) come after the build too. A tree that
-has them, like the live workspace, gets no build for those runs: the modules
+`_static/context_menu.js`, in the shell's gitignored `static/`) and load its
+page kit built beside them. A package whose tests drive those real files
+(through `testing.serving_built_shell_modules`) declares it in its
+`pyproject.toml`:
+
+```toml
+[tool.app-manifest]
+tests-need-shell-build = true
+```
+
+When the tree lacks any of the built files, as a fresh worktree does, every
+run of a declaring package (a member or a user package; a skill's suite counts
+when its `python/` package declares it) and the full root suite come after the
+build too; `system/test_apps_get_shell_files_from_the_shell.py` fails a package
+that uses `serving_built_shell_modules` without declaring it. A tree that has
+them, like the live workspace, gets no build for those runs: the modules
 change only when a frontend does, which selects the build itself, and a build
 in the live workspace rewrites the bundles the running shell serves.
 

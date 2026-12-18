@@ -76,6 +76,11 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   right-click the views leave alone opens it, and the entry, shortcut,
   backdrop, and overview thumbnail menus end with its reference rows
   (`docs/system/blueprint/element-reference-menu/`).
+- `/_static/workspace_theme.js` and `/_static/workspace_theme.css`: the page
+  kit (`docs/system/themeable-apps.md`), built into this app's static output
+  beside the two modules. An app serves these four files from its own origin
+  through the app SDK's `register_shell_module_routes`, which fetches each
+  from here; only the two modules are open to pages of other origins.
 - The shell routes of contracts sections 5 and 8: desktops (`/api/desktops`,
   `/api/desktops/order`,
   `.../<id>/settings|wallpaper|delete|shortcuts|shortcuts/move|shortcuts/remove`),

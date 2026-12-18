@@ -205,7 +205,7 @@ def test_starting_a_disk_walk_answers_202_then_200_while_it_runs(
     assert body["scan"]["rows"] == rows and body["scan"]["missing"] == ["caches"]
 
 
-def test_only_the_two_shell_modules_are_served(client: FlaskClient) -> None:
+def test_only_the_shells_own_files_are_served_from_static(client: FlaskClient) -> None:
     assert client.get("/_static/runner.py").status_code == 404
     assert client.get("/_static/..%2Frunner.py").status_code == 404
 

@@ -5,6 +5,7 @@ import pytest
 
 from app_manifest.errors import SuiteSelectionError
 from app_manifest.primitives import RepoRelativePath
+from app_manifest.registry import SHELL_PAGE_KIT_PATHS
 from app_manifest.selection import ALWAYS_RUN_GUARDS
 from app_manifest.selection import ChangedPathClass
 from app_manifest.selection import CreationReach
@@ -17,6 +18,7 @@ from app_manifest.selection import select_tests
 from app_manifest.testing import build_selection_workspace
 from app_manifest.testing import commit_everything
 from app_manifest.testing import declare_root_dependency
+from app_manifest.testing import declare_shell_build
 from app_manifest.testing import remove_shell_modules
 from app_manifest.testing import selection_lock
 from app_manifest.testing import write_app_manifest
@@ -124,23 +126,84 @@ def test_a_consumer_change_does_not_run_what_it_consumes(workspace: Path) -> Non
             "system/libs/midlib/src/midlib/core.py",
             [_ALWAYS_RUN, "uv run --no-sync pytest system/apps/notes", "uv run --no-sync pytest system/libs/midlib"],
         ),
-        # Outside every package: the full root suite collects every root-collected app's tests.
-        ("system/scripts/forward_port.py", [_FULL_ROOT]),
     ],
 )
-def test_without_the_shells_built_modules_an_apps_root_collected_run_builds_the_frontends_first(
-    workspace: Path, path: str, expected_runs: list[str]
+@pytest.mark.parametrize("is_declared", [True, False])
+def test_without_the_shells_build_only_a_run_of_a_package_declaring_it_builds_the_frontends_first(
+    workspace: Path, path: str, expected_runs: list[str], is_declared: bool
 ) -> None:
+    if is_declared:
+        declare_shell_build(workspace, "system/apps/notes")
     remove_shell_modules(workspace)
 
     selection = _select(workspace, [path])
 
-    assert _command_lines(selection) == [*_FRONTEND_BUILD, *expected_runs]
+    build = _FRONTEND_BUILD if is_declared else []
+    assert _command_lines(selection) == [*build, *expected_runs]
 
 
-def test_without_the_shells_built_modules_a_run_that_reaches_no_app_builds_nothing(
+def test_without_the_shells_build_the_full_root_suite_builds_the_frontends_first(workspace: Path) -> None:
+    remove_shell_modules(workspace)
+
+    selection = _select(workspace, ["system/scripts/forward_port.py"])
+
+    assert _command_lines(selection) == [*_FRONTEND_BUILD, _FULL_ROOT]
+
+
+def test_with_the_modules_built_but_not_the_page_kit_a_declaring_packages_run_builds_the_frontends_first(
     workspace: Path,
 ) -> None:
+    declare_shell_build(workspace, "system/apps/notes")
+    (workspace / SHELL_PAGE_KIT_PATHS[0]).unlink()
+
+    selection = _select(workspace, ["system/apps/notes/src/notes/core.py"])
+
+    assert _command_lines(selection) == [*_FRONTEND_BUILD, _ALWAYS_RUN, "uv run --no-sync pytest system/apps/notes"]
+
+
+def test_without_the_shells_build_a_skill_whose_python_package_declares_it_builds_the_frontends_first(
+    workspace: Path,
+) -> None:
+    # A skill's suite runs from the skill's directory, and its package is the python/ beneath it.
+    root_pyproject = workspace / "pyproject.toml"
+    fixture_members = 'members = ["system/libs/*", "system/apps/*"]'
+    root_text = root_pyproject.read_text()
+    assert fixture_members in root_text
+    root_pyproject.write_text(
+        root_text.replace(fixture_members, 'members = ["system/libs/*", "system/apps/*", ".agents/skills/*/python"]')
+    )
+    write_repo_file(
+        workspace,
+        ".agents/skills/refresh/python/pyproject.toml",
+        '[project]\nname = "refresh-skill"\ndependencies = []\n',
+    )
+    write_repo_file(workspace, ".agents/skills/refresh/python/refresh_skill/__init__.py", "")
+    commit_everything(workspace, "give the skill a python package")
+    declare_shell_build(workspace, ".agents/skills/refresh/python")
+    remove_shell_modules(workspace)
+
+    selection = _select(workspace, [".agents/skills/refresh/scripts/refresh.py"])
+
+    assert _command_lines(selection) == [
+        *_FRONTEND_BUILD,
+        _ALWAYS_RUN,
+        "uv run --no-sync pytest .agents/skills/refresh",
+    ]
+
+
+def test_a_shell_build_declaration_that_is_not_a_boolean_fails_the_selection(workspace: Path) -> None:
+    pyproject = workspace / "system/apps/notes/pyproject.toml"
+    pyproject.write_text(pyproject.read_text() + '\n[tool.app-manifest]\ntests-need-shell-build = "true"\n')
+    commit_everything(workspace, "declare the shell build as a string")
+
+    with pytest.raises(SuiteSelectionError, match="tests-need-shell-build must be true or false"):
+        _select(workspace, ["system/apps/notes/src/notes/core.py"])
+
+
+def test_without_the_shells_build_a_run_that_reaches_no_declaring_package_builds_nothing(
+    workspace: Path,
+) -> None:
+    declare_shell_build(workspace, "system/apps/notes")
     remove_shell_modules(workspace)
 
     selection = _select(workspace, ["system/libs/corelib/src/corelib/core_test.py"])
@@ -740,18 +803,21 @@ def _user_app(workspace: Path) -> None:
     ],
 )
 @pytest.mark.parametrize("is_fresh_worktree", [False, True])
-def test_a_user_apps_run_builds_the_frontends_first_only_where_the_shells_modules_are_not_built(
-    workspace: Path, path: str, own_run: str, is_fresh_worktree: bool
+@pytest.mark.parametrize("is_declared", [True, False])
+def test_a_user_apps_run_builds_the_frontends_first_only_where_it_declares_them_and_they_are_not_built(
+    workspace: Path, path: str, own_run: str, is_fresh_worktree: bool, is_declared: bool
 ) -> None:
     # A browser test of the app's real right-click menu reads the shell's built modules
-    # (``serving_built_shell_modules``), which a fresh worktree lacks.
+    # (``serving_built_shell_modules``), which a fresh worktree lacks; the app declares that it does.
     _user_app(workspace)
+    if is_declared:
+        declare_shell_build(workspace, "system/apps/digest")
     if is_fresh_worktree:
         remove_shell_modules(workspace)
 
     selection = _select(workspace, [path])
 
-    build = _FRONTEND_BUILD if is_fresh_worktree else []
+    build = _FRONTEND_BUILD if is_fresh_worktree and is_declared else []
     assert _command_lines(selection) == [
         *build,
         _ALWAYS_RUN,

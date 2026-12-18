@@ -31,7 +31,6 @@ from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppName
 from app_manifest.registry import APP_CONTRACT_ROUTE
-from app_manifest.registry import SHELL_APP_CONTRACT_PATH
 from app_manifest.registry import read_origin_label
 from app_manifest.registry_location import registry_path
 from disk_headroom.full import is_disk_full_error
@@ -71,6 +70,8 @@ from imbue.app_sdk.request_guard import install_request_guard
 from imbue.app_sdk.routes import error_response
 from imbue.app_sdk.routes import model_response
 from imbue.app_sdk.routes import parse_request_body
+from imbue.app_sdk.shell_modules import SHELL_MODULE_ROUTE_KEY
+from imbue.app_sdk.shell_modules import register_shell_module_routes
 from imbue.chat import accounts_endpoints
 from imbue.chat import cloud_connections_endpoints
 from imbue.chat import focus_chat
@@ -334,9 +335,9 @@ CHAT_DOCUMENT_FILENAME: Final[str] = "chat.html"
 ROOT_DOCUMENT_FILENAME: Final[str] = "root.html"
 
 
-# The page kit's stylesheet (docs/system/design-system.md), which the shell builds beside the app contract.
-PAGE_KIT_STYLESHEET_NAME: Final[str] = "workspace_theme.css"
-PAGE_KIT_STYLESHEET_ROUTE: Final[str] = f"/_static/{PAGE_KIT_STYLESHEET_NAME}"
+# The page kit's stylesheet (docs/system/design-system.md), which the app SDK fetches from the shell and serves from
+# this origin.
+PAGE_KIT_STYLESHEET_ROUTE: Final[str] = "/_static/workspace_theme.css"
 
 # What the chat origin's page says when its bundle is missing.
 CHAT_NOT_BUILT_SENTENCE: Final[str] = "Chat isn't available in this workspace right now."
@@ -376,27 +377,6 @@ def _failure_state_page(failure: dict[str, object], action_script: str, is_agent
         "</script>"
         "</body></html>"
     )
-
-
-def _serve_page_kit_stylesheet() -> Response:
-    """The page kit's stylesheet, which the shell builds beside the app contract, for the pages this app writes whole;
-    404 when the shell is not built."""
-    stylesheet_path = SHELL_APP_CONTRACT_PATH.parent / PAGE_KIT_STYLESHEET_NAME
-    if not stylesheet_path.is_file():
-        error = ErrorResponse(detail=f"the workspace shell's frontend is not built: {stylesheet_path} is missing")
-        return json_response(error.model_dump(), status_code=404)
-    return send_file(stylesheet_path.absolute(), mimetype="text/css")
-
-
-def _serve_app_contract() -> Response:
-    """The shell's built app contract module, served from this origin for the not-built page (a module import
-    across origins is a fetch without cookies, which the forwarder refuses); 404 when the shell is not built either."""
-    if not SHELL_APP_CONTRACT_PATH.is_file():
-        error = ErrorResponse(
-            detail=f"the workspace shell's frontend is not built: {SHELL_APP_CONTRACT_PATH} is missing"
-        )
-        return json_response(error.model_dump(), status_code=404)
-    return send_file(SHELL_APP_CONTRACT_PATH.absolute(), mimetype="text/javascript")
 
 
 def _not_part_of_chat_page() -> Response:
@@ -4173,11 +4153,8 @@ _LOOSE_EVENTS_REASON: Final[str] = (
 _ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/"): SchemalessRoute(reason="The chat root page"),
     ("GET", "/favicon.ico"): SchemalessRoute(reason="The page's icon"),
-    ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(
-        reason="The shell's built app contract module, for the pages this app writes whole"
-    ),
-    ("GET", PAGE_KIT_STYLESHEET_ROUTE): SchemalessRoute(
-        reason="The page kit's stylesheet, a CSS file, for the pages this app writes whole"
+    SHELL_MODULE_ROUTE_KEY: SchemalessRoute(
+        reason="A browser-side file the shell builds: the app contract or the page kit, for the pages this app writes whole"
     ),
     ("GET", "/assets/{filename}"): SchemalessRoute(reason="The chat page's built bundle"),
     ("GET", "/plugins/{basename}"): SchemalessRoute(reason="A configured JavaScript plugin or static file"),
@@ -4409,8 +4386,7 @@ def create_application(state: ChatAppState) -> Flask:
     application.add_url_rule("/favicon.ico", view_func=_favicon, methods=["GET"])
     application.add_url_rule("/assets/<path:filename>", view_func=_serve_asset, methods=["GET"])
     application.add_url_rule("/api/health", view_func=_health_endpoint, methods=["GET"])
-    application.add_url_rule(APP_CONTRACT_ROUTE, view_func=_serve_app_contract, methods=["GET"])
-    application.add_url_rule(PAGE_KIT_STYLESHEET_ROUTE, view_func=_serve_page_kit_stylesheet, methods=["GET"])
+    register_shell_module_routes(application)
     register_api_schema_route(
         application,
         DEFAULT_API_SCHEMA_PATH,

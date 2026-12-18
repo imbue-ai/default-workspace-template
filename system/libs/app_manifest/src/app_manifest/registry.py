@@ -41,10 +41,10 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.primitives import NonEmptyStr
 
 # The browser-side app contract module (desktop-interface contracts.md section 7), where the
-# shell's frontend build writes it, relative to the repo root every supervised program runs
-# from. An app page imports it from its own origin, so every app serves this one file at
-# ``APP_CONTRACT_ROUTE`` itself: a module import is a fetch without cookies, which the desktop
-# client's forwarder and the share gateway refuse across origins.
+# shell's frontend build writes it, relative to the repo root. The shell serves it at
+# ``APP_CONTRACT_ROUTE``, and every app serves it from its own origin too, fetched from the shell
+# by the app SDK's ``register_shell_module_routes``: a module import is a fetch without cookies,
+# which the desktop client's forwarder and the share gateway refuse across origins.
 SHELL_APP_CONTRACT_PATH: Final[Path] = Path(
     "system/apps/system_interface/imbue/system_interface/static/_static/app_contract.js"
 )
@@ -60,6 +60,13 @@ SHELL_MODULE_PATHS: Final[tuple[Path, ...]] = (
     SHELL_APP_CONTRACT_PATH,
     SHELL_CONTEXT_MENU_PATH,
 )
+# The page kit (docs/system/themeable-apps.md), built beside the modules and served the same way.
+SHELL_PAGE_KIT_PATHS: Final[tuple[Path, ...]] = (
+    SHELL_APP_CONTRACT_PATH.parent / "workspace_theme.js",
+    SHELL_APP_CONTRACT_PATH.parent / "workspace_theme.css",
+)
+# Every file the shell builds for apps to serve: the modules and the page kit.
+SHELL_STATIC_FILE_PATHS: Final[tuple[Path, ...]] = (*SHELL_MODULE_PATHS, *SHELL_PAGE_KIT_PATHS)
 
 # Registration is one local file write; past this it is suspicious.
 REGISTRATION_SLOW_SECONDS: Final[float] = 2.0

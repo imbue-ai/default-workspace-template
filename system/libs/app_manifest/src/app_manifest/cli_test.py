@@ -12,6 +12,7 @@ from app_manifest.testing import build_selection_workspace
 from app_manifest.testing import commit_changes
 from app_manifest.testing import commit_everything
 from app_manifest.testing import declare_root_dependency
+from app_manifest.testing import declare_shell_build
 from app_manifest.testing import init_git_repository
 from app_manifest.testing import run_git
 from app_manifest.testing import selection_lock
@@ -396,12 +397,13 @@ def test_select_tests_over_a_diff_runs_what_depended_on_a_moved_files_old_place(
     )
 
 
-def test_select_tests_in_a_fresh_worktree_builds_the_frontends_before_an_apps_tests(
+def test_select_tests_in_a_fresh_worktree_builds_the_frontends_before_a_declaring_apps_tests(
     tmp_path: Path,
 ) -> None:
     repo_root = tmp_path / "workspace"
     repo_root.mkdir()
     build_selection_workspace(repo_root)
+    declare_shell_build(repo_root, "system/apps/notes")
     _branch_with_changes(repo_root, {"system/apps/notes/src/notes/core.py": "VALUE = 2\n"})
     worktree = tmp_path / "worker"
     run_git(repo_root, ("worktree", "add", "-q", "-b", "worker", str(worktree), "work"))
@@ -412,7 +414,8 @@ def test_select_tests_in_a_fresh_worktree_builds_the_frontends_before_an_apps_te
     assert in_worktree.exit_code == 0, in_worktree.output
     assert in_built_tree.exit_code == 0, in_built_tree.output
     build = ["uv run --no-sync app-manifest ensure-frontends"]
-    # git leaves the ignored built modules out of the worktree, so the notes run there builds them.
+    # git leaves the ignored built modules out of the worktree, so the run of notes, which declares it needs them,
+    # builds them there.
     worktree_commands = [line for line in in_worktree.output.splitlines() if not line.startswith("#")]
     assert worktree_commands[:1] == build
     assert "uv run --no-sync pytest system/apps/notes" in worktree_commands

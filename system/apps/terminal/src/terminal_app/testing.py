@@ -350,17 +350,14 @@ def write_registry_labels(path: Path, label_by_app_name: Mapping[str, str]) -> P
 def build_pages_test_client(
     source: TmuxSessionSource,
     registry_path: Path,
-    contract_path: Path,
     # Appended to on every window-closed post with the terminal the hint named, so a test can see the sweep was
     # asked for and what it was told.
     window_closed_posts: list[TmuxSessionName | None],
 ) -> FlaskClient:
-    """A test client over the wrapper pages alone, reading origin labels from ``registry_path`` and serving the
-    contract module at ``contract_path``."""
+    """A test client over the wrapper pages alone, reading origin labels from ``registry_path``."""
     return build_pages_app(
         source=source,
         registry_path=registry_path,
-        contract_path=contract_path,
         on_window_closed=window_closed_posts.append,
     ).test_client()
 

@@ -26,6 +26,10 @@ from imbue.imbue_common.pure import pure
 # The working directory of a command run from the repo root, and how uv.lock records the root
 # project's own directory.
 ROOT_DIRECTORY: Final[str] = "."
+# A package's ``pyproject.toml`` table for what it declares to app-manifest, and its key saying
+# the package's tests need the shell's frontend build (``read_shell_build_packages``).
+APP_MANIFEST_TOOL_TABLE: Final[str] = "app-manifest"
+SHELL_BUILD_DECLARATION_KEY: Final[str] = "tests-need-shell-build"
 
 _REQUIREMENT_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 _NAME_SEPARATOR_PATTERN: Final[re.Pattern[str]] = re.compile(r"[-_.]+")
@@ -313,6 +317,25 @@ def read_coverage_measured_units(repo_root: Path, own_root_units: Iterable[str])
         if any(option.startswith("--cov") for option in _string_list(pytest_options.get("addopts"))):
             measured.add(unit)
     return frozenset(measured)
+
+
+def read_shell_build_packages(repo_root: Path, packages: Iterable[PythonMember]) -> frozenset[str]:
+    """The packages whose tests need the shell's frontend build (a browser test of the real
+    modules or page kit, through ``app_manifest.testing.serving_built_shell_modules``), as each
+    declares with ``tests-need-shell-build = true`` under ``[tool.app-manifest]``."""
+    declaring: set[str] = set()
+    for package in packages:
+        pyproject_path = repo_root / package.directory / "pyproject.toml"
+        table = _table(_table(_read_toml(pyproject_path).get("tool")).get(APP_MANIFEST_TOOL_TABLE))
+        value = table.get(SHELL_BUILD_DECLARATION_KEY, False)
+        if not isinstance(value, bool):
+            raise SuiteSelectionError(
+                f"{pyproject_path}: [tool.{APP_MANIFEST_TOOL_TABLE}] {SHELL_BUILD_DECLARATION_KEY} must be true or "
+                f"false, not {value!r}"
+            )
+        if value:
+            declaring.add(str(package.directory))
+    return frozenset(declaring)
 
 
 @pure

@@ -13,8 +13,6 @@ import pytest
 from flask import Flask
 from flask.testing import FlaskClient
 
-from app_manifest.registry import APP_CONTRACT_ROUTE
-from app_manifest.registry import CONTEXT_MENU_ROUTE
 from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
 from imbue.app_sdk.app_testing import CROSS_SITE_FETCH_HEADERS
 from imbue.app_sdk.app_testing import REBOUND_BASE_URL
@@ -22,6 +20,7 @@ from imbue.app_sdk.app_testing import assert_api_schema_describes_app
 from imbue.app_sdk.app_testing import assert_request_guard_refuses_unknown_provenance
 from imbue.app_sdk.identity import OTHER_ORIGIN_REFUSAL
 from imbue.app_sdk.identity import UNTRUSTED_LOOPBACK_REFUSAL
+from imbue.app_sdk.shell_modules import SHELL_MODULE_RULE
 from mock_chromium_test import FakeCdpConnector
 from mock_messenger_test import RecordingLauncher
 from mock_neko_test import FakeNeko
@@ -79,8 +78,7 @@ _OPEN_RULES: Final[frozenset[str]] = frozenset(
         "/",
         "/assets/<path:filename>",
         "/_static/fonts/<name>",
-        APP_CONTRACT_ROUTE,
-        CONTEXT_MENU_ROUTE,
+        SHELL_MODULE_RULE,
         DEFAULT_API_SCHEMA_PATH,
         "/health",
         "/api/state",

@@ -24,6 +24,7 @@ from files_app.server import create_app
 from files_app.serving import serve_in_background
 from files_app.testing import RefusingLocalFiles
 from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 
 STATIC_DIRECTORY = Path(__file__).parent / "static"
 _LIVE_PAGES_SOURCE = Path(__file__).parents[1] / "system_interface" / "frontend" / "src" / "pages" / "livePages.ts"
@@ -75,11 +76,18 @@ def unreadable_paths() -> set[str]:
 
 @pytest.fixture
 def files_origin(
-    files_root: Path, connections: Connections, unwritable_folders: set[str], unreadable_paths: set[str]
+    files_root: Path,
+    connections: Connections,
+    unwritable_folders: set[str],
+    unreadable_paths: set[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[str]:
     """The origin of the Files server over `files_root`."""
     if not (STATIC_DIRECTORY / "index.html").is_file():
         pytest.fail("Files is not built: run `npm run build` at system/ first")
+    # The shell's files the error pages load come from the workspace's real shell otherwise; a test that needs them
+    # points the app SDK at a stand-in of its own.
+    monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, "http://127.0.0.1:1")
     app = create_app(
         gateway=None,
         static_directory=STATIC_DIRECTORY,

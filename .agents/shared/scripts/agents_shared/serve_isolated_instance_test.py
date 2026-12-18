@@ -32,13 +32,14 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 import pytest
+from app_manifest.testing import serving_shell_files
 from app_registration import forward_port
+from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 from workspace_layout.answers import DesktopsListing
 from workspace_layout.records import DesktopView
 from workspace_layout.shell_url import DESKTOPS_ROUTE, ENV_SHELL_URL
 from workspace_layout.testing import LoopbackShell, fake_desktop, fake_window
 
-from agents_shared import preview_wrapper_app
 from agents_shared import preview_wrapper_server as wrapper_mod
 from agents_shared import serve_isolated_instance as mod
 from agents_shared.preview_frame import (
@@ -626,15 +627,11 @@ def test_up_preview_labels_the_frame_as_a_change_unless_told_it_is_a_mock(
     assert _wrapper_arg(change.detached_spawns[1], "--kind") == "change"
     assert not change_registry.by_name()["demo-preview"].internal
     assert (
-        change_registry.by_name()["demo-preview"].display_name
-        == "Preview: my change"
+        change_registry.by_name()["demo-preview"].display_name == "Preview: my change"
     )
     assert _wrapper_arg(mock.detached_spawns[1], "--kind") == "mock"
     assert mock_registry.by_name()["demo-preview"].internal
-    assert (
-        mock_registry.by_name()["demo-preview"].display_name
-        == "Sketch: my change"
-    )
+    assert mock_registry.by_name()["demo-preview"].display_name == "Sketch: my change"
     # Either kind's window wears the preview title bar.
     assert change_registry.by_name()["demo-preview"].title_bar == FRAME_TITLE_BAR
     assert mock_registry.by_name()["demo-preview"].title_bar == FRAME_TITLE_BAR
@@ -1755,38 +1752,36 @@ def test_wrapper_page_is_titled_as_its_window_with_the_title_escaped() -> None:
         inner_label="svc-a1b2c3d4", title='<b>x</b> & "y"', kind=FrameKind.MOCK
     )
     assert "<b>x</b>" not in html
-    assert (
-        "<title>Sketch: &lt;b&gt;x&lt;/b&gt; &amp; &quot;y&quot;</title>"
-        in html
-    )
+    assert "<title>Sketch: &lt;b&gt;x&lt;/b&gt; &amp; &quot;y&quot;</title>" in html
 
 
 def test_the_frame_serves_the_design_systems_files_from_its_own_origin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The page wears the workspace's look, so its origin must answer for the page kit
-    the shell built, the workspace colour's keys and the themes, read from the repo root."""
-    kit = tmp_path / preview_wrapper_app.PAGE_KIT_DIRECTORY
-    kit.mkdir(parents=True)
-    (kit / "workspace_theme.css").write_text(":root { --color-surface: white; }")
-    (kit / "app_contract.js").write_text("export {};")
+    the shell serves, and for the workspace colour's keys and the themes, read from the repo root."""
     monkeypatch.chdir(tmp_path)
     forward_port.register(
         tmp_path / "apps.toml", "inbox", "http://localhost:8301", is_icon_declined=True
     )
+    shell_files = {"/_static/workspace_theme.css": b":root { --color-surface: white; }"}
 
-    with running_wrapper(tmp_path / "apps.toml", "inbox") as url:
-        with urllib.request.urlopen(url + "_static/workspace_theme.css") as response:
-            kit_type = response.headers.get_content_type()
-            kit_body = response.read().decode("utf-8")
-        with urllib.request.urlopen(url + "_static/workspace_color.css") as response:
-            color_type = response.headers.get_content_type()
-        not_kit_status, _ = _wrapper_error(url + "_static/app_contract.js")
+    with serving_shell_files(shell_files) as shell_url:
+        monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, shell_url)
+        with running_wrapper(tmp_path / "apps.toml", "inbox") as url:
+            with urllib.request.urlopen(
+                url + "_static/workspace_theme.css"
+            ) as response:
+                kit_type = response.headers.get_content_type()
+                kit_body = response.read().decode("utf-8")
+            with urllib.request.urlopen(
+                url + "_static/workspace_color.css"
+            ) as response:
+                color_type = response.headers.get_content_type()
 
     assert kit_type == "text/css"
     assert "--color-surface: white" in kit_body
     assert color_type == "text/css"
-    assert not_kit_status == 404
 
 
 def _framed_label(url: str) -> str:

@@ -27,12 +27,11 @@ from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord
 from app_manifest.records import RecordReference
 from app_manifest.records import write_record
-from app_manifest.registry import APP_CONTRACT_ROUTE
-from app_manifest.registry import CONTEXT_MENU_ROUTE
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
-from app_manifest.registry import SHELL_CONTEXT_MENU_PATH
-from app_manifest.registry import SHELL_MODULE_PATHS
+from app_manifest.registry import SHELL_STATIC_FILE_PATHS
 from app_manifest.selection import ALWAYS_RUN_GUARDS
+from app_manifest.workspace_graph import APP_MANIFEST_TOOL_TABLE
+from app_manifest.workspace_graph import SHELL_BUILD_DECLARATION_KEY
 
 APP_ICON_MARKUP: Final[str] = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>'
@@ -245,13 +244,14 @@ def build_selection_workspace(repo_root: Path) -> None:
     (``notes``) that depends on ``midlib`` and references a script, the chat app as its own
     pytest root with a browser test and a frontend, the shared ``ui`` npm library that
     frontend depends on, a flat script and its test, a skill, the repo guards, and the check
-    that every supervisord block names its OOM band. The shell's modules are built, and ignored
-    by git, as in the live workspace; ``remove_shell_modules`` makes it a fresh worktree."""
+    that every supervisord block names its OOM band. The shell's modules and page kit are built,
+    and ignored by git, as in the live workspace; ``remove_shell_modules`` makes it a fresh
+    worktree."""
     init_git_repository(repo_root)
     write_repo_file(repo_root, "pyproject.toml", _SELECTION_ROOT_PYPROJECT)
     write_repo_file(repo_root, ".gitignore", f"{SHELL_APP_CONTRACT_PATH.parent.parent}/\n")
-    for module_path in SHELL_MODULE_PATHS:
-        write_repo_file(repo_root, str(module_path), "export {};\n")
+    for built_path in SHELL_STATIC_FILE_PATHS:
+        write_repo_file(repo_root, str(built_path), "export {};\n")
     write_repo_file(repo_root, "conftest.py", "")
     write_repo_file(repo_root, "README.md", "# workspace\n")
     write_repo_file(repo_root, "docs/guide.md", "# guide\n")
@@ -343,26 +343,19 @@ def build_selection_workspace(repo_root: Path) -> None:
     commit_everything(repo_root, "workspace")
 
 
-def built_app_contract_source() -> str:
-    """The shell's built app contract module, through which a page under test speaks to ``shell_stand_in_page``; skips
-    the test when the shell's frontend has not been built."""
-    if not SHELL_APP_CONTRACT_PATH.is_file():
-        pytest.skip(f"the shell's frontend is not built: no {SHELL_APP_CONTRACT_PATH} (`cd system && npm run build`)")
-    return SHELL_APP_CONTRACT_PATH.read_text()
-
-
 # Where this file sits in a checkout, which a user-built app's environment installs app-manifest from, by path and editable.
 _PATH_IN_CHECKOUT: Final[Path] = Path("system/libs/app_manifest/src/app_manifest/testing.py")
 _THIS_FILE: Final[Path] = Path(__file__).resolve()
-_SHELL_MODULE_PATH_BY_ROUTE: Final[Mapping[str, Path]] = {
-    APP_CONTRACT_ROUTE: SHELL_APP_CONTRACT_PATH,
-    CONTEXT_MENU_ROUTE: SHELL_CONTEXT_MENU_PATH,
+_SHELL_FILE_PATH_BY_ROUTE: Final[Mapping[str, Path]] = {
+    f"/_static/{path.name}": path for path in SHELL_STATIC_FILE_PATHS
 }
+_CONTENT_TYPE_BY_SUFFIX: Final[Mapping[str, str]] = {".js": "text/javascript", ".css": "text/css"}
 
 
-def _read_built_shell_modules() -> dict[str, bytes]:
-    """Each of the shell's two browser modules by its route, read from this checkout's build; fails the test, naming
-    what to do, when app-manifest is not installed from a checkout or the build is missing."""
+def _read_built_shell_files() -> dict[str, bytes]:
+    """Each of the shell's browser-side files (its two modules and the page kit) by its route, read from this
+    checkout's build; fails the test, naming what to do, when app-manifest is not installed from a checkout or the
+    build is missing."""
     if _THIS_FILE.parts[-len(_PATH_IN_CHECKOUT.parts) :] != _PATH_IN_CHECKOUT.parts:
         pytest.fail(
             f"app_manifest.testing is imported from {_THIS_FILE}, not from a checkout, so it cannot find "
@@ -372,34 +365,39 @@ def _read_built_shell_modules() -> dict[str, bytes]:
     checkout_root = _THIS_FILE.parents[len(_PATH_IN_CHECKOUT.parts) - 1]
     missing = [
         str(checkout_root / path)
-        for path in _SHELL_MODULE_PATH_BY_ROUTE.values()
+        for path in _SHELL_FILE_PATH_BY_ROUTE.values()
         if not (checkout_root / path).is_file()
     ]
     if missing:
         pytest.fail(
             f"the shell's frontend is not built in this checkout: no {', '.join(missing)}. Build it from "
-            f"{checkout_root} with `uv run --no-sync app-manifest ensure-frontends`, which the test gate's "
-            "select-tests runs before an app's suite in a checkout that lacks it."
+            f"{checkout_root} with `uv run --no-sync app-manifest ensure-frontends`. The test gate's select-tests "
+            "runs it in a checkout that lacks the build before the suite of a package that declares its tests need "
+            f"it: `{SHELL_BUILD_DECLARATION_KEY} = true` under `[tool.{APP_MANIFEST_TOOL_TABLE}]` in its pyproject.toml."
         )
-    return {route: (checkout_root / path).read_bytes() for route, path in _SHELL_MODULE_PATH_BY_ROUTE.items()}
+    return {route: (checkout_root / path).read_bytes() for route, path in _SHELL_FILE_PATH_BY_ROUTE.items()}
 
 
 @contextmanager
-def serving_built_shell_modules() -> Generator[str]:
-    """A stand-in for the workspace shell on a free loopback port, for a browser test of an app's real shell modules
-    such as its right-click menu: it answers a GET of ``/_static/app_contract.js`` or ``/_static/context_menu.js``
-    with this checkout's build of that module, and 404 for anything else. Yields its URL, which the test points the
-    app SDK at through the SDK's own setting:
+def serving_shell_files(source_by_route: Mapping[str, bytes]) -> Generator[str]:
+    """A stand-in for the workspace shell on a free loopback port: it answers a GET of each route in
+    ``source_by_route`` (``/_static/<name>``) with its bytes, typed by the name's suffix as the shell types them, and
+    404 for anything else. Yields its URL, which the test points the app SDK at through the SDK's own setting:
     ``monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, url)``, with the name from ``imbue.app_sdk.shell_client``.
-    Reads the build before serving, and fails the test there, naming the build to run, when it is missing."""
-    source_by_route = _read_built_shell_modules()
+    Fails the test when a route's suffix is not one the shell serves."""
+    untyped = [route for route in source_by_route if Path(route).suffix not in _CONTENT_TYPE_BY_SUFFIX]
+    if untyped:
+        pytest.fail(f"the shell serves no file like {untyped}: only {sorted(_CONTENT_TYPE_BY_SUFFIX)} files")
+    answer_by_route = {
+        route: (source, _CONTENT_TYPE_BY_SUFFIX[Path(route).suffix]) for route, source in source_by_route.items()
+    }
 
     @Request.application
     def answer(request: Request) -> Response:
-        source = source_by_route.get(request.path)
-        if source is None:
+        if request.path not in answer_by_route:
             return Response("Not found", status=404)
-        return Response(source, mimetype="text/javascript")
+        source, content_type = answer_by_route[request.path]
+        return Response(source, mimetype=content_type)
 
     server = make_server("127.0.0.1", 0, answer, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -410,6 +408,15 @@ def serving_built_shell_modules() -> Generator[str]:
         server.shutdown()
         thread.join()
         server.server_close()
+
+
+@contextmanager
+def serving_built_shell_modules() -> Generator[str]:
+    """``serving_shell_files`` answering with this checkout's build of each of the shell's modules and page kit
+    files, for a browser test of an app's real shell files such as its right-click menu or the page kit. Reads the
+    build before serving, and fails the test there, naming the build to run, when it is missing."""
+    with serving_shell_files(_read_built_shell_files()) as url:
+        yield url
 
 
 _SHELL_STAND_IN_TEMPLATE: Final[str] = """<!doctype html>
@@ -496,10 +503,20 @@ def declare_root_dependency(repo_root: Path, name: str) -> None:
     )
 
 
+def declare_shell_build(repo_root: Path, package_directory: str) -> None:
+    """Declare in the selection workspace's package at ``package_directory`` that its tests need the shell's
+    build, and commit it."""
+    pyproject = repo_root / package_directory / "pyproject.toml"
+    pyproject.write_text(
+        pyproject.read_text() + f"\n[tool.{APP_MANIFEST_TOOL_TABLE}]\n{SHELL_BUILD_DECLARATION_KEY} = true\n"
+    )
+    commit_everything(repo_root, f"{package_directory}'s tests need the shell's build")
+
+
 def remove_shell_modules(repo_root: Path) -> None:
-    """Delete the shell's built modules, as a fresh worktree lacks them."""
-    for module_path in SHELL_MODULE_PATHS:
-        (repo_root / module_path).unlink()
+    """Delete the shell's built modules and page kit, as a fresh worktree lacks them."""
+    for built_path in SHELL_STATIC_FILE_PATHS:
+        (repo_root / built_path).unlink()
 
 
 def selection_lock(requests_version: str) -> str:

@@ -26,8 +26,7 @@ import re
 from pathlib import Path
 
 from app_manifest.content_security_policy import attach_document_policy
-from app_manifest.registry import SHELL_MODULE_PATHS
-from flask import Flask, Response, abort, request, send_file, send_from_directory
+from flask import Flask, Response, abort, request, send_from_directory
 from imbue.app_sdk.api_schema import (
     DEFAULT_API_SCHEMA_PATH,
     AlternateResponse,
@@ -39,6 +38,10 @@ from imbue.app_sdk.api_schema import (
 )
 from imbue.app_sdk.request_guard import install_request_guard
 from imbue.app_sdk.routes import model_response, parse_request_body
+from imbue.app_sdk.shell_modules import (
+    SHELL_MODULE_ROUTE_KEY,
+    register_shell_module_routes,
+)
 from oom_priority import stopping
 from werkzeug.serving import run_simple
 from workspace_backups.runs import backup_events_directory
@@ -72,12 +75,6 @@ APP_DESCRIPTION = (
     "How much CPU, memory and disk the workspace is using, what is using them, what the memory guard stopped, "
     "and the state of the backups."
 )
-
-# The browser-side modules the workspace shell builds and every app serves from
-# its own origin, by file name under /_static/: the app contract (how a page
-# talks to the shell framing it) and the element context menu (the right-click
-# menu whose last rows hand the clicked element to a chat).
-SHELL_MODULES = {path.name: path for path in SHELL_MODULE_PATHS}
 
 # The frontend's build (system/apps/system_monitor/frontend): the one document every view is a path of, which
 # connects itself to the shell, and its bundle under assets/.
@@ -134,8 +131,8 @@ ROUTE_TABLE: RouteTable = {
         response_model=StopResponse,
         alternate_responses=(AlternateResponse(status=409, model=StopInUseResponse),),
     ),
-    ("GET", "/_static/{basename}"): SchemalessRoute(
-        reason="a browser-side module the shell builds"
+    SHELL_MODULE_ROUTE_KEY: SchemalessRoute(
+        reason="a browser-side file the shell builds"
     ),
     ("GET", "/health"): RouteModels(response_model=HealthResponse),
     **THEME_STATIC_ROUTE_TABLE,
@@ -154,6 +151,8 @@ register_api_schema_route(
 # The workspace's themes and the workspace color's keys, from this app's own origin (/_static/themes/ and
 # /_static/workspace_color.css), which the page wears as the shell names them.
 register_workspace_theme_route(app)
+# The shell's modules and page kit, fetched from the shell and served from this app's own origin under /_static/.
+register_shell_module_routes(app)
 attach_document_policy(app, None)
 
 
@@ -279,18 +278,6 @@ def stop_item() -> Response:
     except stopping.StopRefusedError as refused:
         return model_response(ErrorResponse(detail=refused.detail), refused.status)
     return model_response(StopResponse(status="ok"))
-
-
-@app.route("/_static/<basename>")
-def shell_module(basename: str) -> Response:
-    """One of the two browser-side modules the workspace shell builds and every app serves from its own origin."""
-    # The two shell-built modules and nothing else: a name that is not one of
-    # them is a 404, so this route can never read outside that directory.
-    module_path = SHELL_MODULES.get(basename)
-    if module_path is None or not module_path.is_file():
-        abort(404)
-    # Flask resolves a relative path against the app's own directory, not the cwd.
-    return send_file(module_path.absolute(), mimetype="text/javascript")
 
 
 @app.route("/health")
