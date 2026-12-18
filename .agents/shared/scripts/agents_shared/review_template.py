@@ -213,6 +213,99 @@ def search_template(
     return hits
 
 
+def _shared_references_section(
+    worktree: Path, fetched: str, base: str, merged: str, record: BaseRecord
+) -> list[str]:
+    """Each shared reference the template's skills follow, as it stands here against the
+    template's base, then the diff of the ones that differ."""
+    references, listed_by = listed_references(worktree, base, fetched, record)
+    lines = [
+        f"## Shared references the template's skills follow (listed by {listed_by})",
+        "",
+    ]
+    if not references:
+        return [*lines, "None."]
+    status = {
+        path: kind
+        for kind, path in (
+            line.split("\t", 1)
+            for line in _git(
+                worktree,
+                "diff",
+                "--name-status",
+                "--no-renames",
+                base,
+                merged,
+                "--",
+                *references,
+            ).splitlines()
+            if line
+        )
+    }
+    for path in references:
+        kind = status.get(path)
+        if kind is None and not _has_object(worktree, f"{merged}:{path}"):
+            lines.append(
+                f"- {path}: in neither the template's base nor this workspace; the "
+                "template's skills name a file that exists nowhere"
+            )
+            continue
+        lines.append(
+            {
+                "M": f"- {path}: differs here (diff below)",
+                "D": f"- {path}: NOT in this workspace",
+                "A": f"- {path}: not in the template's base; it arrives with the template",
+            }.get(kind or "", f"- {path}: the same here")
+        )
+    changed = [path for path in references if status.get(path) == "M"]
+    if changed:
+        lines += [
+            "",
+            "```diff",
+            _git(worktree, "diff", "--no-color", base, merged, "--", *changed).rstrip(),
+            "```",
+        ]
+    return lines
+
+
+def _retired_names_section(
+    repo: Path, fetched: str, base: str, merged: str
+) -> list[str]:
+    """The commands and skills the template's base has that the merged tree does not,
+    then the lines of the template's own files that name one."""
+    retired = retired_names(repo, base, merged)
+    lines = ["## Names the template's base has that this workspace does not", ""]
+    for entry in retired["removed_entry_points"]:
+        replacement = (
+            f"; the same code runs as {', '.join(entry['same_target'])}"
+            if entry["same_target"]
+            else ""
+        )
+        lines.append(f"- command `{entry['name']}` ({entry['pyproject']}){replacement}")
+    lines.extend(f"- skill `{skill}`" for skill in retired["removed_skills"])
+    lines.extend(
+        f"- skill `{renamed['from']}`, renamed `{renamed['to']}`"
+        for renamed in retired["renamed_skills"]
+    )
+    lines.extend(
+        f"- (could not read {pyproject}; read it by hand)"
+        for pyproject in retired["unreadable_pyprojects"]
+    )
+    names = [
+        *(entry["name"] for entry in retired["removed_entry_points"]),
+        *retired["removed_skills"],
+        *(renamed["from"] for renamed in retired["renamed_skills"]),
+    ]
+    if not names and not retired["unreadable_pyprojects"]:
+        lines.append("None.")
+    hits = search_template(repo, base, fetched, names)
+    lines += ["", "## Where the template's own files name them", ""]
+    lines.extend(f"- `{hit.name}` at {hit.location}: {hit.text}" for hit in hits)
+    if not hits:
+        lines.append("Nowhere.")
+    return lines
+
+
 def render_report(
     repo: Path,
     worktree: Path,
@@ -227,89 +320,13 @@ def render_report(
             "the shared references and commands they rely on.\n"
         )
     merged = _git(worktree, "rev-parse", "HEAD").strip()
-    references, listed_by = listed_references(worktree, base.commit, fetched, record)
     lines = [
         f"Template base: {base.commit} (from {base.source})",
         "",
-        f"## Shared references the template's skills follow (listed by {listed_by})",
+        *_shared_references_section(worktree, fetched, base.commit, merged, record),
         "",
+        *_retired_names_section(repo, fetched, base.commit, merged),
     ]
-    if not references:
-        lines.append("None.")
-    else:
-        status = {
-            path: kind
-            for kind, path in (
-                line.split("\t", 1)
-                for line in _git(
-                    worktree,
-                    "diff",
-                    "--name-status",
-                    "--no-renames",
-                    base.commit,
-                    merged,
-                    "--",
-                    *references,
-                ).splitlines()
-                if line
-            )
-        }
-        for path in references:
-            kind = status.get(path)
-            if kind is None and not _has_object(worktree, f"{merged}:{path}"):
-                lines.append(
-                    f"- {path}: in neither the template's base nor this workspace; the "
-                    "template's skills name a file that exists nowhere"
-                )
-                continue
-            lines.append(
-                {
-                    "M": f"- {path}: differs here (diff below)",
-                    "D": f"- {path}: NOT in this workspace",
-                    "A": f"- {path}: not in the template's base; it arrives with the template",
-                }.get(kind or "", f"- {path}: the same here")
-            )
-        changed = [path for path in references if status.get(path) == "M"]
-        if changed:
-            lines += [
-                "",
-                "```diff",
-                _git(
-                    worktree, "diff", "--no-color", base.commit, merged, "--", *changed
-                ).rstrip(),
-                "```",
-            ]
-    retired = retired_names(repo, base.commit, merged)
-    removed = retired["removed_entry_points"]
-    removed_skills = retired["removed_skills"]
-    renamed_skills = retired["renamed_skills"]
-    unreadable = retired["unreadable_pyprojects"]
-    lines += ["", "## Names the template's base has that this workspace does not", ""]
-    for entry in removed:
-        replacement = (
-            f"; the same code runs as {', '.join(entry['same_target'])}"
-            if entry["same_target"]
-            else ""
-        )
-        lines.append(f"- command `{entry['name']}` ({entry['pyproject']}){replacement}")
-    for skill in removed_skills:
-        lines.append(f"- skill `{skill}`")
-    for renamed in renamed_skills:
-        lines.append(f"- skill `{renamed['from']}`, renamed `{renamed['to']}`")
-    for pyproject in unreadable:
-        lines.append(f"- (could not read {pyproject}; read it by hand)")
-    names = [
-        *(entry["name"] for entry in removed),
-        *removed_skills,
-        *(renamed["from"] for renamed in renamed_skills),
-    ]
-    if not names and not unreadable:
-        lines.append("None.")
-    hits = search_template(repo, base.commit, fetched, names)
-    lines += ["", "## Where the template's own files name them", ""]
-    lines.extend(f"- `{hit.name}` at {hit.location}: {hit.text}" for hit in hits)
-    if not hits:
-        lines.append("Nowhere.")
     return "\n".join(lines) + "\n"
 
 
