@@ -28,11 +28,13 @@ from workspace_layout.primitives import AppTheming
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import LayoutOp
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import ShowOutcome
 from workspace_layout.primitives import WindowId
 from workspace_layout.records import ClientRecord
 from workspace_layout.records import DesktopLayoutView
 from workspace_layout.records import DesktopView
+from workspace_layout.records import ShortcutView
 from workspace_layout.transport import quote_answer
 
 
@@ -64,6 +66,27 @@ class DesktopOpAnswer(FrozenModel):
         description="The client's only open windows are pop-outs, so the window the op put on the desktop shows when "
         "a desktop window opens",
     )
+
+
+class PersonShortcuts(FrozenModel):
+    """One person's shortcuts (the per-person desktop icons plan): what the shell answers the shortcut routes with."""
+
+    person: ParticipantKey = Field(
+        description="Whose shortcuts these are: ``owner`` for the workspace owner, under either of the owner's keys, "
+        "else the person's own key"
+    )
+    shortcuts: tuple[ShortcutView, ...] = Field(
+        description="At most one per (app, launch), in insertion order, each with what its app and launch path were "
+        "called"
+    )
+
+
+class ShortcutsOpAnswer(PersonShortcuts):
+    """What the shell answers a shortcut op with: the shortcuts of the person behind the target client, as they
+    stand after the op."""
+
+    ok: Literal[True] = Field(default=True, description="The op was applied")
+    client_id: ClientId = Field(description="The client the op targeted")
 
 
 class OpenAnswer(DesktopOpAnswer):
@@ -135,8 +158,8 @@ class InventoryApp(FrozenModel):
     )
     launch_paths: tuple[RegistryLaunchPath, ...] = Field(description="The launch paths the app offers")
     default_shortcuts: tuple[DefaultShortcut, ...] = Field(
-        description="The shortcuts a new desktop is seeded with, as the app declares them; none for an app that leaves "
-        "the choice to the shell"
+        description="The shortcuts the app declares for the standard set a person starts with; none for an app that "
+        "leaves the choice to the shell"
     )
     launcher_rank: int | None = Field(description="Where the app sits in the launcher")
     pin: Pin | None = Field(description="The app's pinned taskbar entry")
@@ -163,6 +186,11 @@ class InventoryDocument(FrozenModel):
     is_preview: bool = Field(description="Whether a preview shell answered")
     workspace_name: str = Field(description="The workspace's name")
     desktops: tuple[DesktopView, ...] = Field(description="Every desktop, in the shell's order")
+    shortcuts: dict[ParticipantKey, tuple[ShortcutView, ...]] = Field(
+        default_factory=dict,
+        description="Every person's shortcuts, by person (``owner`` for the workspace owner); a desktop's backdrop "
+        "draws its owner's",
+    )
     apps: tuple[InventoryApp, ...] = Field(description="Every registered app")
     clients: tuple[InventoryClient, ...] = Field(description="Every known client")
 
