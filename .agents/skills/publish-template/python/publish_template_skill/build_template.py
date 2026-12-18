@@ -301,7 +301,6 @@ def scan_for_secrets(scan_script: Path, stage: Path) -> None:
     block every publish, and it cannot hold the user's secrets. rsync staged every file
     at its repo-relative path, so a finding's path is repo-root-relative.
     """
-    # own-process: other-tier -- scan_secrets.sh is a shell script that runs the two scanner binaries
     scan = subprocess.run(["bash", str(scan_script), str(stage)], check=False)
     if scan.returncode != 0:
         raise AssemblyError(
