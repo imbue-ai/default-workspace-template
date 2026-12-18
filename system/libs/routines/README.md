@@ -169,10 +169,10 @@ for a routine an app owns, or one a program kept; `schedule_override`),
 `last_success_started_at`, `consecutive_failures`, the run in flight and the
 last run; delete `last_succeeded_at` to make a routine due.
 
-After a run the runner tells the feed once per streak when
-`notify_after_failures` is reached, once when the routine works again, and once
-per run when its agent waits on the user; a notification lands on the
-routine's page in the Routines app.
+After a run the runner tells the feed and the workspace's inbox app once per
+streak when `notify_after_failures` is reached, once when the routine works
+again, and once per run when its agent waits on the user; a notification lands
+on the routine's page in the Routines app.
 
 ## The command
 

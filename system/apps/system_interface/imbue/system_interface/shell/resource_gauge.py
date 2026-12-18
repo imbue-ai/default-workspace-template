@@ -635,8 +635,8 @@ class ResourceNotifierInterface(MutableModel, ABC):
 
 
 class GatewayResourceNotifier(ResourceNotifierInterface):
-    """Posts to the Imbue Studio feed as the services agent, the way the routines runner posts; opening the entry
-    shows the System Monitor on the resource's view."""
+    """Posts to the Imbue Studio feed as the services agent and hands the inbox copy to the notification outbox, the
+    way the routines runner sends; opening the entry shows the System Monitor on the resource's view."""
 
     model_config = {"arbitrary_types_allowed": True}
 

@@ -69,7 +69,8 @@ def post_agent_notification(
 
 
 class GatewayNotifier(NotifierInterface):
-    """Posts to the app's per-agent notifications route as the services agent."""
+    """Posts to the app's per-agent notifications route as the services agent, and hands the inbox copy to the
+    notification outbox."""
 
     model_config = {"arbitrary_types_allowed": True}
 
