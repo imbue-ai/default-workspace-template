@@ -623,11 +623,9 @@ import the shell's built modules (`_static/app_contract.js` and
 `_static/context_menu.js`, in the shell's gitignored `static/`) and load its
 page kit built beside them, so when the tree lacks any of them, as a fresh
 worktree does, the full root suite, every
-root-collected run of an app, every run of a user-built app (a user package
+root-collected run of an app and every run of a user-built app (a user package
 under `system/apps`, whose browser tests get them from
-`testing.serving_built_shell_modules`), and every root-collected run of
-`.agents/shared/scripts` or the `build-app` skill (whose browser tests open the
-UI sketch frame, which loads the page kit) come after the build too. A tree that
+`testing.serving_built_shell_modules`) come after the build too. A tree that
 has them, like the live workspace, gets no build for those runs: the modules
 change only when a frontend does, which selects the build itself, and a build
 in the live workspace rewrites the bundles the running shell serves.

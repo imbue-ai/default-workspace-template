@@ -159,29 +159,6 @@ def test_without_the_shells_built_modules_a_run_that_reaches_no_app_builds_nothi
     assert _command_lines(selection) == [_ALWAYS_RUN, "uv run --no-sync pytest system/libs/corelib"]
 
 
-def test_without_the_shells_built_files_only_a_skill_whose_browser_tests_use_the_sketch_frame_builds_them(
-    workspace: Path,
-) -> None:
-    # build-app's browser tests open the UI sketch frame, which loads the shell's page kit.
-    write_repo_file(workspace, ".agents/skills/build-app/SKILL.md", "# build-app\n")
-    write_repo_file(workspace, ".agents/skills/build-app/scripts/scaffold.py", "VALUE = 1\n")
-    write_repo_file(
-        workspace, ".agents/skills/build-app/scripts/scaffold_test.py", "def test_scaffold() -> None:\n    pass\n"
-    )
-    commit_everything(workspace, "the build-app skill")
-    remove_shell_modules(workspace)
-
-    sketch_frame_skill = _select(workspace, [".agents/skills/build-app/scripts/scaffold.py"])
-    other_skill = _select(workspace, [".agents/skills/refresh/scripts/refresh.py"])
-
-    assert _command_lines(sketch_frame_skill) == [
-        *_FRONTEND_BUILD,
-        _ALWAYS_RUN,
-        "uv run --no-sync pytest .agents/skills/build-app",
-    ]
-    assert _command_lines(other_skill) == [_ALWAYS_RUN, "uv run --no-sync pytest .agents/skills/refresh"]
-
-
 def test_a_skill_change_runs_only_that_skills_suite(workspace: Path) -> None:
     selection = _select(workspace, [".agents/skills/refresh/scripts/refresh.py"])
 
