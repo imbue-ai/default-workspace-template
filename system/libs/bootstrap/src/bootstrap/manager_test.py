@@ -28,6 +28,7 @@ from bootstrap.manager import (
     BOOTSTRAP_STEP_STARTED_EVENT,
     INITIAL_DATA_FILE_NAME,
     MAIN_BRANCH_SIGNAL,
+    MEMORY_INDEX_SEED,
     RETIRED_STATE_FILES,
     ROUTINES_ENV_WRAPPER,
     ROUTINES_TICK_CRON_NAME,
@@ -44,6 +45,7 @@ from bootstrap.manager import (
     _configure_git_global,
     _converge_machine_origin_registration,
     _ensure_git_identity,
+    _ensure_memory_index,
     _hold_other_programs_on_a_creations_boot,
     _initialize_workspace_main_branch,
     _install_runtime_cron_entries,
@@ -1359,6 +1361,7 @@ def _prepare_boot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _StubSubpr
         "_write_update_recovery_cron_entry",
         "_write_routines_tick_cron_entry",
         "_ensure_supervisor_log_dir",
+        "_ensure_memory_index",
     ):
         monkeypatch.setattr(f"bootstrap.manager.{name}", lambda: None)
     monkeypatch.delenv("LATCHKEY_GATEWAY", raising=False)
@@ -1809,3 +1812,26 @@ def test_routines_tick_cron_entry_tolerates_an_unwritable_target(
     _write_routines_tick_cron_entry(target_dir=tmp_path / "missing")
 
     assert not (tmp_path / "missing").exists()
+
+
+
+# _ensure_memory_index
+
+
+def test_ensure_memory_index_writes_the_index_a_workspace_lacks(tmp_path: Path) -> None:
+    memory_dir = tmp_path / "data" / "memories"
+
+    _ensure_memory_index(memory_dir)
+
+    assert (memory_dir / "MEMORY.md").read_text() == MEMORY_INDEX_SEED
+
+
+def test_ensure_memory_index_keeps_an_index_that_exists(tmp_path: Path) -> None:
+    memory_dir = tmp_path / "data" / "memories"
+    memory_dir.mkdir(parents=True)
+    saved = "- [Opening hours](hours.md) — closed on Sundays\n"
+    (memory_dir / "MEMORY.md").write_text(saved)
+
+    _ensure_memory_index(memory_dir)
+
+    assert (memory_dir / "MEMORY.md").read_text() == saved

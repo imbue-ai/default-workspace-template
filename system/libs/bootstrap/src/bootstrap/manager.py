@@ -78,6 +78,12 @@ UPDATE_APPLY_SCRIPT = Path(".agents/skills/update-self/scripts/update_self.py")
 # than this process's.
 WORKSPACE_ROOT_DIR = Path("/home/user/workspace")
 UPDATE_RECOVER_CRON_NAME = "update-apply-recover"
+# The workspace's shared memory: one Markdown file per note, indexed by MEMORY.md. Every chat
+# reads the index before its first reply, whichever harness it runs on.
+MEMORY_DIR = Path("data/memories")
+# What Claude Code writes when it starts in this folder and finds no index: one line for the
+# README the template ships there.
+MEMORY_INDEX_SEED = "- [README](README.md)\n"
 # The routines tick: the one cron entry that runs every routine the workspace defines (the
 # routines library, system/libs/routines). Code-owned like the recovery guard, so it is
 # written straight into /etc/cron.d at every boot.
@@ -770,6 +776,24 @@ def _converge_machine_origin_registration() -> None:
         logger.warning("Could not write the registry row of the machine origin: {}", e)
 
 
+def _ensure_memory_index(memory_dir: Path = MEMORY_DIR) -> None:
+    """Give the workspace's shared memory an index when it has none.
+
+    Only Claude Code writes the index for itself, so in a workspace whose chats run on another
+    harness the read every chat starts with would fail. The index written here is the one Claude
+    Code writes, so every harness starts from the same folder. An index that exists is never
+    written again: it holds what the workspace's chats saved. Best-effort.
+    """
+    try:
+        memory_dir.mkdir(parents=True, exist_ok=True)
+        with (memory_dir / "MEMORY.md").open("x") as index:
+            index.write(MEMORY_INDEX_SEED)
+    except FileExistsError:
+        return
+    except OSError as e:
+        logger.warning("Failed to write the memory index in {}: {}", memory_dir, e)
+
+
 def _ensure_supervisor_log_dir() -> None:
     """Create supervisord's log directory if missing.
 
@@ -1304,6 +1328,9 @@ def main() -> None:
     # The share gateway and the shell read the registry as soon as supervisord starts them.
     _remove_retired_registrations()
     _converge_machine_origin_registration()
+
+    # The chat app, which supervisord starts, creates the chats that read the index.
+    _ensure_memory_index()
 
     # Make sure supervisord's log directory exists, then hand off: replace this
     # process with supervisord in the foreground. supervisord owns every
