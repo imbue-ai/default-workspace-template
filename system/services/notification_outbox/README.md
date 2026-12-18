@@ -59,12 +59,12 @@ the app can take 5 of them (the shell client's fixed timeout), so the attempt at
 ingest has a 6 second deadline counted from when the socket request arrived:
 the post waits that deadline less the time already spent, and at least 1
 second, which leaves 2 seconds of the library's 8 second wait for the answer to
-reach it. That attempt is the only one an ingest makes: it admits what waits in
-the drop box without attempting any of it, and leaves those attempts to the
-drain pass. An attempt made by a drain pass keeps a 5 second post timeout. Without this deadline a slow
-attempt would make the sender fall back to the drop box and report "queued" for
-a copy the app took, which would be harmless (a repeated id answers `is_new:
-false`) but misleading.
+reach it. Without this deadline a slow attempt would make the sender fall back
+to the drop box and report "queued" for a copy the app took, which would be
+harmless (a repeated id answers `is_new: false`) but misleading. That attempt is
+the only one an ingest makes: it admits what waits in the drop box without
+attempting any of it, and leaves those attempts to the drain pass. An attempt
+made by a drain pass keeps a 5 second post timeout.
 
 After a failure an entry (or, when the app is unreachable, the whole outbox)
 waits 15 s, 30 s, 1 min, 2 min, 5 min, then 15 min between attempts. After a
