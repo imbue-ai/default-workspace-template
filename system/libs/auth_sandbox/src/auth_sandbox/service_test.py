@@ -1000,6 +1000,30 @@ def test_a_sign_in_in_the_owners_own_browser_answers_no_address_until_latchkey_h
     )
 
 
+def test_an_address_file_that_is_not_text_answers_no_address_and_is_logged(
+    own_browser_client: FlaskClient,
+    sandbox_paths: SandboxPaths,
+    fake_sign_in: FakeSignInFiles,
+    logged_messages: list[str],
+) -> None:
+    put_session(own_browser_client)
+    _start_in_own_browser(own_browser_client, fake_sign_in, None)
+    sandbox_paths.authorization_url_path.write_bytes(b"\xff\xfe")
+
+    assert _status(own_browser_client) == _stands("RUNNING", browser="OWN")
+    assert _refusal_code(
+        _deliver(own_browser_client, f"code=c&state={authorization_state(1)}")
+    ) == (
+        409,
+        "CALLBACK_NOT_EXPECTED",
+    )
+    assert any(
+        "authorization address" in message
+        and "cannot be read: UnicodeDecodeError" in message
+        for message in logged_messages
+    )
+
+
 def test_a_second_sign_in_never_answers_the_address_of_the_first(
     own_browser_client: FlaskClient,
     own_browser_session: SandboxSession,
