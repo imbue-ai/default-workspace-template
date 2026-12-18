@@ -121,8 +121,9 @@ class AssemblyRequest:
 
 
 def _git(repo: Path, *args: str) -> str:
+    """git's stdout; its stderr goes straight to ours, so a failing step says why."""
     return subprocess.run(
-        ["git", *args], cwd=repo, check=True, capture_output=True, text=True
+        ["git", *args], cwd=repo, check=True, stdout=subprocess.PIPE, text=True
     ).stdout.strip()
 
 
