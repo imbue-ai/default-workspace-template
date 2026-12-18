@@ -1,0 +1,1 @@
+The test of a path on another filesystem uses a filesystem the test machine actually tells apart from its disk, so it no longer fails on offload sandboxes whose `/dev` reports the same size as the disk.
