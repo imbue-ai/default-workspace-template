@@ -492,9 +492,10 @@ app = Flask("{package}", static_folder=None)
 register_api_schema_route(
     app, DEFAULT_API_SCHEMA_PATH, title=DISPLAY_NAME, description=DESCRIPTION, route_table=ROUTE_TABLE
 )
-# The browser-side modules the workspace shell builds, served from this app's
+# The browser-side files the workspace shell builds, served from this app's
 # own origin at ``/_static/``: the app contract (how a page talks to the shell
-# framing it) and the element context menu. A module import is a fetch without
+# framing it), the element context menu, and the page kit a themeable page
+# loads (docs/system/themeable-apps.md). A module import is a fetch without
 # cookies, which the forwarder refuses across origins, so the page cannot load
 # them from the shell. The SDK fetches each from the running shell once; with no
 # shell (the app run on its own) they are a 404 and the page runs without the
