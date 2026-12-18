@@ -21,7 +21,7 @@ format. In brief:
   the params as its query, a POST launch path (`new` at `/new`, say) is
   posted the params by the shell and answers the page to open; an app that
   declares none offers `open` at its root.
-- A **desktop** is a named, shared collection of windows and shortcuts over a
+- A **desktop** is a named, shared collection of windows over a
   wallpaper, owned by convention (the multiplayer spec, section 8.1): the
   owner's carry no owner key, a visitor's carry theirs. Everyone sees the same
   desktops and the same windows on them; a signed-in visitor gets a desktop of
@@ -40,10 +40,13 @@ format. In brief:
 - A **shortcut** is an icon on a desktop's backdrop that runs one app's launch
   path, in `focus` mode (raise the app's most recent window, opening one only
   when it has none) or `new` mode (always open one). An internal app gets no
-  shortcut, and a shortcut a desktop already holds of an app that is internal
+  shortcut, and a shortcut a person already holds of an app that is internal
   at the moment is not drawn, and is drawn again once the app is an ordinary
   one. A new app built through `build-app` is internal until it goes real, so
-  its shortcut is added then.
+  its shortcut is added then. Shortcuts are a person's, not a desktop's: each
+  person has one list, and a backdrop draws the list of its desktop's owner,
+  so a person's shortcuts are the same on every desktop they own
+  (`docs/system/blueprint/per-person-desktop-icons/plan-per-person-desktop-icons.md`).
 - Titles come from the pages, icons and launch paths from the manifests, and
   liveness from supervisord. The shell stores no status and no recency of its
   own.
@@ -55,6 +58,14 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
 
 - `/` and the SPA catch-all: the desktop, built into
   `imbue/system_interface/static/`; `/assets/<path>` for its bundle.
+- On every response, `Origin-Agent-Cluster: ?1` (`documents.py`,
+  `attach_origin_isolation`): a browser that honors it draws the shell in a
+  process of its own, apart from the apps it frames, whose origins are the
+  same site. An app that runs the browser out of graphics memory then
+  degrades inside its own window and leaves the taskbar and window frames
+  alone. A browser decides this from the first document a tab loads on the
+  origin, so the desktop app's proxy and the share gateway send the header on
+  the pages they answer on the shell's origin too.
 - `/api/health`: `{"status", "is_frontend_built"}`, the probe the update
   apply and the preview flow poll.
 - `GET /api/schema`: the OpenAPI document of the shell's routes, built from its
@@ -76,7 +87,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   tab and tells its pages so.
 - The shell routes of contracts sections 5 and 8: desktops (`/api/desktops`,
   `/api/desktops/order`,
-  `.../<id>/settings|wallpaper|delete|shortcuts|shortcuts/move|shortcuts/remove`),
+  `.../<id>/settings|wallpaper|delete`), the requester's own shortcuts
+  (`/api/shortcuts/me`, `.../me/move|remove`),
   windows (`/api/desktops/<id>/windows`, `.../windows/<window>/close|location`),
   placements (`/api/placements/<desktop>`), wallpapers (`/api/wallpapers`,
   `/wallpapers/<kind>/<name>`), the per-app Stop, Start, and Quit
@@ -326,6 +338,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   that is not exactly one the shell knows, is dropped. The shell names no app
   here: the words come from the page.
 - The WebSocket (`/api/ws`): `apps_updated`, `desktops_updated`,
+  `shortcuts_updated`,
   `presence_updated`, `roster_updated`, `placements_updated`, `active_desktop_changed`,
   `client_entries_changed`, `avatar_status`, `avatar_selection_changed`,
   `themes_changed`, `keybindings_changed`, and `layout_op` (contracts section
@@ -333,6 +346,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
 
 Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, whether it is finished, and whether the checklist has been put on screen), `offer_tour` (the bootstrap's mark on a new workspace, without which neither the checklist nor the tour comes up by itself), `log_owner_arrival` (the bootstrap's mark on a workspace created on a release that logs its owner's first arrival),
 `desktop_themes.json` (the workspace's default theme and each desktop's own),
+`shortcuts.json` (each person's shortcuts),
 `default_shortcuts_offered.json` (the default shortcuts the shell has
 offered), `shortcut_names.json` (what each shortcut's app and launch path were
 called while the app was registered), `placements/<desktop>/<client>.json`,
@@ -377,7 +391,7 @@ shell only writes them; what reads them is each reader's own business.
 ### The desktop model
 
 - **Records** (`shell/data_types.py`): a `Desktop` (name, wallpaper,
-  shortcuts, windows, and its owner by convention; the colour and glyph of the
+  windows, and its owner by convention; the colour and glyph of the
   retired switcher stay in the record), a `Window` (an app, a path
   under its origin, and the title its page last reported; shared), and per
   client a `DesktopLayout` of `WindowPlacement`s (frame in fractions of the
@@ -396,19 +410,32 @@ shell only writes them; what reads them is each reader's own business.
   into a mood (working when any agent but the services agent is running, or
   any chat is busy on a background task that will wake its agent) and pushes
   `avatar_status` on change.
-- **State files**: a fresh workspace gets one desktop, `Home`, seeded from
+- **State files**: a fresh workspace gets one desktop, `Home`, and its owner
+  the standard set of shortcuts, seeded from
   every registered app's default shortcuts (each `default_shortcut` it
   declares, else, for an app a program runs, its first launch path taking no
   text and no mention, or its first when every one takes one; none for an app
   whose manifest says `seeds_shortcuts = false`, which is in the launcher
   only) on the first read after the registry has been read.
+  Shortcuts are kept per person in `shortcuts.json` (`shell/shortcuts.py`),
+  the workspace owner's under `owner` whichever of their two keys they arrive
+  under and anyone else's under their own key; a desktop record holds none,
+  and its backdrop draws its owner's list, or the workspace owner's when its
+  owner has none on file. A visiting user's first arrival gives them a copy
+  of the workspace owner's list as it stands, and no list is ever deleted.
+  `desktops.json` still carries a `shortcuts` key on every desktop, frozen and
+  read by nothing, for one release, so a shell from before per-person
+  shortcuts can read the file after a rollback; when `shortcuts.json` cannot
+  be read, the lists are made from those once, each person taking the list of
+  the first desktop they own (contracts section 4.1c).
   A default shortcut not yet offered (an app that registers later, or a
-  further one an app comes to declare) is added to every desktop once, on the
-  registry change and on every read; `default_shortcuts_offered.json` lists
-  the `(app, launch)` targets offered so far, so a shortcut the user removed
-  stays removed. The same pass drops the shortcuts of an app no registry row
-  names (an app a release retired, whose row the update removed), and takes
-  those shortcuts off the record so they are offered again if it comes back.
+  further one an app comes to declare) is added to every person's list once,
+  on the registry change and on every read; `default_shortcuts_offered.json`
+  lists the `(app, launch)` targets offered so far, so a shortcut a person
+  removed stays removed. The same pass drops, from every list, the shortcuts
+  of an app no registry row names (an app a release retired, whose row the
+  update removed), and takes those shortcuts off the record so they are
+  offered again if it comes back.
   A client is one person's view in one browser: its record holds its active
   desktop, when it was last seen, and whose it is;
   clients unseen for a while are pruned with their placement files.
@@ -421,28 +448,37 @@ shell only writes them; what reads them is each reader's own business.
   nearest free cell, reading order, shortcut placement) as pure functions over
   the records. The rules the frontend also applies pass the shared vectors in
   `docs/system/blueprint/desktop-interface/geometry_vectors.json`. Whose a
-  desktop is, and the reorder that moves only the requester's own, are the
-  pure functions of `shell/ownership.py`, which the editor stays apart from.
-- **Routes** (`shell/desktop_routes.py`): the desktop, window, placement,
-  arrival, and wallpaper routes above. A desktop create takes the name
+  desktop is, whose shortcuts a request, a desktop's backdrop, or an op's
+  target client means, and the reorder that moves only the requester's own,
+  are the pure functions of `shell/ownership.py`, which the editor stays
+  apart from.
+- **Routes** (`shell/desktop_routes.py`): the desktop, shortcut, window,
+  placement, arrival, and wallpaper routes above. The shortcut routes
+  (`/api/shortcuts/me`) read and edit the requester's own list, whatever
+  desktop they are on, and answer `{person, shortcuts}`. A desktop create takes the name
   (the shell picks the rest) and writes the requester's key as its owner
   (none for the workspace owner); `POST /api/desktops/order` lists the
   requester's own desktops in a new order and leaves the others in place,
   refusing an order that is not exactly their own. A placements save carries a save id
   and the stamp it was based on; a save over a newer arrangement is refused
   with 409 and the browser refetches. `GET /api/inventory` is
-  `{desktops, apps, clients}`, each `app` carrying its `launch_paths`,
+  `{desktops, shortcuts, apps, clients}`, `shortcuts` every person's list by
+  person key, and each `app` carrying its `launch_paths`,
   `default_shortcuts`, and `is_running`.
 - **The op route** (`shell/desktop_routes.py`, over the request models of
   the `workspace_layout` library's `ops`): an op is `{op, args, requester}`,
   the requester `{app, marker}` or null; `self` names the requester's app's
   window whose path carries the marker. The document verbs (`open`, `focus`,
   `minimize`, `restore`, `maximize`, `place`, `close`, `navigate`, `load`,
-  `show`, the shortcut and wallpaper edits) are applied to the files and
-  announced as `desktops_updated` and `placements_updated`; `context` answers every
+  `show`, the wallpaper edit) are applied to the files and
+  announced as `desktops_updated` and `placements_updated`; the shortcut
+  verbs read and edit the shortcuts of the person behind the target client
+  (the visiting user it last arrived as, else the workspace owner), take no
+  desktop, switch nobody, answer `{ok, client_id, person, shortcuts}`, and
+  are announced as `shortcuts_updated`; `context` answers every
   client's recent activity, folded from the client-activity log and the live
   socket registrations, and `desktops` and `list` answer the inventory
-  document (`GET /api/inventory`'s `{desktops, apps, clients}`);
+  document (`GET /api/inventory`'s `{desktops, shortcuts, apps, clients}`);
   `refresh` and `reload_system_interface` reach the browser only as
   `layout_op` messages, and `focus`, `show`, and an `open` that is not
   minimized also send one telling the target client which window they put in
@@ -531,7 +567,8 @@ as `apps_updated`. That is all it knows of an app: its row (display name,
 icon, launch paths, default shortcuts, launcher rank, message handlers) and
 whether it is running.
 The page learns the apps from `GET /api/inventory` right after it arrives (one
-read for the desktops, the apps, and the clients), so it never draws a
+read for the desktops, every person's shortcuts, the apps, and the clients),
+so it never draws a
 shortcut for an app it does not know; the socket's `apps_updated` (sent on
 every connect, and on every change) keeps the list current from then on.
 Until that first read answers, a shortcut whose app the page cannot look up
@@ -697,12 +734,15 @@ owner's desktop and open and close the owner's windows, so on their first
 arrival the shell makes them a desktop named after them (their profile's
 display name, else the email's local part, else `Guest`, made unique; the
 profile is resolved before the arrival takes the state lock), seeded from the
-first desktop: its shortcuts, its wallpaper, and a new window at the path of
+first desktop: its wallpaper, and a new window at the path of
 each window open there. It is remembered in `users.json`, every later client
 of that user lands on it, a returning client keeps the desktop it was on, and
 if it has been deleted, or the
 desktop under its id is no longer theirs (a desktop the owner makes later can
-take a deleted one's id), the next arrival seeds another and says so. Every
+take a deleted one's id), the next arrival seeds another and says so. The
+visitor's shortcuts are their own, not the desktop's: they are shown the
+workspace owner's until their first change starts a list of their own from
+it, kept from then on whatever becomes of the desktop. Every
 desktop stays shared and reachable from everyone's launcher; there is no
 private mode. The seeded desktop is written with the visitor's key as its
 owner (the multiplayer spec, section 8.1), so their card and their overview
@@ -715,7 +755,7 @@ be viewed and deleted.
 
 ### The desktop, the taskbar, and the launcher
 
-The backdrop shows the active desktop's shortcuts and windows; each window is an
+The backdrop shows the active desktop's windows and its owner's shortcuts; each window is an
 iframe of an app page under a title bar with the window menu, Refresh, and "Chat
 about this app" on the left while it is focused, the page's title centred, and
 the window controls on the right. An app's manifest may change that with its
@@ -752,7 +792,8 @@ small squash (`frontend/src/views/AvatarFlight.ts`, `geometry/avatarFlight.ts`).
 shell answers `shell:avatar-flight-taken {isTaken}`, and the page finishes on
 its own when the answer is no: the page hidden or covered, the avatar docked in
 the tray or drawn as an image design, the box off screen, or a flight already
-under way. Shortcuts are added, moved, and removed on the backdrop.
+under way. Shortcuts are added, moved, and removed on the backdrop, each
+edit to the viewer's own list and so shown on every desktop of theirs.
 
 **Desktops** (the multiplayer spec, section 8; `frontend/src/views/Overview.ts`,
 `model/Ownership.ts`). The overview button (four squares, "Manage Desktops")
@@ -763,8 +804,8 @@ below them one thumbnail per desktop the viewer owns, drawn from its wallpaper
 and this client's placements of it, the active one outlined. A click switches,
 a double-click on the name renames, a drag sideways reorders (`POST
 /api/desktops/order`), a right-click offers "Delete desktop...", confirmed in
-place and refused for the last desktop, and the plus makes "Desktop N" with
-the seeded shortcuts, owned by the viewer. The owner also sees the desktops
+place and refused for the last desktop, and the plus makes "Desktop N",
+owned by the viewer and showing their shortcuts. The owner also sees the desktops
 left behind by people no longer in the roster, after a thin rule. Escape or a
 click on the bare backdrop closes it. The backdrop's own context menu offers
 "New desktop", "Show all desktops", "Change wallpaper...", which opens the
@@ -1115,7 +1156,10 @@ is posted the params for the page it answers), minimized with
 `--minimized` or beside a window (`--beside [window]`, bare the caller's own
 chat), which is moved across only where it has to be and never resized unless
 it is over half the backdrop wide, and prints the window's id;
-an `open` with no client to target still writes the window, unplaced. A close
+an `open` with no client to target still writes the window, unplaced. The
+shortcut verbs take no `--desktop` and switch nobody: they read and edit the
+shortcuts of the person behind the target client (one with no user on record
+counts as the workspace owner's), and print `{"person", "shortcuts"}`. A close
 is posted to the app's registered `window_closed_path`, when it has one, so an
 app whose resources live as long as their windows (the terminal, the browser)
 can collect at once (`docs/system/specs/window-bound-resources.md`). Only

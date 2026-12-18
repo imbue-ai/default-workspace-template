@@ -26,6 +26,7 @@ from simple_websocket import ConnectionClosed
 from werkzeug.exceptions import NotFound
 from workspace_layout.primitives import ParticipantKind
 from workspace_layout.primitives import UserId
+from workspace_layout.records import shortcuts_wire_json
 
 from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
 from imbue.app_sdk.api_schema import register_api_schema_route
@@ -53,6 +54,7 @@ from imbue.system_interface.documents import MANIFEST_PATH
 from imbue.system_interface.documents import SHELL_BACKGROUND_COLOR
 from imbue.system_interface.documents import THEME_GALLERY_ROUTE
 from imbue.system_interface.documents import TOUCH_ICON_PATH
+from imbue.system_interface.documents import attach_origin_isolation
 from imbue.system_interface.documents import document_response
 from imbue.system_interface.documents import inject_base_path_meta_tag
 from imbue.system_interface.documents import inject_install_tags
@@ -873,6 +875,14 @@ def _run_ws_broadcast_loop(
                 }
             )
         )
+        websocket.send(
+            json.dumps(
+                {
+                    "type": "shortcuts_updated",
+                    "shortcuts": shortcuts_wire_json(shell.shortcut_views_by_person(shell.list_shortcuts())),
+                }
+            )
+        )
         websocket.send(json.dumps({"type": "avatar_status", **avatar_status_wire_json(shell.avatar_status.current())}))
         # The notice too, so a window that reconnects after a rollback restarted this shell
         # sees the outcome without a fetch of its own.
@@ -957,6 +967,7 @@ def create_application(state: SystemInterfaceState) -> Flask:
     )
     attach_state(application, state)
     attach_document_policy(application, {"img-src": f"'self' data: blob: {ONBOARDING_MEDIA_ORIGIN}"})
+    attach_origin_isolation(application)
     application.register_error_handler(Exception, handle_unhandled_exception)
     sock = build_sock(application)
 

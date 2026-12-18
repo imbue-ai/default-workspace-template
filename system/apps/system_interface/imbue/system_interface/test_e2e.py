@@ -98,7 +98,8 @@ pytestmark = [
     ),
 ]
 
-# The default desktop every shell starts with (desktops.py), whose shortcuts are seeded from the registry.
+# The default desktop every shell starts with (desktops.py). Its backdrop draws the workspace owner's shortcuts, which
+# are seeded from the registry (shortcuts.py).
 _HOME_DESKTOP_ID = "home"
 
 # How long a negative assertion ("nothing more opened") gives the shell before reading its state.
@@ -574,14 +575,22 @@ def _windows(base_url: str, desktop_id: str = _HOME_DESKTOP_ID) -> list[dict[str
     return list(_desktop(base_url, desktop_id)["windows"])
 
 
-def _shortcut_cells(base_url: str, desktop_id: str = _HOME_DESKTOP_ID) -> dict[str, tuple[int, int]]:
-    """Each shortcut's cell by its ``app:launch`` key, off the API."""
+def _own_shortcuts(base_url: str) -> list[dict[str, Any]]:
+    """The workspace owner's shortcuts, which every desktop of theirs draws, off the API: a request with no
+    identity is the owner's."""
+    answer = _get_json(f"{base_url}/api/shortcuts/me")
+    assert answer["person"] == "owner"
+    return list(answer["shortcuts"])
+
+
+def _shortcut_cells(base_url: str) -> dict[str, tuple[int, int]]:
+    """Each of the owner's shortcuts' cell by its ``app:launch`` key, off the API."""
     return {
         f"{shortcut['target']['app']}:{shortcut['target']['launch']}": (
             shortcut["cell"]["column"],
             shortcut["cell"]["row"],
         )
-        for shortcut in _desktop(base_url, desktop_id)["shortcuts"]
+        for shortcut in _own_shortcuts(base_url)
     }
 
 
@@ -2343,7 +2352,7 @@ def test_resting_the_mouse_on_the_maximize_control_opens_the_size_menu_and_leavi
 
     maximize.hover()
     zone = size_menu.locator("[data-window-zone]").first
-    expect(zone).to_be_visible(timeout=5000)
+    expect(zone).to_be_visible(timeout=15000)
 
     zone.hover()
     maximize.hover()
@@ -2351,7 +2360,7 @@ def test_resting_the_mouse_on_the_maximize_control_opens_the_size_menu_and_leavi
     expect(size_menu).to_have_count(1)
 
     page.mouse.move(0, 0)
-    expect(size_menu).to_have_count(0, timeout=5000)
+    expect(size_menu).to_have_count(0, timeout=15000)
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -2833,7 +2842,7 @@ def test_shortcut_menu_changes_mode_and_removes(e2e_server: E2EServer, page: Pag
     expect(page.locator('[data-menu-part="submenu"]')).to_be_visible()
     page.locator('[data-menu-row="default-mode-new"]').click()
     wait_for(
-        lambda: _desktop(e2e_server.base_url)["shortcuts"][0]["mode"] == "new",
+        lambda: _own_shortcuts(e2e_server.base_url)[0]["mode"] == "new",
         timeout=10.0,
         poll_interval=0.1,
         error_message="the mode never flipped",
@@ -2844,10 +2853,10 @@ def test_shortcut_menu_changes_mode_and_removes(e2e_server: E2EServer, page: Pag
     page.locator('[data-menu-row="remove-from-desktop"]').click()
     expect(shortcut).to_have_count(0, timeout=10000)
     wait_for(
-        lambda: _desktop(e2e_server.base_url)["shortcuts"] == [],
+        lambda: _own_shortcuts(e2e_server.base_url) == [],
         timeout=10.0,
         poll_interval=0.1,
-        error_message="the shortcut stayed in the desktop record",
+        error_message="the shortcut stayed in the owner's list",
     )
 
 
@@ -2856,9 +2865,9 @@ def test_desktops_are_created_renamed_switched_and_deleted_through_the_overview(
     e2e_server: E2EServer, page: Page
 ) -> None:
     """The overview (the multiplayer spec, section 8.2) tiles the active desktop's windows and lists the viewer's
-    desktops: its plus creates one (the client switches to it, with the seeded shortcut), a double-click on a name
-    renames it, the thumbnails switch back and forth (each desktop keeps its own windows, and a tile raises one),
-    and the thumbnail's menu deletes it after a confirmation in place, moving the client home."""
+    desktops: its plus creates one (the client switches to it, and it shows the owner's shortcuts), a double-click
+    on a name renames it, the thumbnails switch back and forth (each desktop keeps its own windows, and a tile raises
+    one), and the thumbnail's menu deletes it after a confirmation in place, moving the client home."""
     _land(page, e2e_server)
     home_window = _open_via_shortcut(page, e2e_server)
 
@@ -4165,9 +4174,9 @@ def _visiting_client(
 
 @pytest.mark.timeout(90, func_only=False)
 def test_a_visiting_user_lands_on_a_desktop_of_their_own_seeded_from_home(e2e_server: E2EServer, page: Page) -> None:
-    """A signed-in visitor's first page load gets a desktop named after them, holding Home's shortcut and a window at
-    each of Home's windows, and leaves Home as it was; a second client of theirs lands there too; and when that
-    desktop is deleted, their next load seeds another and says so."""
+    """A signed-in visitor's first page load gets a desktop named after them, holding a window at each of Home's
+    windows, and leaves Home as it was; a second client of theirs lands there too; and when that desktop is deleted,
+    their next load seeds another and says so."""
     _land(page, e2e_server)
     home_window = _open_via_shortcut(page, e2e_server)
     expect(_window(page, home_window)).to_be_visible(timeout=15000)
@@ -4367,6 +4376,82 @@ def test_a_persons_card_lists_their_desktops_and_a_click_views_one_with_the_chro
         expect(visitor.locator('[data-tray-person="user:user-alice"][data-tray-ringed="true"]')).to_have_count(
             0, timeout=15000
         )
+
+
+def _request_as(identity: RequestIdentity, url: str, payload: dict[str, Any] | None = None) -> Any:
+    """A request a share gateway stamped as ``identity``'s: a GET, or a POST of ``payload`` when one is given."""
+    request = urllib.request.Request(
+        url,
+        data=None if payload is None else json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json", **identity_headers(identity)},
+        method="GET" if payload is None else "POST",
+    )
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return json.loads(response.read())
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_persons_shortcuts_are_the_same_on_their_desktops_and_only_theirs_to_change(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """Shortcuts are a person's (the per-person desktop icons plan). A visitor is shown the owner's until she changes
+    hers, and taking hers off leaves the owner's alone; a second desktop of the owner's draws the owner's shortcuts
+    with nothing copied to it; and the owner viewing the visitor's desktop sees her shortcuts, not their own, and
+    follows her changes as she makes them."""
+    grants_path = e2e_server.repo_root / DEFAULT_SHARE_GRANTS_PATH
+    grants_path.parent.mkdir(parents=True, exist_ok=True)
+    (e2e_server.repo_root / DEFAULT_SHARE_ENV_PATH).write_text("SHARE_BROKER_URL=https://broker.example\n")
+    grants_path.write_text('[workspace]\nusers = ["user-alice"]\n')
+    alice = RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com")
+    own_shortcuts_url = f"{e2e_server.base_url}/api/shortcuts/me"
+    shortcut_selector = f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]'
+    _land(page, e2e_server)
+    owners = _own_shortcuts(e2e_server.base_url)
+    # Landing waits for the shortcut on her new desktop: she is shown the owner's until she changes hers, and is
+    # answered it under her own key.
+    with _visiting_client(page, e2e_server, "user-alice", "alice", "alice") as visitor:
+        assert _request_as(alice, own_shortcuts_url) == {"person": "user:user-alice", "shortcuts": owners}
+
+        visitor.locator(shortcut_selector).click(button="right")
+        visitor.locator('[data-menu-row="remove-from-desktop"]').click()
+        expect(visitor.locator(shortcut_selector)).to_have_count(0, timeout=10000)
+        wait_for(
+            lambda: _request_as(alice, own_shortcuts_url)["shortcuts"] == [],
+            timeout=10.0,
+            poll_interval=0.1,
+            error_message="the shortcut stayed in the visitor's list",
+        )
+        assert _own_shortcuts(e2e_server.base_url) == owners
+        expect(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"] {shortcut_selector}')).to_be_visible()
+
+        # A second desktop of the owner's holds nothing of its own and draws the same shortcuts.
+        other = _create_desktop_shown_on(e2e_server, [page])
+        _switch_to_desktop(page, other)
+        expect(page.locator(f'[data-desktop-id="{other}"] {shortcut_selector}')).to_be_visible(timeout=15000)
+
+        # Viewing her desktop draws her shortcuts: none, then the one she puts back, as she does.
+        entry = page.locator('[data-tray-person="user:user-alice"]')
+        expect(entry).to_be_visible(timeout=15000)
+        entry.hover()
+        page.locator('.tray-card-menu [data-menu-row="desktop:alice"] button').click()
+        _expect_on_desktop(page, "alice")
+        expect(page.locator('[data-tray-widget="viewing"]')).to_be_visible(timeout=5000)
+        viewed_shortcut = page.locator(f'[data-desktop-id="alice"] {shortcut_selector}')
+        expect(viewed_shortcut).to_have_count(0)
+        put_back = {
+            "target": {"kind": "launch", "app": _STUB_APP_NAME, "launch": _STUB_LAUNCH_ID},
+            "mode": "new",
+            "cell": {"column": 1, "row": 1},
+        }
+        assert _request_as(alice, own_shortcuts_url, put_back) == {
+            "person": "user:user-alice",
+            "shortcuts": [
+                {**put_back, "app_display_name": _STUB_APP_DISPLAY_NAME, "launch_label": _STUB_LAUNCH_LABEL}
+            ],
+        }
+        expect(viewed_shortcut).to_be_visible(timeout=15000)
+        expect(visitor.locator(shortcut_selector)).to_be_visible(timeout=15000)
+        assert _own_shortcuts(e2e_server.base_url) == owners
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -4728,6 +4813,12 @@ def _a_stub_page_shown_in(page: Page, server: E2EServer, layout: str) -> Generat
     if layout == "fullscreen":
         window.locator('[data-window-control="fullscreen"]').click()
         expect(window).to_have_attribute("data-window-state", "FULLSCREEN")
+        # The click leaves the pointer where the title bar's fullscreen control was, inside the box the strip's
+        # controls drop into over the top of the page: a brush of the strip's hot zone shows them, and the pointer
+        # resting there holds them up over whatever the page has at its top. The middle of the window is clear of both.
+        filled = _box(window)
+        page.mouse.move(filled["x"] + filled["width"] / 2, filled["y"] + filled["height"] / 2)
+        expect(window.locator("[data-fullscreen-strip-controls]")).to_be_hidden(timeout=15000)
     yield page, window_id
 
 

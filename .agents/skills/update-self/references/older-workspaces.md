@@ -29,28 +29,21 @@ which that item could go by itself or the condition that ends it.
 ## The history rewrite and shallow clones
 
 Two one-time events in the template's history. Step 2, Step 3a and the
-worker's Step 1 each carry a one-line call for them, a no-op on every other
-workspace.
+worker's Step 1 each run `update_self.py fetch-upstream`, which handles the
+first, and Step 3a's `bridge-history` the second; both are no-ops on every
+other workspace.
 
 **Shallow clones.** A workspace made from a pool host baked before the
 full-history bake fix carries a `--depth 1` clone: `git log` dead-ends at a
 parentless graft commit, `git describe` fails, and "what changed since the
 fork point" has no answer. The upstream template is public, so completing the
-history is one fetch. The lead (before resolving the target) and the worker
-(before its merge) run the same guarded lines:
-
-```bash
-if [ -f "$(git rev-parse --git-common-dir)/shallow" ]; then
-    git fetch --unshallow upstream
-fi
-```
-
-The guard is what makes it a no-op elsewhere: `--unshallow` errors on a repo
-that is not shallow. `--git-common-dir`, not `--git-dir`, because the shallow
-marker is repo-wide state in the common dir, which a worktree shares, so the
-worker's call heals the whole workspace. The lines ship in the target
-release's copy of the skill, so the heal applies on the first update into a
-release that carries them.
+history is one fetch: `fetch-upstream` runs `git fetch --unshallow upstream`
+before it fetches the tags, only when the common dir holds a `shallow`
+marker, since `--unshallow` errors on a repo that is not shallow. The common
+dir, not the git dir, because the marker is repo-wide state a worktree
+shares, so the worker's call heals the whole workspace. The heal ships in the
+target release's copy of the skill, so it applies on the first update into a
+release that carries it.
 
 **The rewrite.** The template's history was rewritten once, so a workspace
 made before that shares no commit with `$REF`, and the worker's merge would
@@ -66,10 +59,10 @@ upstream no longer has those commits, so the fetch succeeds and the clone
 stays shallow. `bridge-history` matches that boundary to its rewritten twin
 instead, which is what gives such a workspace its merge base.
 
-CLEANUP: remove the guarded fetch from SKILL.md Step 2 and the worker guide's
-Step 1, `bridge-history` and `update_history_bridge.py`, its calls in SKILL.md
-Step 3a, `teardown.md` and the two resuming references, and this section,
-once no supported workspace predates the bake fix or the rewrite
+CLEANUP: remove the `--unshallow` fetch from `fetch_upstream` in
+`update_git.py`, `bridge-history` and `update_history_bridge.py`, its calls
+in SKILL.md Step 3a, `teardown.md` and the two resuming references, and this
+section, once no supported workspace predates the bake fix or the rewrite
 (`update_history_bridge.py` carries the same marker).
 
 ## A system Python older than 3.12

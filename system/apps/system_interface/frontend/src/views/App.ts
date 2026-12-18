@@ -880,7 +880,7 @@ export function App(): m.Component<AppAttrs> {
     const desktop = activeDesktop(state);
     if (desktop === null) return null;
     // The record as it is now (its mode may have flipped elsewhere), and nothing once it is removed.
-    const shortcut = findShortcut(desktop, opened.target.app, opened.target.launch);
+    const shortcut = findShortcut(state, desktop, opened.target.app, opened.target.launch);
     if (shortcut === undefined) return null;
     const app = appByName(state, shortcut.target.app);
     const launchPath = app === undefined ? null : launchPathOf(app, shortcut.target.launch);
@@ -920,7 +920,7 @@ export function App(): m.Component<AppAttrs> {
             label: SHORTCUT_MODE_LABELS[mode],
             isChecked: shortcut.mode === mode,
             onToggle: () => {
-              if (shortcut.mode !== mode) void current.setShortcut(desktop.id, { ...shortcut, mode });
+              if (shortcut.mode !== mode) void current.setShortcut({ ...shortcut, mode });
             },
           })),
       },
@@ -939,9 +939,10 @@ export function App(): m.Component<AppAttrs> {
     };
   }
 
-  /** Add one of the app's own shortcuts (``appShortcutsOf``) to the desktop on screen, or take it off when it is
-   *  there: the one of ``launch``, or the app's first with none named; null with no desktop, no such app, or no such
-   *  shortcut the app may have. */
+  /** Add one of the app's own shortcuts (``appShortcutsOf``) to the shortcuts the desktop on screen shows, or take
+   *  it off when it is there: the one of ``launch``, or the app's first with none named; null with no desktop, no such
+   *  app, or no such shortcut the app may have. On one of the viewer's own desktops those are the viewer's own
+   *  shortcuts, the same on every desktop of theirs; while viewing somebody else's, either row is refused. */
   function desktopShortcutRow(current: DesktopStore, appName: string, launch: string | null): ContextMenuRow | null {
     const state = current.getState();
     const desktop = activeDesktop(state);
@@ -949,7 +950,7 @@ export function App(): m.Component<AppAttrs> {
     const shortcuts = app === undefined ? [] : appShortcutsOf(app);
     const own = launch === null ? shortcuts[0] : shortcuts.find((shortcut) => shortcut.launch === launch);
     if (desktop === null || own === undefined) return null;
-    if (findShortcut(desktop, appName, own.launch) !== undefined) {
+    if (findShortcut(state, desktop, appName, own.launch) !== undefined) {
       return removeFromDesktopRow(current, appName, own.launch);
     }
     return {
@@ -1126,8 +1127,9 @@ export function App(): m.Component<AppAttrs> {
         return window === null ? null : { kind: "entry", windowId: window.id };
       }
       case "shortcut": {
-        const desktop = activeDesktop(current.getState());
-        const shortcut = desktop === null ? undefined : findShortcut(desktop, binding.app, binding.launch);
+        const state = current.getState();
+        const desktop = activeDesktop(state);
+        const shortcut = desktop === null ? undefined : findShortcut(state, desktop, binding.app, binding.launch);
         return shortcut === undefined ? null : { kind: "shortcut", shortcut };
       }
       default:

@@ -31,6 +31,7 @@ import type {
   MessageDelivery,
   MessageRelay,
   OwnerLayout,
+  PersonShortcuts,
   StoredWindowPath,
   Viewport,
   Wallpaper,
@@ -48,6 +49,7 @@ import {
 } from "../geometry/stack";
 import type { OnboardingActivity } from "../model/onboardingActivity";
 import { SHOWN_HOME, STANDARD_WINDOW_SETTINGS } from "../model/records";
+import { OWNER_KEY } from "../model/Roster";
 import { withShownRecorded } from "../reducers/desktopState";
 import type { ClientStateReport, DesktopSocket, SocketHandlers } from "../store/socket";
 import { clientRecord } from "./records";
@@ -67,8 +69,11 @@ export class FakeDesktopApi implements DesktopApi {
   /** The apps the inventory answers; the socket's ``apps_updated`` is delivered by hand. */
   apps: AppRecord[] = [];
   clients: ClientRecord[] = [];
-  /** Whose desktops a create makes and the order route moves: the shell reads the requester's identity; the fake
-   *  is told (null for the workspace owner's). */
+  /** Every person's shortcuts, by person key, which the inventory answers; the socket's ``shortcuts_updated`` is
+   *  delivered by hand. */
+  shortcuts: Record<string, DesktopShortcut[]> = {};
+  /** Whose desktops a create makes, whose order the order route moves, and whose shortcuts a shortcut edit changes:
+   *  the shell reads the requester's identity; the fake is told (null for the workspace owner). */
   participant: string | null = null;
   workspaceName = "Test workspace";
   /** The client the page under test is, as the shell would name it. */
@@ -245,6 +250,7 @@ export class FakeDesktopApi implements DesktopApi {
     if (this.readGate !== null) await this.readGate;
     return {
       desktops: [...this.desktops],
+      shortcuts: { ...this.shortcuts },
       apps: [...this.apps],
       clients: [...this.clients],
       workspace_name: this.workspaceName,
@@ -261,7 +267,6 @@ export class FakeDesktopApi implements DesktopApi {
       glyph: 0,
       wallpaper: null,
       theme: null,
-      shortcuts: [],
       windows: [],
       owner: this.participant,
     };
@@ -342,41 +347,44 @@ export class FakeDesktopApi implements DesktopApi {
     return this.desktops[0].id;
   }
 
-  async setDesktopShortcut(desktopId: string, shortcut: DesktopShortcut): Promise<Desktop> {
-    this.calls.push(
-      `setDesktopShortcut:${desktopId}:${shortcut.target.app}:${shortcut.target.launch}:${shortcut.cell.column},${shortcut.cell.row}`,
-    );
-    this.refuse();
-    const desktop = this.desktop(desktopId);
-    const others = desktop.shortcuts.filter(
-      (candidate) =>
-        candidate.target.app !== shortcut.target.app || candidate.target.launch !== shortcut.target.launch,
-    );
-    return this.replace({ ...desktop, shortcuts: [...others, shortcut] });
+  /** The requester's own shortcuts after ``edit``, held under their person key and answered as the shell does. */
+  private editOwnShortcuts(edit: (shortcuts: DesktopShortcut[]) => DesktopShortcut[]): PersonShortcuts {
+    const person = this.participant ?? OWNER_KEY;
+    const shortcuts = edit(this.shortcuts[person] ?? []);
+    this.shortcuts = { ...this.shortcuts, [person]: shortcuts };
+    return { person, shortcuts };
   }
 
-  async moveDesktopShortcut(desktopId: string, app: string, launch: string, cell: GridCell): Promise<Desktop> {
-    this.calls.push(`moveDesktopShortcut:${desktopId}:${app}:${launch}:${cell.column},${cell.row}`);
+  async setOwnShortcut(shortcut: DesktopShortcut): Promise<PersonShortcuts> {
+    this.calls.push(
+      `setOwnShortcut:${shortcut.target.app}:${shortcut.target.launch}:${shortcut.cell.column},${shortcut.cell.row}`,
+    );
     this.refuse();
-    const desktop = this.desktop(desktopId);
-    return this.replace({
-      ...desktop,
-      shortcuts: desktop.shortcuts.map((candidate) =>
+    return this.editOwnShortcuts((shortcuts) => [
+      ...shortcuts.filter(
+        (candidate) =>
+          candidate.target.app !== shortcut.target.app || candidate.target.launch !== shortcut.target.launch,
+      ),
+      shortcut,
+    ]);
+  }
+
+  async moveOwnShortcut(app: string, launch: string, cell: GridCell): Promise<PersonShortcuts> {
+    this.calls.push(`moveOwnShortcut:${app}:${launch}:${cell.column},${cell.row}`);
+    this.refuse();
+    return this.editOwnShortcuts((shortcuts) =>
+      shortcuts.map((candidate) =>
         candidate.target.app === app && candidate.target.launch === launch ? { ...candidate, cell } : candidate,
       ),
-    });
+    );
   }
 
-  async removeDesktopShortcut(desktopId: string, app: string, launch: string): Promise<Desktop> {
-    this.calls.push(`removeDesktopShortcut:${desktopId}:${app}:${launch}`);
+  async removeOwnShortcut(app: string, launch: string): Promise<PersonShortcuts> {
+    this.calls.push(`removeOwnShortcut:${app}:${launch}`);
     this.refuse();
-    const desktop = this.desktop(desktopId);
-    return this.replace({
-      ...desktop,
-      shortcuts: desktop.shortcuts.filter(
-        (candidate) => candidate.target.app !== app || candidate.target.launch !== launch,
-      ),
-    });
+    return this.editOwnShortcuts((shortcuts) =>
+      shortcuts.filter((candidate) => candidate.target.app !== app || candidate.target.launch !== launch),
+    );
   }
 
   async openWindow(desktopId: string, request: WindowOpenRequest): Promise<WindowOpenOutcome> {

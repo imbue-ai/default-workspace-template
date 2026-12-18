@@ -23,6 +23,11 @@ from update_self_skill.update_apply_contract import (
 )
 from update_self_skill.update_banding import ExpendWrapper
 from update_self_skill.update_classification import ApplyPlan
+from update_self_skill.update_git import (
+    bypassed_gateway_note,
+    env_without_gateway,
+    refused_twice_message,
+)
 from update_self_skill.update_layout import (
     MNGR_ASSETS_SCRIPT,
     MNGR_EXECUTABLE,
@@ -725,6 +730,34 @@ def _canonical(name: str) -> str:
     return name.replace("_", "-").lower()
 
 
+def _run_checked_past_gateway(
+    runner: Runner,
+    argv: Sequence[str],
+    repo_root: Path,
+    what: str,
+    *,
+    env: dict[str, str] | None = None,
+    timeout: float | None = None,
+) -> None:
+    """:func:`run_checked`, run once more without the latchkey gateway when the gateway
+    refused it (``update_git``): the public mngr pin needs no GitHub credential."""
+    try:
+        run_checked(runner, argv, repo_root, what, env=env, timeout=timeout)
+    except ApplyFailed as refused:
+        with env_without_gateway(str(refused), env) as direct_env:
+            if direct_env is None:
+                raise
+            try:
+                run_checked(
+                    runner, argv, repo_root, what, env=direct_env, timeout=timeout
+                )
+            except ApplyFailed as also_failed:
+                raise ApplyFailed(
+                    refused_twice_message(what, str(also_failed))
+                ) from refused
+        sys.stderr.write(bypassed_gateway_note(what))
+
+
 def _reinstall_tool(
     tool_name: str,
     base: list[str],
@@ -771,7 +804,7 @@ def _reinstall_tool(
         ),
         "--reinstall",
     ]
-    run_checked(
+    _run_checked_past_gateway(
         runner,
         expend(argv),
         repo_root,
@@ -797,7 +830,7 @@ def _fetch_mngr_assets(
     script = repo_root / MNGR_ASSETS_SCRIPT
     if not script.is_file():
         return
-    run_checked(
+    _run_checked_past_gateway(
         runner,
         expend(["bash", str(script)]),
         repo_root,
@@ -894,7 +927,7 @@ def sync_changed_user_packages(
                 venv_links.PROJECT_SYNC,
                 _link_runner(runner),
             )
-            run_checked(
+            _run_checked_past_gateway(
                 runner,
                 expend(["uv", "sync", "--locked", "--project", package]),
                 repo_root,
@@ -1021,7 +1054,7 @@ def sync_workspace_venv(
             venv_links.ROOT_SYNC,
             _link_runner(runner),
         )
-    run_checked(
+    _run_checked_past_gateway(
         runner,
         expend(["uv", "sync", "--all-packages", "--frozen"]),
         repo_root,
