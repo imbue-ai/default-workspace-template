@@ -51,7 +51,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -810,7 +810,7 @@ def assemble(request: AssemblyRequest, repo: Path, live: Path | None) -> None:
 
 
 @contextmanager
-def scratch_directories() -> Iterator[tuple[Path, Path]]:
+def scratch_directories() -> Generator[tuple[Path, Path]]:
     with tempfile.TemporaryDirectory() as stage, tempfile.TemporaryDirectory() as tools:
         yield Path(stage), Path(tools)
 
