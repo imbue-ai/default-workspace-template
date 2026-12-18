@@ -97,7 +97,11 @@ def _keep_own_ledger(worktree: Path, conflicted: list[str]) -> list[str]:
 def trial(repo: Path, fetched: str, is_unrelated_allowed: bool) -> dict[str, str]:
     commit = _git_out(repo, "rev-parse", "--verify", f"{fetched}^{{commit}}")
     worktree = Path(tempfile.mkdtemp(prefix=TRIAL_PREFIX))
-    _git_out(repo, "worktree", "add", "-q", "--detach", str(worktree), "HEAD")
+    try:
+        _git_out(repo, "worktree", "add", "-q", "--detach", str(worktree), "HEAD")
+    except MergeTemplateError:
+        worktree.rmdir()
+        raise
     try:
         if (
             not is_unrelated_allowed
