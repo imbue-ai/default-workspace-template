@@ -13,7 +13,9 @@ MAX_DESTINATION_VALUE_LENGTH: Final = 1000
 MAX_ID_LENGTH: Final = 128
 
 # The rule for a notification id and a chat id alike. It also keeps an id safe to use as a file name.
-ID_PATTERN: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+ID_PATTERN: Final = re.compile(
+    rf"^[A-Za-z0-9][A-Za-z0-9._:-]{{0,{MAX_ID_LENGTH - 1}}}$"
+)
 
 _ELLIPSIS: Final = "…"
 
