@@ -189,7 +189,7 @@ function bootstrap(own: OwnClient): void {
   setEmbedderAppMessageHandler((message) => void desktopStore.relayEmbedderMessage(message, null));
   // What the chrome can do, and its immersive-mode changes; then the pull-out conversation's ask to bring a
   // window back.
-  connectEmbedderToStore(desktopStore);
+  connectEmbedderToStore(desktopStore, window.parent !== window);
   setEmbedderMessageHandler(REATTACH_WINDOW, (message) => {
     const windowId = message.windowId;
     if (typeof windowId !== "string" || windowId === "") return;

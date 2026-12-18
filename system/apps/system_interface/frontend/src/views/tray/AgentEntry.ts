@@ -17,7 +17,7 @@ export interface AgentEntryAttrs {
   /** Whether the agent just posted into a room or a chat just notified the user, which the entry hops for. */
   readonly isHopping: boolean;
   readonly onClick: () => void;
-  readonly onContextMenu: (x: number, y: number) => void;
+  readonly onContextMenu: () => void;
   /** Spread onto the entry: resting on it opens its card (the caller's menu). */
   readonly cardTrigger: m.Attributes;
 }
@@ -39,10 +39,7 @@ export const AgentEntry: m.Component<AgentEntryAttrs> = {
         ...attrs.cardTrigger,
         "aria-label": attrs.workspaceName === "" ? "The agent" : attrs.workspaceName,
         onclick: attrs.onClick,
-        oncontextmenu: (event: MouseEvent) => {
-          event.preventDefault();
-          attrs.onContextMenu(event.clientX, event.clientY);
-        },
+        oncontextmenu: attrs.onContextMenu,
       },
       m(AvatarImage, {
         design: attrs.avatar.design,
