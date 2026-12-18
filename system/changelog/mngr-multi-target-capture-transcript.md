@@ -7,5 +7,3 @@ The bug-report collector read each agent's conversation and pane with its own `m
 - The collection deadline still applies. mngr writes each agent's record as soon as that agent is done, so a call the deadline stops part way still ships the agents it finished, and `collection-notes.txt` counts only the chats and panes it did not reach.
 
 - mngr is pinned to a build whose `capture` and `transcript` accept several targets, which the collector needs.
-
-- `disk_headroom`'s `/dev`-as-another-filesystem test is marked flaky: in some CI sandboxes `/dev` reports the same size as the test's temp directory, so the size-based filesystem check reads it as the quota's filesystem (MIND-1061).
