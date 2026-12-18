@@ -29,7 +29,8 @@ def claude_input_blocked_sentence(blocked_by: str) -> str | None:
         case ClaudeInputBlocker.SUBAGENT_CONVERSATION_IN_VIEW:
             return (
                 "The agent's terminal is showing a subagent's conversation, so your message would go to that "
-                'subagent. Switch back there: select "main" under its input box and press Enter.'
+                'subagent. Switch back to the main conversation there: select "main" under its input box and press '
+                "Enter."
             )
         case ClaudeInputBlocker.PENDING_SHELL_COMMAND:
             return "The agent's terminal has an unsent shell command. Press Enter there to run it, or Escape to cancel it."
