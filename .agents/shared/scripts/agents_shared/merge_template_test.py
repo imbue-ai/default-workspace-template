@@ -235,3 +235,21 @@ def test_a_discard_git_cannot_carry_out_says_so(tmp_path: Path) -> None:
     assert discarded.returncode == 1, discarded.stderr
     assert "worktree remove" in discarded.stderr
     assert Path(trial_worktree).is_dir()
+
+
+def test_a_run_outside_a_checkout_says_why_in_one_line(tmp_path: Path) -> None:
+    elsewhere = tmp_path / "not-a-checkout"
+    elsewhere.mkdir()
+
+    landed = run_script_module(
+        elsewhere,
+        tmp_path,
+        "agents_shared.merge_template",
+        "land",
+        "--worktree",
+        str(elsewhere),
+    )
+
+    assert landed.returncode == 1
+    assert landed.stderr.startswith("merge_template: git rev-parse")
+    assert "Traceback" not in landed.stderr

@@ -239,8 +239,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         sub.add_argument("--worktree", required=True, type=Path)
     args = parser.parse_args(argv)
 
-    repo = _repo_root()
     try:
+        repo = _repo_root()
         if args.command == "trial":
             print(json.dumps(trial(repo, args.fetched, args.allow_unrelated_histories)))
         elif args.command == "land":
