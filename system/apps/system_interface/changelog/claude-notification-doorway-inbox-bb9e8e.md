@@ -1,0 +1,1 @@
+New workspace route `/api/workspace/notifications/<version>/<operation>` carries the owner's notification calls to the inbox app; the status names `notifications.read` and `notifications.write`, and a missing inbox or a version it does not serve answers 409 `NO_INBOX`.

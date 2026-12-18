@@ -199,6 +199,9 @@ SERVICE_BANDS: Final[dict[str, int]] = {
     # the app that frames it.
     "terminal-pty": 12,
     "system_interface": 20,
+    # The inbox app: every notification the workspace sends goes through it, and a shed one
+    # refuses them until supervisord brings it back. It is small, so it sits just past the shell.
+    "inbox": 21,
     # The agent observer ('mngr observe', the writer of the lifecycle event file
     # every chat instance follows): just below the chat, because shedding it
     # blinds every chat's agent view at once until supervisord brings it back
