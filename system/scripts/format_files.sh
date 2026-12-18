@@ -37,14 +37,18 @@ FORMATTED_MARKDOWN='^docs/(specs|design|system/blueprint|system/specs)/'
 
 top=$(git rev-parse --show-toplevel)
 files=()
-while IFS= read -r path; do
+# NUL-delimited, since git C-quotes paths with non-ASCII bytes or quotes otherwise.
+while IFS= read -r -d '' path; do
+    if ! [[ "$path" =~ $INCLUDE ]] || [[ "$path" =~ $EXCLUDE ]]; then
+        continue
+    fi
     if [[ "$path" == *.md ]] && ! [[ "$path" =~ $FORMATTED_MARKDOWN ]]; then
         continue
     fi
     if [ -f "$top/$path" ] && [ ! -L "$top/$path" ]; then
         files+=("$path")
     fi
-done < <(git --literal-pathspecs ls-files --full-name -- "${@:-.}" | grep -E "$INCLUDE" | grep -v -E "$EXCLUDE" || true)
+done < <(git --literal-pathspecs ls-files -z --full-name -- "${@:-.}")
 
 if [ ${#files[@]} -eq 0 ]; then
     exit 0
