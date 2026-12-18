@@ -15,6 +15,12 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: `complete()` on a Claude sign-in loads no MCP server, so a claude.ai plan's connectors (mail, drive, calendar) stay out of headless runs; the chat app's one-shot calls (chat names, suggestion sets) run the same way, and `use-ai-integration` says so.
 - Changed: Antigravity chat events carry agy's own timestamps, to the microsecond: a reply or error when agy finished it, a tool call when issued, a tool result when finished.
 - Changed: The first-run provider page's background is Imbue Studio's new first-run warm off-white (`#faf8f2`, was `#fff8e9`), matching Studio's title bar.
+- Changed: Desktop shortcuts belong to a person, not a desktop: every desktop a person owns shows the same list (kept in a new `shortcuts.json`), and a person with no list of their own sees and follows the workspace owner's until their first change. On update, each person keeps their first desktop's list; their other desktops' lists are dropped. Viewing someone else's desktop shows that person's shortcuts read-only, and "Add to desktop" is refused there.
+- Changed: `workspace_layout`: `Desktop` and `DesktopView` no longer carry `shortcuts`; `InventoryDocument.shortcuts` maps each person key to their list; the shortcut ops take a `PersonTarget` (a `desktop` argument is refused) and answer `ShortcutsOpAnswer`. `workspace-layout shortcuts` and `shortcut set|move|remove` act on the target client's user with no `--desktop`, and `workspace-layout desktops` lists no shortcuts.
+
+### Removed
+
+- Removed: Per-desktop shortcut routes `POST /api/desktops/<id>/shortcuts`, `.../shortcuts/move` and `.../shortcuts/remove`, replaced by `GET`/`POST /api/shortcuts/me`, `/api/shortcuts/me/move` and `/api/shortcuts/me/remove` on the requester's own list; `GET /api/inventory` and a new `shortcuts_updated` socket message carry every person's list.
 
 ## [minds-v0.12.0] - 2026-12-16
 
