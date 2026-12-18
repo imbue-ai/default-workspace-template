@@ -8,7 +8,9 @@ human browsing GitHub reads the generated README.
 import subprocess
 import sys
 import tomllib
+from html.parser import HTMLParser
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 from update_self_skill.update_ledger import VERSION_HISTORY_STARTER
@@ -16,6 +18,8 @@ from update_self_skill.update_ledger import VERSION_HISTORY_STARTER
 from publish_template_skill.build_template import (
     AssemblyRequest,
     render_manifest_markdown,
+    render_placeholder_thumbnail,
+    render_readme,
     reset_to,
 )
 from publish_template_skill.publish_testing import (
@@ -457,3 +461,26 @@ def test_a_title_outside_ascii_reads_the_same_in_both_halves_of_the_manifest(
 
     assert manifest.template.title == title
     assert schema.check_markdown_agreement(manifest, markdown) == ()
+
+
+class _HeroAlt(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.alts: list[str | None] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "img":
+            self.alts.append(dict(attrs).get("alt"))
+
+
+def test_a_title_with_quotes_reads_back_from_the_thumbnail_and_the_readme() -> None:
+    """The title lands in an SVG and an HTML attribute, so a quote or an ampersand in
+    the user's words must not end the attribute or break the SVG."""
+    title = 'The "Daily" Digest & <More>'
+
+    svg = ElementTree.fromstring(render_placeholder_thumbnail(title))
+    hero = _HeroAlt()
+    hero.feed(render_readme(title, "A digest."))
+
+    assert svg.get("aria-label") == title
+    assert hero.alts[0] == title

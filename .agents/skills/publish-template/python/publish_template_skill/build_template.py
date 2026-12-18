@@ -45,6 +45,7 @@ shared file under .agents/shared/ that the snapshot would not carry.
 """
 
 import argparse
+import html
 import json
 import os
 import re
@@ -580,7 +581,7 @@ entries are never rewritten.
 def render_placeholder_thumbnail(title: str) -> str:
     """A neutral placeholder with MOCK data only. Its marker comment is what the
     pre-push gate looks for: the worker replaces the whole file before reporting done."""
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" role="img" aria-label="{title}">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" role="img" aria-label="{html.escape(title)}">
   <!-- minds-placeholder-thumbnail: replace with a bespoke SVG before publishing -->
   <rect width="240" height="160" rx="12" fill="#1f2933"/>
   <rect x="20" y="24" width="200" height="20" rx="6" fill="#3e4c59"/>
@@ -601,7 +602,7 @@ def render_readme(title: str, description: str) -> str:
     the repo-URL placeholder until the repo exists.
     """
     return f"""<p align="center">
-  <img alt="{title}" src="{THUMBNAIL}" width="480">
+  <img alt="{html.escape(title)}" src="{THUMBNAIL}" width="480">
 </p>
 
 # {title}
