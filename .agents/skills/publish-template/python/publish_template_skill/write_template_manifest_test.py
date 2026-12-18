@@ -3,6 +3,7 @@ against the tree's references and the workspace's own files, and rendered into b
 halves of the manifest."""
 
 import shutil
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -293,3 +294,49 @@ def test_rewriting_the_base_table_leaves_the_rest_of_the_manifest_as_published()
     assert updated == published.replace("a" * 40, "b" * 40).replace(
         "references/glossary.md", "references/apps/code.md"
     )
+
+
+_HAND_EDITED_MANIFEST = """format = "v2"
+
+[template]
+slug = "demo"
+# the user's own note on the title
+title = "Demo"
+description = "A demo."
+thumbnail = "template.svg"
+version = "v3"
+# How this template is derived.
+[recipe]
+include = ["system/apps/demo"]
+"""
+
+
+@pytest.mark.parametrize(
+    "existing_base",
+    [
+        None,
+        '[base]  # generated\ncommit = "{old}"\n\nshared_references = []\n',
+        '[ base ]\ncommit = "{old}"\nshared_references = []\n',
+    ],
+)
+def test_rewriting_the_base_table_of_a_hand_edited_manifest_keeps_it_valid(
+    existing_base: str | None,
+) -> None:
+    """The published manifest is edited by hand before every push, so its layout is not
+    the generated one: a comment among `[template]`'s keys, no blank line before the next
+    table's comment, a header with a comment or spaces, a blank line inside `[base]`."""
+    manifest = _HAND_EDITED_MANIFEST
+    if existing_base is not None:
+        manifest = manifest.replace(
+            "# How this", existing_base.format(old="a" * 40) + "# How this"
+        )
+    references = [".agents/shared/references/glossary.md"]
+
+    rewritten = writer.replace_base_table(manifest, "b" * 40, references)
+
+    parsed = tomllib.loads(rewritten)
+    assert parsed["template"] == tomllib.loads(_HAND_EDITED_MANIFEST)["template"]
+    assert parsed["base"] == {"commit": "b" * 40, "shared_references": references}
+    assert "# the user's own note on the title" in rewritten
+    assert "# How this template is derived.\n[recipe]" in rewritten
+    assert writer.replace_base_table(rewritten, "b" * 40, references) == rewritten

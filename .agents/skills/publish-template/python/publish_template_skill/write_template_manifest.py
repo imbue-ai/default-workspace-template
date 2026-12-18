@@ -352,40 +352,60 @@ def render_base_table(commit: str, shared_references: list[str]) -> list[str]:
     ]
 
 
+# A table or array-of-tables header line: `[name]`, `[[name]]`, with optional spaces
+# inside the brackets and an optional trailing comment.
+_TABLE_HEADER = re.compile(r"^(\[\[?)\s*([^\[\]#]+?)\s*\]\]?\s*(?:#.*)?$")
+
+
+def _table_header_index(lines: list[str], name: str) -> int | None:
+    for index, line in enumerate(lines):
+        header = _TABLE_HEADER.match(line)
+        if header and header.group(1) == "[" and header.group(2) == name:
+            return index
+    return None
+
+
+def _table_end(lines: list[str], header: int) -> int:
+    """The index just past a table's own lines: up to the next header, less the blank
+    and comment lines directly above it, which introduce that next table."""
+    end = next(
+        (
+            index
+            for index in range(header + 1, len(lines))
+            if _TABLE_HEADER.match(lines[index])
+        ),
+        len(lines),
+    )
+    while end - 1 > header and (
+        not lines[end - 1].strip() or lines[end - 1].lstrip().startswith("#")
+    ):
+        end -= 1
+    return end
+
+
 def replace_base_table(
     manifest_text: str, commit: str, shared_references: list[str]
 ) -> str:
     """`manifest_text` with its `[base]` table rewritten, or added after `[template]`.
 
-    The table is the publish flow's own: from its header to the first blank line or the
-    next table, every line is replaced.
+    The table is the publish flow's own: every line of it is replaced. Everything else,
+    hand-edited or not, is left as it is. Raises ValueError when there is no
+    `[template]` table to add it after.
     """
     lines = manifest_text.splitlines()
     table = render_base_table(commit, shared_references)
-    if BASE_TABLE_HEADER in lines:
-        # The table runs to the first blank line or the next table: what follows a blank
-        # line (the next table's own comments) belongs to that table.
-        start = lines.index(BASE_TABLE_HEADER)
-        end = next(
-            (
-                index
-                for index in range(start + 1, len(lines))
-                if not lines[index].strip() or lines[index].startswith("[")
-            ),
-            len(lines),
-        )
-        lines[start:end] = table
+    start = _table_header_index(lines, "base")
+    if start is not None:
+        lines[start : _table_end(lines, start)] = table
     else:
-        template = lines.index("[template]")
-        end = next(
-            (
-                index
-                for index in range(template + 1, len(lines))
-                if not lines[index].strip() or lines[index].startswith(("[", "#"))
-            ),
-            len(lines),
-        )
-        lines[end:end] = ["", *table]
+        template = _table_header_index(lines, "template")
+        if template is None:
+            raise ValueError("the manifest has no [template] table")
+        start = _table_end(lines, template) + 1
+        lines[start - 1 : start - 1] = ["", *table]
+    after = start + len(table)
+    if after < len(lines) and lines[after].strip():
+        lines.insert(after, "")
     return "\n".join(lines) + "\n"
 
 
