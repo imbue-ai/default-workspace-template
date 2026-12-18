@@ -7,9 +7,10 @@ app SDK's ``register_shell_module_routes`` fetches them from the running shell i
 points it at a stand-in for the shell through ``MINDS_WORKSPACE_SERVER_URL``.
 
 The shell, which builds and serves them, ``app_manifest``, which names where the build puts
-them, and ``test_app_sdk_shell_contract.py``, which holds the SDK to that list, are exempt, as is code kept as it came (an app installed from elsewhere or a third party's
-skill) and a wrapped server: an app with no Python project has no SDK to reach for, so the
-build-app skill has it serve the contract from the build.
+them, and ``test_app_sdk_shell_contract.py``, which holds the SDK to that list, are exempt, as
+is code kept as it came (an app installed from elsewhere or a third party's skill) and a
+wrapped server: an app with no Python project has no SDK to reach for, so the build-app skill
+has it serve the contract from the build.
 """
 
 import re
