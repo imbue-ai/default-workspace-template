@@ -180,7 +180,7 @@ news: its summary is one line saying all is well, naming nothing an earlier
 run did, with no notification.
 
 The notification goes first, since the summary has to be the last thing you
-write. It is one plain sentence, leading with what needs them:
+write. Word it as `references/summary.md` ("The notification") says:
 
 ```bash
 python3 .agents/skills/notify-user/python/notify_user_skill/notify_user.py "<what you need from them, or what changed overnight>"
