@@ -23,7 +23,6 @@ from imbue.chat.agent_discovery import read_claude_config_dir_from_env_file
 from imbue.chat.agent_discovery import request_idle_compaction
 from imbue.chat.mock_compaction_agent_test import RecordingCompactionAgent
 from imbue.chat.testing import use_mngr_settings
-from imbue.mngr_claude.dialogs import ClaudeInputBlocker
 from imbue.mngr.api.find import AgentMatch
 from imbue.mngr.api.message import AgentSendFailure
 from imbue.mngr.api.message import MessageResult
@@ -41,6 +40,7 @@ from imbue.mngr.primitives import HostName
 from imbue.mngr.primitives import ProviderInstanceName
 from imbue.mngr_autocompact.manager import COMPACTION_MESSAGE_LOCK_TIMEOUT_SECONDS
 from imbue.mngr_autocompact.manager import compact_stale_agents_by_name
+from imbue.mngr_claude.dialogs import ClaudeInputBlocker
 
 
 def test_reads_claude_config_dir_from_env_file(tmp_path: Path) -> None:
@@ -606,7 +606,7 @@ def test_reports_the_harness_reason_for_a_refused_send() -> None:
     failure = messenger.send_to_agent(_AGENT_ID, "hi", ())
     assert isinstance(failure, SendFailure)
     assert failure.reason == refusal
-    # mngr classified it, and that classification comes through beside the words, with its name for what holds the input.
+    # mngr classified it, and that classification comes through beside the words, with its name for what holds it.
     assert failure.kind == "input_blocked"
     assert failure.blocked_by == ClaudeInputBlocker.PENDING_SHELL_COMMAND
 

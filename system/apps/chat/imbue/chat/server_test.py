@@ -8001,10 +8001,10 @@ def test_a_send_mngr_refused_says_what_its_kind_means_with_mngrs_words_as_detail
             ClaudeInputBlocker.SUBAGENT_CONVERSATION_IN_VIEW,
             claude_input_blocked_sentence(ClaudeInputBlocker.SUBAGENT_CONVERSATION_IN_VIEW),
         ),
-        # A name from a newer mngr than this chat app knows keeps the generic sentence.
+        # A dialog mngr could not recognise has nothing more specific to say than the generic sentence.
         (
             "agent-00000000000000000000000000000752",
-            "A_BLOCKER_FROM_A_NEWER_MNGR",
+            ClaudeInputBlocker.UNRECOGNIZED,
             "The agent is waiting on something in its terminal. Answer it there.",
         ),
     ],

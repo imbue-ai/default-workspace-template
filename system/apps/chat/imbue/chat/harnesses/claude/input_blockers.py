@@ -8,12 +8,11 @@ from imbue.mngr_claude.dialogs import ClaudeInputBlocker
 def claude_input_blocked_sentence(blocked_by: str) -> str | None:
     """The sentence for a send refused because ``blocked_by`` holds Claude's input.
 
-    None for a blocker with nothing more specific to say, and for a name this chat app does not know (one a newer
-    mngr added): either keeps the generic sentence.
+    None for a blocker with nothing more specific to say, which keeps the generic sentence. The chat app runs the
+    mngr it pins, so a name that is not a ``ClaudeInputBlocker`` is a bug and raises.
     """
-    blocker = next((known for known in ClaudeInputBlocker if known == blocked_by), None)
-    match blocker:
-        case None | ClaudeInputBlocker.UNRECOGNIZED:
+    match ClaudeInputBlocker(blocked_by):
+        case ClaudeInputBlocker.UNRECOGNIZED:
             return None
         case ClaudeInputBlocker.PERMISSION_REQUEST:
             return "The agent is waiting for you to answer a permission request in its terminal."
