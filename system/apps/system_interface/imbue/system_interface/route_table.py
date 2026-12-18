@@ -14,6 +14,8 @@ from workspace_layout.answers import DesktopsListing
 from workspace_layout.answers import InventoryDocument
 from workspace_layout.answers import InventoryOpAnswer
 from workspace_layout.answers import OpenAnswer
+from workspace_layout.answers import PersonShortcuts
+from workspace_layout.answers import ShortcutsOpAnswer
 from workspace_layout.answers import ShowAnswer
 from workspace_layout.answers import TransientOpAnswer
 from workspace_layout.feed import BubblePost
@@ -35,6 +37,7 @@ from workspace_layout.shell_url import DESKTOPS_ROUTE
 from workspace_layout.shell_url import FIRST_CHAT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
+from workspace_layout.shell_url import OWN_SHORTCUTS_ROUTE
 from workspace_layout.shell_url import PROVIDER_ACTIVITY_ROUTE
 from workspace_layout.shell_url import ROSTER_ROUTE
 from workspace_profile.manifest import KeybindingsMeResponse
@@ -82,10 +85,10 @@ from imbue.system_interface.shell.data_types import WindowOpenRequest
 from imbue.system_interface.shell.desktop_routes import DesktopMetadataRequest
 from imbue.system_interface.shell.desktop_routes import DesktopOrderRequest
 from imbue.system_interface.shell.desktop_routes import DesktopSettingsRequest
-from imbue.system_interface.shell.desktop_routes import DesktopShortcutRequest
 from imbue.system_interface.shell.desktop_routes import DesktopWallpaperRequest
 from imbue.system_interface.shell.desktop_routes import ShortcutMoveRequest
 from imbue.system_interface.shell.desktop_routes import ShortcutRemoveRequest
+from imbue.system_interface.shell.desktop_routes import ShortcutSetRequest
 from imbue.system_interface.shell.embedder_messages import EmbedderMessageRelayRequest
 from imbue.system_interface.shell.keybindings_delivery import KeybindingsDeliveryOutcome
 from imbue.system_interface.shell.keybindings_routes import DeliverKeybindingsRequest
@@ -134,6 +137,11 @@ _IMAGE: Final[SchemalessRoute] = SchemalessRoute(reason="an image")
 def _edits_desktop(request_model: type[BaseModel]) -> RouteModels:
     """A desktop edit: the body it takes, and the desktop after the edit."""
     return RouteModels(request_model=request_model, response_model=DesktopView)
+
+
+def _edits_own_shortcuts(request_model: type[BaseModel]) -> RouteModels:
+    """An edit of the requester's own shortcuts: the body it takes, and their list after the edit."""
+    return RouteModels(request_model=request_model, response_model=PersonShortcuts)
 
 
 SHELL_ROUTE_TABLE: RouteTable = {
@@ -187,9 +195,11 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("POST", "/api/desktops/{desktop_id}/settings"): _edits_desktop(DesktopSettingsRequest),
     ("POST", "/api/desktops/{desktop_id}/wallpaper"): _edits_desktop(DesktopWallpaperRequest),
     ("POST", "/api/desktops/{desktop_id}/delete"): RouteModels(response_model=DesktopDeletedResponse),
-    ("POST", "/api/desktops/{desktop_id}/shortcuts"): _edits_desktop(DesktopShortcutRequest),
-    ("POST", "/api/desktops/{desktop_id}/shortcuts/move"): _edits_desktop(ShortcutMoveRequest),
-    ("POST", "/api/desktops/{desktop_id}/shortcuts/remove"): _edits_desktop(ShortcutRemoveRequest),
+    # The per-person desktop icons plan: the requester's own shortcuts
+    ("GET", OWN_SHORTCUTS_ROUTE): RouteModels(response_model=PersonShortcuts),
+    ("POST", OWN_SHORTCUTS_ROUTE): _edits_own_shortcuts(ShortcutSetRequest),
+    ("POST", f"{OWN_SHORTCUTS_ROUTE}/move"): _edits_own_shortcuts(ShortcutMoveRequest),
+    ("POST", f"{OWN_SHORTCUTS_ROUTE}/remove"): _edits_own_shortcuts(ShortcutRemoveRequest),
     # Section 5.3: windows
     ("POST", "/api/desktops/{desktop_id}/windows"): RouteModels(
         request_model=WindowOpenRequest,
@@ -272,6 +282,7 @@ SHELL_ROUTE_TABLE: RouteTable = {
         alternate_responses=(
             AlternateResponse(status=200, model=OpenAnswer),
             AlternateResponse(status=200, model=ShowAnswer),
+            AlternateResponse(status=200, model=ShortcutsOpAnswer),
             AlternateResponse(status=200, model=TransientOpAnswer),
             AlternateResponse(status=200, model=ContextAnswer),
             AlternateResponse(status=200, model=InventoryOpAnswer),

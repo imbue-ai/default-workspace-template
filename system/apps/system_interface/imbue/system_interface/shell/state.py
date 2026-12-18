@@ -51,8 +51,10 @@ from workspace_layout.primitives import WindowTitle
 from workspace_layout.records import ClientRecord
 from workspace_layout.records import Desktop
 from workspace_layout.records import DesktopLayout
+from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import DesktopView
 from workspace_layout.records import EntryPresentation
+from workspace_layout.records import ShortcutView
 from workspace_layout.records import StoredWindowPath
 from workspace_layout.records import Viewport
 from workspace_layout.records import Window
@@ -123,11 +125,11 @@ from imbue.system_interface.shell.data_types import WindowOpenRequest
 from imbue.system_interface.shell.data_types import desktop_view
 from imbue.system_interface.shell.data_types import effective_launch_paths
 from imbue.system_interface.shell.data_types import effective_window
+from imbue.system_interface.shell.data_types import shortcut_views
 from imbue.system_interface.shell.data_types import stoppable_program_of
 from imbue.system_interface.shell.data_types import window_view
 from imbue.system_interface.shell.desktop_document import BackdropSize
 from imbue.system_interface.shell.desktop_document import choose_show_target
-from imbue.system_interface.shell.desktop_document import default_shortcut_targets_on
 from imbue.system_interface.shell.desktop_document import desktop_seeded_from
 from imbue.system_interface.shell.desktop_document import find_window
 from imbue.system_interface.shell.desktop_document import find_window_at
@@ -135,7 +137,7 @@ from imbue.system_interface.shell.desktop_document import pinned_apps
 from imbue.system_interface.shell.desktop_document import pinned_window
 from imbue.system_interface.shell.desktop_document import placement_of
 from imbue.system_interface.shell.desktop_document import require_window
-from imbue.system_interface.shell.desktop_document import seed_desktop_shortcuts
+from imbue.system_interface.shell.desktop_document import seed_shortcuts
 from imbue.system_interface.shell.desktop_document import shortcut_targets_on
 from imbue.system_interface.shell.desktop_document import with_declared_windows_placed
 from imbue.system_interface.shell.desktop_document import with_pinned_windows_placed
@@ -192,6 +194,9 @@ from imbue.system_interface.shell.share_grants import DEFAULT_SHARE_GRANTS_PATH
 from imbue.system_interface.shell.share_grants import DEFAULT_SHARE_IDENTITIES_PATH
 from imbue.system_interface.shell.share_grants import ShareGrantsReader
 from imbue.system_interface.shell.share_grants import ShareIdentitiesReader
+from imbue.system_interface.shell.shortcuts import ShortcutLists
+from imbue.system_interface.shell.shortcuts import ShortcutStore
+from imbue.system_interface.shell.shortcuts import shortcuts_shown_for
 from imbue.system_interface.shell.state_files import STATE_FILES_LOCK
 from imbue.system_interface.shell.theme_watch import ThemeCatalogWatch
 from imbue.system_interface.shell.theme_wire import theme_catalog_wire_json
@@ -225,7 +230,10 @@ class ShellState(MutableModel):
     lifecycle: AppLifecycleManager = Field(
         frozen=True, description="Parks, wakes, starts, and stops the stoppable apps (the stop-when-no-windows spec)"
     )
-    desktops: DesktopStore = Field(frozen=True, description="desktops.json and default_shortcuts_offered.json")
+    desktops: DesktopStore = Field(frozen=True, description="desktops.json and desktop_themes.json")
+    shortcuts: ShortcutStore = Field(
+        frozen=True, description="shortcuts.json (every person's shortcuts) and default_shortcuts_offered.json"
+    )
     app_theming: AppThemingStore = Field(
         frozen=True, description="app_theming.json: the themeable apps whose theming the user turned off"
     )
@@ -417,14 +425,25 @@ class ShellState(MutableModel):
 
     def list_desktops(self) -> list[Desktop]:
         """Every desktop, the default one created on the first read after the inventory has read the registry once,
-        so its shortcuts are seeded from the apps that are actually registered (desktop plan section 3.2), and every
-        desktop reconciled with the registry (``_reconcile_desktops_with``)."""
+        and every desktop and every person's shortcuts reconciled with the registry (``_reconcile_desktops_with``).
+        The shortcuts are made before the default desktop is, so a fresh workspace's owner starts with the standard
+        set, seeded from the apps that are actually registered (desktop plan section 3.2), rather than with the list
+        of a desktop that never held one."""
         if not self.inventory.is_registry_read:
+            self._ensure_shortcut_lists(None)
             return self.desktops.list_desktops()
         with STATE_FILES_LOCK:
             rows = self._registry_rows()
-            self.desktops.ensure_default(lambda: seed_desktop_shortcuts(rows))
+            self._ensure_shortcut_lists(lambda: seed_shortcuts(rows))
+            self.desktops.ensure_default()
             return list(self._reconcile_desktops_with(rows))
+
+    def _ensure_shortcut_lists(self, seed: Callable[[], tuple[DesktopShortcut, ...]] | None) -> None:
+        """Make every person's shortcuts when none are on file (``ShortcutStore.ensure_lists``): converted once from
+        the lists the desktops held, else the standard set for the workspace owner when there is a ``seed``."""
+        outcome = self.shortcuts.ensure_lists(self.desktops.read_retired_shortcuts, seed)
+        if outcome.is_written:
+            self._announce_shortcuts(outcome.lists)
 
     def reconcile_desktops_with_registry(self) -> None:
         """Reconcile every desktop with the registry as it reads now: what the inventory calls after a read that
@@ -440,24 +459,36 @@ class ShellState(MutableModel):
         return [entry.row for entry in self.inventory.entries()]
 
     def _reconcile_desktops_with(self, rows: Sequence[RegistryRow]) -> tuple[Desktop, ...]:
-        """Every desktop holding no shortcut of an unregistered app, each registered app's default shortcuts not yet
-        offered (desktop plan section 3.2), and one pinned window per pinned app (pinned-taskbar-entries plan section
-        3.2). A reconcile that wrote is announced once, after it, so nothing here recurses into itself. Callers hold
-        the state lock and read ``rows`` under it."""
-        shortcuts_outcome = self.desktops.reconcile_shortcuts_with(rows)
+        """Every person's shortcuts holding none of an unregistered app and each registered app's default shortcuts
+        not yet offered (desktop plan section 3.2), and every desktop holding one pinned window per pinned app
+        (pinned-taskbar-entries plan section 3.2). A reconcile that wrote is announced once, after it, so nothing
+        here recurses into itself. Callers hold the state lock and read ``rows`` under it."""
+        shortcuts_outcome = self.shortcuts.reconcile_with(rows)
+        self._record_shortcut_names(shortcuts_outcome.lists)
+        if shortcuts_outcome.is_written:
+            self.broadcaster.broadcast_shortcuts_updated(self.shortcut_views_by_person(shortcuts_outcome.lists))
         pinned_outcome = self.desktops.ensure_pinned_windows(pinned_apps(rows), datetime.now(timezone.utc))
-        self._record_shortcut_names(pinned_outcome.desktops)
-        if shortcuts_outcome.is_written or pinned_outcome.is_written:
+        if pinned_outcome.is_written:
             self.broadcaster.broadcast_desktops_updated(self.desktop_views(pinned_outcome.desktops))
         return pinned_outcome.desktops
 
-    def _record_shortcut_names(self, desktops: Sequence[Desktop]) -> None:
+    def _announce_shortcuts(self, lists: ShortcutLists) -> None:
+        """Tell every window every person's shortcuts as they now stand, their names recorded first so the push
+        carries them."""
+        self._record_shortcut_names(lists)
+        self.broadcaster.broadcast_shortcuts_updated(self.shortcut_views_by_person(lists))
+
+    def _record_shortcut_names(self, lists: ShortcutLists) -> None:
         """Keep what each shortcut's app and launch path are called while the app is registered, so a window still
-        showing a shortcut whose app has left the app list can name it. A record that cannot be written is logged:
-        the names are a courtesy, and the next reconcile records them again."""
+        showing a shortcut whose app has left the app list can name it. Nothing is recorded while no list stands: the
+        shell reads the registry as it starts, before a read of the desktops makes the lists, and the names on file
+        then are those of the shortcuts the lists are converted from. A record that cannot be written is logged: the
+        names are a courtesy, and the next reconcile records them again."""
+        if not lists:
+            return
         entry_by_name = {str(entry.row.name): entry for entry in self.inventory.entries()}
         known: list[ShortcutNames] = []
-        targets = shortcut_targets_on(desktops)
+        targets = shortcut_targets_on(lists.values())
         for target in targets:
             entry = entry_by_name.get(str(target.app))
             label = (
@@ -474,14 +505,13 @@ class ShellState(MutableModel):
         try:
             self.desktops.record_shortcut_names(known, targets)
         except ShellStateError as e:
-            logger.warning("Could not record the names of the desktops' shortcuts: {}", e)
+            logger.warning("Could not record the names of the shortcuts: {}", e)
 
     def create_desktop(self, name: str, color: str | None, glyph: int | None, identity: RequestIdentity) -> Desktop:
-        """Register a desktop born with its seeded shortcuts and one pinned window per pinned app, owned by the
-        requester (the multiplayer spec, section 8.1: no owner for the workspace owner's), and tell everyone. With
-        no colour or glyph it gets the next free glyph and that glyph's colour, as a visitor's does. The other
-        desktops are reconciled with the same rows first, under the same lock, so a default shortcut the new desktop
-        is seeded with is offered on every desktop."""
+        """Register a desktop born with one pinned window per pinned app, owned by the requester (the multiplayer
+        spec, section 8.1: no owner for the workspace owner's), and tell everyone. With no colour or glyph it gets
+        the next free glyph and that glyph's colour, as a visitor's does. It holds no shortcuts: its backdrop draws
+        its owner's (the per-person desktop icons plan)."""
         now = datetime.now(timezone.utc)
         with STATE_FILES_LOCK:
             is_registry_read = self.inventory.is_registry_read
@@ -496,10 +526,8 @@ class ShellState(MutableModel):
                 name,
                 color if color is not None else DESKTOP_GLYPH_COLORS[chosen_glyph],
                 chosen_glyph,
-                seed_desktop_shortcuts(rows),
                 [pinned_window(app_pin, now) for app_pin in pinned_apps(rows)],
                 desktop_owner_of(identity),
-                rows,
             )
         self.broadcast_desktops_updated()
         return desktop
@@ -817,6 +845,43 @@ class ShellState(MutableModel):
     def broadcast_desktops_updated(self) -> None:
         self.broadcaster.broadcast_desktops_updated(self.desktop_views(self.list_desktops()))
 
+    # Shortcuts: one list per person (the per-person desktop icons plan)
+
+    def list_shortcuts(self) -> ShortcutLists:
+        """Every person's shortcuts, by person, made and reconciled as a read of the desktops does."""
+        self.list_desktops()
+        return self.shortcuts.list_shortcuts()
+
+    def shortcuts_of(self, person: ParticipantKey) -> tuple[DesktopShortcut, ...]:
+        """The shortcuts a person's backdrop draws: their own, or the workspace owner's while they have none."""
+        return shortcuts_shown_for(self.list_shortcuts(), person)
+
+    def edit_shortcuts(
+        self, person: ParticipantKey, transform: Callable[[tuple[DesktopShortcut, ...]], tuple[DesktopShortcut, ...]]
+    ) -> tuple[DesktopShortcut, ...]:
+        """Apply one edit to a person's shortcuts and tell everyone when it changed them; answers the list after it.
+        Raises LayoutOpError while no list stands at all."""
+        with STATE_FILES_LOCK:
+            self.list_desktops()
+            outcome = self.shortcuts.edit(person, transform)
+        if outcome.is_written:
+            self.broadcast_shortcuts_updated()
+        return outcome.shortcuts
+
+    def broadcast_shortcuts_updated(self) -> None:
+        self._announce_shortcuts(self.shortcuts.list_shortcuts())
+
+    def shortcut_views(self, shortcuts: Sequence[DesktopShortcut]) -> tuple[ShortcutView, ...]:
+        """One person's shortcuts as an answer carries them: each with what its app and launch path were called."""
+        return shortcut_views(shortcuts, self.desktops.read_shortcut_names())
+
+    def shortcut_views_by_person(
+        self, lists: Mapping[ParticipantKey, Sequence[DesktopShortcut]]
+    ) -> dict[ParticipantKey, tuple[ShortcutView, ...]]:
+        """Every person's shortcuts as the inventory and a ``shortcuts_updated`` carry them, the names read once."""
+        names_by_target = self.desktops.read_shortcut_names()
+        return {person: shortcut_views(shortcuts, names_by_target) for person, shortcuts in lists.items()}
+
     @property
     def workspace_color(self) -> WorkspaceColorKeeper:
         """The workspace colour the shell keeps for every app (docs/system/blueprint/design-system-rollout/)."""
@@ -851,11 +916,7 @@ class ShellState(MutableModel):
             for window_id, stored in paths.items():
                 by_window.setdefault(window_id, {})[client_id] = stored.path
         theme_by_desktop_id = self.desktops.read_theme_choices().theme_by_desktop_id
-        names_by_target = self.desktops.read_shortcut_names()
-        return [
-            desktop_view(desktop, by_window, theme_by_desktop_id.get(desktop.id), names_by_target)
-            for desktop in desktops
-        ]
+        return [desktop_view(desktop, by_window, theme_by_desktop_id.get(desktop.id)) for desktop in desktops]
 
     def desktop_view(self, desktop: Desktop) -> DesktopView:
         (view,) = self.desktop_views((desktop,))
@@ -1522,7 +1583,7 @@ class ShellState(MutableModel):
         self, identity: RequestIdentity, profile: UserProfile | None, desktops: Sequence[Desktop], now: datetime
     ) -> Desktop:
         """A desktop named after the user (their profile's display name, else their email's local part), seeded from
-        the first desktop (its shortcuts, wallpaper, and windows as new windows), with the next free glyph and that
+        the first desktop (its wallpaper, and its windows as new windows), with the next free glyph and that
         glyph's colour, and owned by the user (the multiplayer spec, section 8.1)."""
         name = desktop_name_for_user(profile.display_name if profile is not None else None, identity.email, desktops)
         glyph = next_glyph_index([desktop.glyph for desktop in desktops])
@@ -1537,14 +1598,12 @@ class ShellState(MutableModel):
             now,
             desktop_owner_of(identity),
         )
-        rows = self._registry_rows()
-        created = self.desktops.add_desktop(seeded, default_shortcut_targets_on(seeded, rows), rows)
+        created = self.desktops.add_desktop(seeded)
         logger.info(
-            "Seeded desktop {!r} for user {} from {!r} ({} shortcut(s), {} window(s))",
+            "Seeded desktop {!r} for user {} from {!r} ({} window(s))",
             created.name,
             identity.user_id,
             source.name,
-            len(created.shortcuts),
             len(created.windows),
         )
         return created
@@ -1726,6 +1785,7 @@ def build_shell_state(
             idle_sweep_interval_seconds=idle_sweep_interval_seconds,
         ),
         desktops=desktops,
+        shortcuts=ShortcutStore(state_directory=state_directory),
         app_theming=app_theming,
         placements=PlacementStore(state_directory=state_directory),
         window_paths=WindowPathStore(state_directory=state_directory),
