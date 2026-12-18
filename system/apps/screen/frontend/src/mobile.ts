@@ -307,6 +307,7 @@ export class MobileControls {
       timer = this.scheduler.setTimeout(repeat, KEY_REPEAT_DELAY_MS);
     });
     for (const type of ["pointerup", "pointercancel", "pointerleave"]) button.addEventListener(type, stop);
+    // own-context-menu: touch -- a long press on a repeating key is the key held down, not the browser's menu
     button.addEventListener("contextmenu", (event) => event.preventDefault());
   }
 
@@ -407,6 +408,7 @@ export class MobileControls {
     };
     this.stage.addEventListener("pointerup", end);
     this.stage.addEventListener("pointercancel", end);
+    // own-context-menu: touch -- a long press on the stage is the screen's own gesture, not the browser's menu
     this.stage.addEventListener("contextmenu", (event) => event.preventDefault());
   }
 

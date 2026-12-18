@@ -75,10 +75,16 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `system/libs/workspace_ui/src/app_contract.ts` and `context_menu.ts`), built
   into this app's static output; every app serves those same files from its
   own origin, since a cross-origin module import carries no cookie and the
-  forwarder refuses it. The desktop's own chrome draws the element menu too: a
-  right-click the views leave alone opens it, and the entry, shortcut,
-  backdrop, and overview thumbnail menus end with its reference rows
-  (`docs/system/blueprint/element-reference-menu/`).
+  forwarder refuses it. The desktop's own chrome draws the element menu too,
+  for every right-click on it: on an entry, a shortcut, the launcher's row of
+  an app shortcut, the bare backdrop, an overview thumbnail, the tray's
+  agent, or the resource gauge, the menu leads with that thing's own rows
+  (`docs/system/blueprint/element-reference-menu/`). Where a native menu
+  shows (the Imbue Studio desktop app's, or the browser's around web Studio or
+  at a sharing URL), a right-click on text being edited, on the selection, on a
+  plain link or, on macOS, on text, and any with Shift held, is left to it
+  (the plan's section 11). A shell no chrome frames counts itself in a browser
+  tab and tells its pages so.
 - The shell routes of contracts sections 5 and 8: desktops (`/api/desktops`,
   `/api/desktops/order`,
   `.../<id>/settings|wallpaper|delete`), the requester's own shortcuts
