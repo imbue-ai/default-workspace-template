@@ -108,6 +108,10 @@ def _workspace_on_release_two(root: Path, upstream: Path) -> Path:
 
 
 def _review(workspace: Path, template: Path) -> str:
+    return _review_run(workspace, template).stdout
+
+
+def _review_run(workspace: Path, template: Path) -> subprocess.CompletedProcess[str]:
     _git(workspace, "fetch", "-q", str(template), "main")
     fetched = _git(workspace, "rev-parse", "FETCH_HEAD")
 
@@ -130,7 +134,7 @@ def _review(workspace: Path, template: Path) -> str:
         json.loads(trial.stdout)["worktree"],
     )
     assert review.returncode == 0, review.stderr
-    return review.stdout
+    return review
 
 
 def test_the_review_shows_what_changed_under_the_template_and_where_it_uses_retired_names(
@@ -203,3 +207,22 @@ def test_a_name_the_template_brings_with_it_is_not_reported_as_retired(
 
     assert "command `old-cmd`" not in report
     assert "- skill `old-skill`, renamed `new-skill`" in report
+
+
+def test_a_manifest_that_does_not_parse_is_reviewed_from_history_and_said_so(
+    tmp_path: Path,
+) -> None:
+    upstream, release_one = _releases(tmp_path)
+    template = _template_on(
+        tmp_path,
+        upstream,
+        release_one,
+        records_base=False,
+        extra_files={"template.toml": "[base\ncommit = \n"},
+    )
+    workspace = _workspace_on_release_two(tmp_path, upstream)
+
+    review = _review_run(workspace, template)
+
+    assert "(from the template's published history)" in review.stdout
+    assert "template.toml does not parse" in review.stderr

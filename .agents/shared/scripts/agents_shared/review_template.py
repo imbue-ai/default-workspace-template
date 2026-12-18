@@ -110,7 +110,12 @@ def read_base_record(repo: Path, fetched: str) -> BaseRecord:
         record = (
             tomllib.loads(shown.stdout).get("base") if shown.returncode == 0 else None
         )
-    except tomllib.TOMLDecodeError:
+    except tomllib.TOMLDecodeError as e:
+        print(
+            f"review_template: warning: the template's {MANIFEST_TOML} does not parse "
+            f"({e}); reviewing it as a template with no [base] record",
+            file=sys.stderr,
+        )
         record = None
     if not isinstance(record, dict):
         return BaseRecord(None, None)
