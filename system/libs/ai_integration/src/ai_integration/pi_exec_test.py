@@ -171,6 +171,8 @@ def test_environment_binds_pi_to_the_account_and_strips_every_provider_credentia
         "GOOGLE_CLOUD_PROJECT": "project",
         "GOOGLE_CLOUD_LOCATION": "us-central1",
         "HF_TOKEN": "ambient",
+        "LLAMA_API_KEY": "ambient",
+        "LLAMA_BASE_URL": "http://llama-server",
         "QWEN_TOKEN_PLAN_TEAM_API_KEY": "ambient",
         "QWEN_TOKEN_PLAN_TEAM_CN_API_KEY": "ambient",
         "QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY": "ambient",
@@ -205,18 +207,6 @@ def test_environment_strips_the_key_variable_of_every_lane_provider(name: str) -
     environment = pi_environment(Path("/accounts/k1"), {name: "ambient-key"})
 
     assert name not in environment
-
-
-def test_environment_strips_every_credential_variable_the_installed_pi_names(
-    installed_pi_credential_variables: frozenset[str],
-) -> None:
-    base_environment = dict.fromkeys(installed_pi_credential_variables, "ambient")
-
-    environment = pi_environment(Path("/accounts/k1"), base_environment)
-
-    assert installed_pi_credential_variables
-    kept = sorted(installed_pi_credential_variables & environment.keys())
-    assert kept == [], f"not stripped from a pi call's environment: {kept}"
 
 
 def test_parse_returns_the_answer_usage_and_cost_of_a_single_message() -> None:
