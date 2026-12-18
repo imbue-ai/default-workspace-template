@@ -8,11 +8,14 @@ from disk_headroom.space import (
     HostQuota,
     compute_disk_space,
     is_host_quota_stale,
+    is_on_same_filesystem,
     read_disk_space,
 )
 
 _NOW = 1_793_250_000.0
 _GIB = 1024**3
+# Filesystems a test machine has beside its disk; which of them statfs tells apart from it varies by machine.
+_OTHER_FILESYSTEM_CANDIDATES = (Path("/dev"), Path("/dev/shm"), Path("/proc"), Path("/sys"), Path("/run"))
 
 
 def _write_diskinfo(path: Path, limit: int, used: int, published_at: float) -> None:
@@ -114,12 +117,18 @@ def test_a_stale_file_reads_as_no_room_left(
 
 
 def test_a_path_on_another_filesystem_is_not_held_to_the_quota(tmp_path: Path) -> None:
-    # /tmp in a workspace is a RAM disk the machine's quota does not cover; /dev
-    # stands in for it here as a filesystem every test machine has beside its disk.
+    # /tmp in a workspace is a RAM disk the machine's quota does not cover; another
+    # filesystem this machine has beside its disk stands in for it here.
+    other_filesystem = next(
+        (candidate for candidate in _OTHER_FILESYSTEM_CANDIDATES if candidate.is_dir() and not is_on_same_filesystem(candidate, tmp_path)),
+        None,
+    )
+    if other_filesystem is None:
+        pytest.skip(f"none of {_OTHER_FILESYSTEM_CANDIDATES} is a filesystem statfs tells apart from {tmp_path}'s")
     diskinfo = tmp_path / ".host-diskinfo"
     _write_diskinfo(diskinfo, limit=_GIB, used=_GIB, published_at=_NOW)
 
-    space = read_disk_space(Path("/dev"), host_diskinfo=diskinfo, clock=lambda: _NOW)
+    space = read_disk_space(other_filesystem, host_diskinfo=diskinfo, clock=lambda: _NOW)
 
     assert space.quota_free is None
     assert space.free == space.filesystem_free
