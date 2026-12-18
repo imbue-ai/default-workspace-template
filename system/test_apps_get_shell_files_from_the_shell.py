@@ -55,8 +55,8 @@ _SHELL_STAND_IN = re.compile(
 _CODE_REFERENCE = ".agents/shared/references/apps/code.md"
 # A use of the stand-in that serves this checkout's build, whose package must declare that its
 # tests need that build, so the test gate builds it first in a tree that lacks it. app_manifest
-# defines it.
-_SHELL_BUILD_USE = re.compile(r"\bserving_built_shell_modules\b")
+# defines it; agents_shared's ``opened_frame_page`` (the UI sketch frame's page) serves through it.
+_SHELL_BUILD_USE = re.compile(r"\b(serving_built_shell_modules|opened_frame_page)\b")
 _SHELL_BUILD_USE_EXEMPT_PREFIXES = (
     "system/libs/app_manifest/",
     "system/test_apps_get_shell_files_from_the_shell.py",
@@ -230,8 +230,8 @@ def test_nothing_but_the_shell_reads_its_build() -> None:
 def _undeclared_shell_build_uses(
     source_by_path: dict[str, str], packages: list[str], declaring: frozenset[str]
 ) -> list[str]:
-    """Each use of ``serving_built_shell_modules`` (``path:line: text``) in a package that does not
-    declare its tests need the shell's build. A file in no package is the root suite's, which
+    """Each use of the shell's build (``_SHELL_BUILD_USE``, as ``path:line: text``) in a
+    package that does not declare its tests need it. A file in no package is the root suite's, which
     always gets the build in a tree that lacks it."""
     uses: list[str] = []
     for path, source in source_by_path.items():
@@ -252,6 +252,7 @@ def test_the_declaration_scan_flags_only_an_undeclared_packages_use() -> None:
         "system/apps/notes/test_menu.py": use,
         "system/apps/notes/nested/pkg/test_page.py": use,
         "system/apps/digest/test_menu.py": use,
+        "system/apps/sketch/test_frame.py": "with opened_frame_page(page, frame) as opened:",
         "system/test_root.py": use,
         "system/apps/notes/test_other.py": "assert True",
     }
@@ -259,13 +260,17 @@ def test_the_declaration_scan_flags_only_an_undeclared_packages_use() -> None:
         "system/apps/notes",
         "system/apps/notes/nested/pkg",
         "system/apps/digest",
+        "system/apps/sketch",
     ]
 
     flagged = _undeclared_shell_build_uses(
         source_by_path, packages, frozenset({"system/apps/notes", "system/apps/digest"})
     )
 
-    assert flagged == ["system/apps/notes/nested/pkg/test_page.py:1: " + use]
+    assert flagged == [
+        "system/apps/notes/nested/pkg/test_page.py:1: " + use,
+        "system/apps/sketch/test_frame.py:1: with opened_frame_page(page, frame) as opened:",
+    ]
 
 
 def test_every_package_whose_tests_use_the_shells_build_declares_it() -> None:
@@ -286,7 +291,7 @@ def test_every_package_whose_tests_use_the_shells_build_declares_it() -> None:
     )
 
     assert not uses, (
-        "These use the shell's build (serving_built_shell_modules) in a package that does not declare its "
+        "These use the shell's build (serving_built_shell_modules or opened_frame_page) in a package that does not declare its "
         "tests need it, so the test gate would not build it first in a tree that lacks it:\n"
         + "\n".join(uses)
         + f"\nAdd to that package's pyproject.toml:\n[tool.{APP_MANIFEST_TOOL_TABLE}]\n"
