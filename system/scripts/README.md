@@ -119,9 +119,7 @@ needs a directory put on `sys.path`, and each stub says which. See
   `ENFORCE_LEDGER_STARTER` repository variable): a workspace's ledger holds its
   own entries.
 - Formatting: `format_files.sh up|check [paths]` formats or checks the tracked
-  files the tidy formatter owns, and is the one list of what is covered; every
-  frontend's `format` and `format:check`, the `tidy` pre-commit hook and the
-  `check-format` CI job (the `ENFORCE_FORMAT` repository variable) run it.
+  files the tidy formatter owns, and is the one list of what is covered.
   `tidy.sh` runs the pinned tidy release, downloaded on first use and verified
   against its checksum. The style is in `tidy.json` and `system/tidy.json`.
 
