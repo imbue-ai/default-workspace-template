@@ -4,6 +4,30 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-17
+
+### .agents
+
+The `manage-desktop` skill describes shortcuts as a person's: the same on every desktop they own, read and edited with `workspace-layout shortcuts` and `shortcut set|move|remove` for the user of the target client, with no `--desktop`. `desktops` is described as listing no shortcuts.
+
+### system
+
+The plan for per-person desktop shortcuts (`docs/system/blueprint/per-person-desktop-icons/`) is added, and the desktop-interface concepts, contracts and plan and the window-bound-resources spec describe shortcuts as a person's: the `shortcuts.json` state file, the `/api/shortcuts/me` routes, the inventory's `shortcuts` map, the `shortcuts_updated` socket message, and the shortcut ops' person target and answer.
+
+### system/apps/system_interface
+
+Desktop shortcuts belong to a person instead of to a desktop: every desktop a person owns draws the same list, kept in a new `shortcuts.json` state file by person key (the workspace owner's under `owner`). A person with no list of their own, such as someone arriving in a shared workspace for the first time, is shown the workspace owner's and follows its changes; their first change starts a list of their own from it. Viewing somebody else's desktop shows that person's shortcuts, live and read-only, and "Add to desktop" is now refused while viewing.
+
+On the first start after the update each person's list is the list their first desktop held; the lists of their other desktops are not carried over. `desktops.json` keeps each desktop's old list untouched for one release, and an empty one on a desktop created since, so a shell rolled back to before the change still reads the file.
+
+The per-desktop routes `POST /api/desktops/<id>/shortcuts`, `.../shortcuts/move` and `.../shortcuts/remove` are removed. `GET` and `POST /api/shortcuts/me`, `POST /api/shortcuts/me/move` and `POST /api/shortcuts/me/remove` act on the requester's own list and answer `{"person", "shortcuts"}`. A desktop in any answer or push carries no shortcuts; `GET /api/inventory` carries every person's list under `shortcuts`, and a `shortcuts_updated` socket message carries the same map on connect and after any change. Each shortcut in these answers and pushes carries the `app_display_name` and `launch_label` a desktop's shortcuts carried, and `shortcut_names.json` keeps a shortcut's names while somebody's list holds it. The `shortcuts`, `shortcut_set`, `shortcut_move` and `shortcut_remove` layout ops act on the person behind the target client, refuse a `desktop` argument, switch nobody's desktop, and answer `{"ok", "client_id", "person", "shortcuts"}`.
+
+### system/libs/workspace_layout
+
+Shortcuts are a person's rather than a desktop's. `Desktop` and `DesktopView` no longer carry `shortcuts`; `InventoryDocument` carries every person's list under `shortcuts`, by person key. The shortcut ops' arguments extend the new `PersonTarget` (`client` only), so a `desktop` argument is refused, and they are answered with the new `ShortcutsOpAnswer` (`ok`, `client_id`, `person`, `shortcuts`); `PersonShortcuts` is what the shell's `/api/shortcuts/me` routes (`OWN_SHORTCUTS_ROUTE`) answer. The names a shortcut is answered with (`ShortcutView`: `app_display_name`, `launch_label`) move with the lists: `PersonShortcuts`, `ShortcutsOpAnswer` and `InventoryDocument.shortcuts` hold `ShortcutView`s, and `shortcuts_wire_json` takes them.
+
+`workspace-layout shortcuts` and `shortcut set|move|remove` act on the user of the target client, no longer take `--desktop`, switch nobody's desktop, and print `{"person", "shortcuts"}`. `workspace-layout desktops` no longer lists shortcuts under each desktop. `fake_desktop` in `workspace_layout.testing` no longer takes `shortcuts`.
+
 ## 2026-12-16
 
 ### .agents

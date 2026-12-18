@@ -26,7 +26,9 @@ from typing import Any
 
 import pytest
 
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.system_interface.shell.testing import drain_messages
+from imbue.system_interface.shell.testing import identity_headers
 from imbue.system_interface.testing import PIPELINE_CLIENT_ID
 from imbue.system_interface.testing import PIPELINE_DEFAULT_DESKTOP_ID
 from imbue.system_interface.testing import PIPELINE_SEEDED_APP_NAME
@@ -310,11 +312,16 @@ def test_unknown_app_is_refused_by_name(
     assert _windows(layout_server, _sandbox(tmp_path)) == []
 
 
-def test_shortcuts_are_set_moved_and_removed_on_a_desktop(
+def _shortcut_pairs(shortcuts: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    return [(row["target"]["app"], row["target"]["launch"]) for row in shortcuts]
+
+
+def test_shortcuts_are_set_moved_and_removed_for_the_person_behind_the_target_client(
     layout_server: PipelineHarness, connected_client: "queue.Queue[str | None]", tmp_path: Path
 ) -> None:
-    """``shortcut set`` pins an app's launch path to the desktop's backdrop, ``shortcut move`` puts it in another
-    cell, and ``shortcut remove`` takes it off."""
+    """``shortcut set`` puts an app's launch path on the backdrop of the person behind the target client,
+    ``shortcut move`` puts it in another cell, and ``shortcut remove`` takes it off; each prints the person's
+    shortcuts as they stand, and none names or switches a desktop."""
     sandbox = _sandbox(tmp_path)
 
     set_result = _run_layout_command(
@@ -324,7 +331,12 @@ def test_shortcuts_are_set_moved_and_removed_on_a_desktop(
     listed = _run_layout_command(["shortcuts", "--json"], layout_server, sandbox)
     assert listed.returncode == 0, f"stderr={listed.stderr!r}"
     shortcuts = json.loads(listed.stdout)
-    assert shortcuts["desktop"] == PIPELINE_DEFAULT_DESKTOP_ID
+    # The one connected client names no user, so it is the workspace owner's.
+    assert set(shortcuts) == {"person", "shortcuts"} and shortcuts["person"] == "owner"
+    assert _shortcut_pairs(shortcuts["shortcuts"]) == [
+        (PIPELINE_SEEDED_APP_NAME, "new"),
+        (PIPELINE_STUB_APP_NAME, "open"),
+    ]
     rows = {(row["target"]["app"], row["target"]["launch"]): row for row in shortcuts["shortcuts"]}
     assert rows[(PIPELINE_STUB_APP_NAME, "open")]["mode"] == "new"
     assert rows[(PIPELINE_STUB_APP_NAME, "open")]["cell"] == {"column": 1, "row": 0}
@@ -333,18 +345,79 @@ def test_shortcuts_are_set_moved_and_removed_on_a_desktop(
         ["shortcut", "move", PIPELINE_STUB_APP_NAME, "open", "--cell", "2,1"], layout_server, sandbox
     )
     assert moved.returncode == 0, f"stderr={moved.stderr!r}"
-    desktops = _get_json(layout_server, "/api/desktops")["desktops"]
-    (shortcut,) = [
-        shortcut for shortcut in desktops[0]["shortcuts"] if shortcut["target"]["app"] == PIPELINE_STUB_APP_NAME
-    ]
+    own = _get_json(layout_server, "/api/shortcuts/me")
+    assert own["person"] == "owner"
+    (shortcut,) = [shortcut for shortcut in own["shortcuts"] if shortcut["target"]["app"] == PIPELINE_STUB_APP_NAME]
     assert shortcut["cell"] == {"column": 2, "row": 1}
+    # The ``desktops`` listing carries every person's shortcuts beside the desktops, and none under a desktop.
+    desktops = _run_layout_command(["desktops", "--json"], layout_server, sandbox)
+    assert desktops.returncode == 0, f"stderr={desktops.stderr!r}"
+    assert all("shortcuts" not in desktop for desktop in json.loads(desktops.stdout)["desktops"])
+    assert _get_json(layout_server, "/api/inventory")["shortcuts"] == {"owner": own["shortcuts"]}
 
     removed = _run_layout_command(["shortcut", "remove", PIPELINE_STUB_APP_NAME, "open"], layout_server, sandbox)
     assert removed.returncode == 0, f"stderr={removed.stderr!r}"
     listed_after = _run_layout_command(["shortcuts", "--json"], layout_server, sandbox)
-    assert (PIPELINE_STUB_APP_NAME, "open") not in {
-        (row["target"]["app"], row["target"]["launch"]) for row in json.loads(listed_after.stdout)["shortcuts"]
-    }
+    assert _shortcut_pairs(json.loads(listed_after.stdout)["shortcuts"]) == [(PIPELINE_SEEDED_APP_NAME, "new")]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["shortcuts", "--json"],
+        ["shortcut", "set", PIPELINE_STUB_APP_NAME, "open"],
+        ["shortcut", "move", PIPELINE_SEEDED_APP_NAME, "new", "--cell", "2,1"],
+        ["shortcut", "remove", PIPELINE_SEEDED_APP_NAME, "new"],
+    ],
+)
+def test_the_shortcut_commands_no_longer_take_a_desktop(
+    layout_server: PipelineHarness,
+    connected_client: "queue.Queue[str | None]",
+    tmp_path: Path,
+    arguments: list[str],
+) -> None:
+    before = _get_json(layout_server, "/api/shortcuts/me")
+
+    refused = _run_layout_command(
+        [*arguments, "--desktop", PIPELINE_DEFAULT_DESKTOP_ID], layout_server, _sandbox(tmp_path)
+    )
+
+    assert refused.returncode != 0 and "--desktop" in refused.stderr
+    assert _get_json(layout_server, "/api/shortcuts/me") == before
+
+
+def test_a_shortcut_command_aimed_at_a_visitors_client_edits_that_visitors_shortcuts(
+    layout_server: PipelineHarness, connected_client: "queue.Queue[str | None]", tmp_path: Path
+) -> None:
+    """``--client`` picks the person whose shortcuts the command edits, connected or not, and leaves that client on
+    the desktop it was on."""
+    sandbox = _sandbox(tmp_path)
+    alice = RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com")
+    arrival = _post_json(layout_server, "/api/browsers/alice-laptop/arrive", identity_headers(alice))
+    alices_client_id = arrival["client_id"]
+    assert arrival["desktop_id"] == "alice"
+
+    removed = _run_layout_command(
+        ["shortcut", "remove", PIPELINE_SEEDED_APP_NAME, "new", "--client", alices_client_id], layout_server, sandbox
+    )
+    added = _run_layout_command(
+        ["shortcut", "set", PIPELINE_STUB_APP_NAME, "open", "--client", alices_client_id], layout_server, sandbox
+    )
+    listed = _run_layout_command(["shortcuts", "--json", "--client", alices_client_id], layout_server, sandbox)
+
+    assert removed.returncode == 0, f"stderr={removed.stderr!r}"
+    assert added.returncode == 0, f"stderr={added.stderr!r}"
+    assert listed.returncode == 0, f"stderr={listed.stderr!r}"
+    alices = json.loads(listed.stdout)
+    assert alices["person"] == "user:user-alice"
+    assert _shortcut_pairs(alices["shortcuts"]) == [(PIPELINE_STUB_APP_NAME, "open")]
+    # The owner's list is as it was seeded, and the listing carries both.
+    owners = _get_json(layout_server, "/api/shortcuts/me")
+    assert owners["person"] == "owner" and _shortcut_pairs(owners["shortcuts"]) == [(PIPELINE_SEEDED_APP_NAME, "new")]
+    inventory = _get_json(layout_server, "/api/inventory")
+    assert inventory["shortcuts"] == {"owner": owners["shortcuts"], "user:user-alice": alices["shortcuts"]}
+    by_id = {client["id"]: client for client in inventory["clients"]}
+    assert by_id[alices_client_id]["active_desktop"] == "alice"
 
 
 def test_the_command_runs_without_a_registry_file_for_read_ops(layout_server: PipelineHarness, tmp_path: Path) -> None:
@@ -369,4 +442,11 @@ def test_the_command_runs_without_a_registry_file_for_read_ops(layout_server: Pi
 
 def _get_json(harness: PipelineHarness, path: str) -> dict[str, Any]:
     with urllib.request.urlopen(f"{harness.base_url}{path}", timeout=10) as response:
+        return json.loads(response.read())
+
+
+def _post_json(harness: PipelineHarness, path: str, headers: dict[str, str]) -> dict[str, Any]:
+    """Post an empty body to the shell as a proxy delivers a page's request, with its identity header stamped."""
+    request = urllib.request.Request(f"{harness.base_url}{path}", data=b"", headers=headers, method="POST")
+    with urllib.request.urlopen(request, timeout=10) as response:
         return json.loads(response.read())

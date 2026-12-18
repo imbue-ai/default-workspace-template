@@ -25,6 +25,13 @@ managers and apps still see the filesystem's free space alone.
   workspace can use them, plus `filesystem_free`, `quota_free` (None where no
   quota applies) and `is_quota_bound`. Under a quota, `used` is the quota's
   usage and `total` is `used + free`.
+- `warning_level`: when the workspace is short of disk space. The level is the
+  resource gauge's "Warn when disk space left falls to N GB" (5 GB by default),
+  which `read_disk_warning_level_gb` reads from the shell's settings file (None
+  once the user turned the warning off); `find_disk_shortage` says whether
+  what is left is `LOW` (at or below the level) or `CRITICAL` (a fifth of it).
+  The shell's gauge and the Caretaker's nightly check both judge the disk this
+  way, by the space left and never by the share used.
 
 ## Command
 
