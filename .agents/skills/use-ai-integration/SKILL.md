@@ -1,6 +1,6 @@
 ---
 name: use-ai-integration
-description: "Use when writing or reasoning about code that calls an AI model -- an AI-driven app or service, an AI integration, or a skill's scripted [ai-script] step -- through the workspace's signed-in AI accounts (Anthropic, OpenAI, Gemini, Opencode Go, OpenRouter, API keys), including which account a call uses and what it costs."
+description: "Use when writing or reasoning about code that calls an AI model -- an AI-driven app or service, an AI integration, or a skill's scripted [ai-script] step -- through the workspace's signed-in AI accounts (Anthropic, OpenAI, Gemini, Opencode Go, OpenRouter, API keys), including which account a call uses, what it costs and the usage limits it draws on."
 metadata:
   author: imbue
 ---
