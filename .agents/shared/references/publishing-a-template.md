@@ -29,7 +29,7 @@ base's or the published tip's. The `PTM` tools run in the workspace's own
 environment (`uv run --no-sync --project /home/user/workspace "$PTM/<tool>.py"`),
 whatever the shell's directory. Every command runs in a fresh shell, so a
 variable set in one is empty in the next: set the ones a command uses at its
-start (`PTM=...; WT=...; uv run ...`).
+start (`PTM=...; WT=...; uv run --no-sync ...`).
 
 ## Checking the worker's tree
 
