@@ -6,11 +6,11 @@ from typing import Final
 
 import pytest
 
-# pi-ai's table of provider credential variables, under the directory pi's packages are installed in
-_PI_CREDENTIAL_TABLE: Final = Path(
-    "node_modules", "@earendil-works", "pi-ai", "dist", "env-api-keys.js"
-)
-_QUOTED_VARIABLE_NAME: Final = re.compile(r'"([A-Z][A-Z0-9_]*)"')
+# pi-ai's code, under the directory pi's packages are installed in
+_PI_AI_CODE: Final = Path("node_modules", "@earendil-works", "pi-ai", "dist")
+# pi's own extensions, under its package
+_PI_EXTENSIONS_CODE: Final = Path("dist", "extensions")
+_QUOTED_UPPER_CASE_NAME: Final = re.compile(r'"([A-Z][A-Z0-9_]*)"')
 
 
 @pytest.fixture(autouse=True)
@@ -39,13 +39,28 @@ def stub_bin_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def installed_pi_credential_variables() -> frozenset[str]:
-    """Every variable the credential table of the ``pi`` on PATH names; the test skips where there is none."""
+def installed_pi_variable_names() -> frozenset[str]:
+    """Every upper-case name quoted in the pi-ai and extensions code of the ``pi`` on PATH; the test skips where there is none."""
     executable = shutil.which("pi")
     if executable is None:
         pytest.skip("pi not on PATH")
-    for directory in Path(executable).resolve().parents:
-        table = directory / _PI_CREDENTIAL_TABLE
-        if table.is_file():
-            return frozenset(_QUOTED_VARIABLE_NAME.findall(table.read_text()))
-    pytest.skip("the pi on PATH has no credential table")
+    install_dirs = Path(executable).resolve().parents
+    pi_ai_code = next(
+        (d / _PI_AI_CODE for d in install_dirs if (d / _PI_AI_CODE).is_dir()), None
+    )
+    extensions_code = next(
+        (
+            d / _PI_EXTENSIONS_CODE
+            for d in install_dirs
+            if (d / _PI_EXTENSIONS_CODE).is_dir()
+        ),
+        None,
+    )
+    if pi_ai_code is None or extensions_code is None:
+        pytest.skip("the pi on PATH has no pi-ai or extensions code")
+    sources = [*pi_ai_code.rglob("*.js"), *extensions_code.rglob("*.js")]
+    return frozenset(
+        name
+        for source in sources
+        for name in _QUOTED_UPPER_CASE_NAME.findall(source.read_text(encoding="utf-8"))
+    )

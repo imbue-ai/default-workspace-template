@@ -23,7 +23,7 @@ _ASSISTANT_ROLE: Final = "assistant"
 _TEXT_BLOCK: Final = "text"
 _FAILED_STOP_REASONS: Final = frozenset({"error", "aborted"})
 
-# The variables pi 0.87.1 and 1.10.0 and their bundled SDKs read for a call's key, endpoint, headers or billing account
+# Provider credential, endpoint, header and billing variables pi reads
 _CREDENTIAL_ENVIRONMENT_PREFIXES: Final = ("AWS_",)
 _CREDENTIAL_ENVIRONMENT_VARIABLES: Final = frozenset(
     {
@@ -61,6 +61,8 @@ _CREDENTIAL_ENVIRONMENT_VARIABLES: Final = frozenset(
         "GROQ_API_KEY",
         "HF_TOKEN",
         "KIMI_API_KEY",
+        "LLAMA_API_KEY",
+        "LLAMA_BASE_URL",
         "META_API_KEY",
         "MINIMAX_API_KEY",
         "MINIMAX_CN_API_KEY",
