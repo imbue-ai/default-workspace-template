@@ -99,8 +99,7 @@ says, under "A user app, service or lib".
 A newer version can declare packages the one before did not. Diff
 `[environment]` in `template.toml` against what you had, and install the
 additions as the shared file's "Installing what the template declares" says.
-Never remove a package the newer version dropped. A manifest in the older
-format declares no environment, so this step does nothing for one.
+Never remove a package the newer version dropped.
 
 ## Step 5: Resolve requirements interactively
 
