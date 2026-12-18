@@ -1,11 +1,8 @@
-"""The shell's notifications route against inboxes it really reaches: the inbox app's own program, run over a
-temporary data directory with every case of its contract replayed through the route, and a stand-in that hangs past
-the route's answer timeout. The route's behaviour against stand-ins answering at once is pinned by
+"""The shell's notifications route against inboxes it really reaches over HTTP: the inbox app itself, served on a
+loopback port over a temporary data directory with every case of its contract replayed through the route, and a
+stand-in that hangs past the route's answer timeout. The route's behaviour against stand-ins answering at once is pinned by
 ``workspace_notifications_route_test.py``."""
 
-import os
-import subprocess
-import sys
 import threading
 import time
 from collections.abc import Generator
@@ -25,14 +22,14 @@ from inbox_app.contract_cases import format_settings_toml
 from inbox_app.contract_cases import load_contract_cases
 from inbox_app.contract_cases import replay_sequence
 from inbox_app.server import SETTINGS_FILE_NAME
+from inbox_app.server import create_app
+from inbox_app.server import open_inbox_store
 
 from imbue.app_sdk.identity import RequestIdentity
-from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.shell.testing import hung_inbox_app
 from imbue.system_interface.shell.testing import identity_headers
 from imbue.system_interface.shell.testing import notifications_route_path
 from imbue.system_interface.shell.testing import shell_over_inbox
-from imbue.system_interface.testing import find_free_port
 from imbue.system_interface.testing import serve_app
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
 
@@ -63,51 +60,16 @@ def test_the_route_gives_an_inbox_that_has_hung_ten_seconds_before_it_is_unavail
 # The inbox's contract cases, replayed against the real inbox app with the owner's calls through the route.
 
 _INBOX_APP_DIRECTORY: Final[Path] = Path(__file__).resolve().parents[3] / "inbox"
-_INBOX_APP_PROGRAM: Final[Path] = Path(sys.executable).parent / "inbox-app"
-_INBOX_START_LIMIT_SECONDS: Final[float] = 15.0
-_INBOX_STOP_LIMIT_SECONDS: Final[float] = 5.0
 _SENDER_CALL_TIMEOUT_SECONDS: Final[float] = 5.0
-# Above the app's start limit and both stop limits, so a slow start fails with its own message, not pytest's.
-_RUNNING_INBOX_TEST_TIMEOUT_SECONDS: Final[float] = 30.0
 _CONTRACT_CASES: Final[ContractCases] = load_contract_cases(_INBOX_APP_DIRECTORY / "contract" / "v1" / "cases.json")
 
 
-def _is_inbox_healthy(inbox_url: str) -> bool:
-    try:
-        return httpx.get(f"{inbox_url}/api/health", timeout=0.5).status_code == 200
-    except httpx.HTTPError:
-        return False
-
-
 @contextmanager
-def _running_inbox_app(data_directory: Path, log_path: Path) -> Generator[str, None, None]:
-    """Run the inbox app's own program over ``data_directory`` on a free loopback port until the block ends, its
-    output in ``log_path``; yields its URL."""
-    port = find_free_port()
-    inbox_url = f"http://127.0.0.1:{port}"
-    environment = {
-        **os.environ,
-        "INBOX_APP_HOST": "127.0.0.1",
-        "INBOX_APP_PORT": str(port),
-        "INBOX_DATA_DIR": str(data_directory),
-    }
-    with log_path.open("w") as log:
-        process = subprocess.Popen([str(_INBOX_APP_PROGRAM)], env=environment, stdout=log, stderr=subprocess.STDOUT)
-    try:
-        wait_for(
-            lambda: _is_inbox_healthy(inbox_url),
-            timeout=_INBOX_START_LIMIT_SECONDS,
-            poll_interval=0.05,
-            error_message=f"The inbox app did not come up at {inbox_url}; its output is in {log_path}",
-        )
-        yield inbox_url
-    finally:
-        process.terminate()
-        try:
-            process.wait(timeout=_INBOX_STOP_LIMIT_SECONDS)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=_INBOX_STOP_LIMIT_SECONDS)
+def _running_inbox_app(data_directory: Path) -> Generator[str, None, None]:
+    """Serve the inbox app over ``data_directory`` on a loopback port until the block ends; yields its URL. Its
+    program's own start (binding, then sweeping) is the inbox app's tests'; this one needs the app at a real address."""
+    with serve_app(create_app(open_inbox_store(data_directory))) as served:
+        yield served.http_url
 
 
 def _send_owner_calls_through_the_shell(call: ContractRequest, inbox_url: str, shell: FlaskClient) -> ContractAnswer:
@@ -136,7 +98,6 @@ def _send_owner_calls_through_the_shell(call: ContractRequest, inbox_url: str, s
     return ContractAnswer(status=shell_response.status_code, body=shell_response.get_json(silent=True))
 
 
-@pytest.mark.timeout(_RUNNING_INBOX_TEST_TIMEOUT_SECONDS, func_only=False)
 @pytest.mark.parametrize("sequence", _CONTRACT_CASES.sequences, ids=lambda sequence: sequence.name)
 def test_the_inbox_app_answers_the_contract_case_with_the_owners_calls_through_the_route(
     sequence: ContractSequence, tmp_path: Path, broadcaster: WebSocketBroadcaster
@@ -145,7 +106,7 @@ def test_the_inbox_app_answers_the_contract_case_with_the_owners_calls_through_t
     data_directory.mkdir()
     if sequence.settings:
         (data_directory / SETTINGS_FILE_NAME).write_text(format_settings_toml(sequence.settings))
-    with _running_inbox_app(data_directory, tmp_path / "inbox-app.log") as inbox_url:
+    with _running_inbox_app(data_directory) as inbox_url:
         shell = shell_over_inbox(tmp_path / "shell", broadcaster, inbox_url).test_client()
 
         replay_sequence(
@@ -155,7 +116,6 @@ def test_the_inbox_app_answers_the_contract_case_with_the_owners_calls_through_t
         )
 
 
-@pytest.mark.timeout(_RUNNING_INBOX_TEST_TIMEOUT_SECONDS, func_only=False)
 def test_an_add_sent_through_the_route_is_refused_as_from_outside_the_workspace_and_adds_nothing(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
@@ -172,7 +132,7 @@ def test_an_add_sent_through_the_route_is_refused_as_from_outside_the_workspace_
     }
     data_directory = tmp_path / "inbox-data"
     data_directory.mkdir()
-    with _running_inbox_app(data_directory, tmp_path / "inbox-app.log") as inbox_url:
+    with _running_inbox_app(data_directory) as inbox_url:
         shell = shell_over_inbox(tmp_path / "shell", broadcaster, inbox_url).test_client()
 
         refused = shell.post(notifications_route_path("v1", "entries"), json=add, headers=identity_headers(_OWNER))
