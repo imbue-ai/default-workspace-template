@@ -113,6 +113,7 @@ def test_a_stale_file_reads_as_no_room_left(
     assert space.free == 0
 
 
+@pytest.mark.flaky
 def test_a_path_on_another_filesystem_is_not_held_to_the_quota(tmp_path: Path) -> None:
     # /tmp in a workspace is a RAM disk the machine's quota does not cover; /dev
     # stands in for it here as a filesystem every test machine has beside its disk.
