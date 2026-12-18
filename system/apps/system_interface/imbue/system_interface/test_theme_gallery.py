@@ -7,14 +7,12 @@ the app page laid under a live window shows through; and the desktop wears the w
 
 import shutil
 import threading
-from collections.abc import Callable
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Final
 
 import pytest
 from playwright.sync_api import Page
-from playwright.sync_api import Route
 from workspace_themes.contract import BUILTIN_THEMES_DIRECTORY
 
 from imbue.mngr.utils.polling import wait_for
@@ -162,10 +160,6 @@ _DRESSED_PROPERTIES: Final[tuple[str, ...]] = (
 )
 
 
-def _serve_built_kit_file(kit_file: str) -> Callable[[Route], None]:
-    return lambda route: route.fulfill(path=_STATIC_DIRECTORY / "_static" / kit_file)
-
-
 def _dress_of(page: Page, element_id: str) -> dict[str, str]:
     return page.evaluate(
         "([id, properties]) => Object.fromEntries("
@@ -186,9 +180,6 @@ def test_a_page_kit_page_dresses_its_bare_controls_as_their_parts_and_no_other_p
         f"{themed_shell}/kit-probe",
         lambda route: route.fulfill(status=200, content_type="text/html", body=_KIT_PROBE_PAGE),
     )
-    # The kit is the shell's build, which every plain app serves at /_static/ from its own origin; the shell does not.
-    for kit_file in ("workspace_theme.css", "workspace_theme.js"):
-        page.route(f"{themed_shell}/_static/{kit_file}", _serve_built_kit_file(kit_file))
     page.route(
         f"{themed_shell}/no-kit-probe",
         lambda route: route.fulfill(status=200, content_type="text/html", body=_NO_KIT_PROBE_PAGE),
