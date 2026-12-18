@@ -7994,27 +7994,23 @@ def test_a_send_mngr_refused_says_what_its_kind_means_with_mngrs_words_as_detail
 
 
 @pytest.mark.parametrize(
-    ("agent_id", "blocked_by", "expected_sentence"),
+    ("blocked_by", "expected_sentence"),
     [
         (
-            "agent-00000000000000000000000000000751",
             ClaudeInputBlocker.SUBAGENT_CONVERSATION_IN_VIEW,
             claude_input_blocked_sentence(ClaudeInputBlocker.SUBAGENT_CONVERSATION_IN_VIEW),
         ),
         # A dialog mngr could not recognise has nothing more specific to say than the generic sentence.
-        (
-            "agent-00000000000000000000000000000752",
-            ClaudeInputBlocker.UNRECOGNIZED,
-            "The agent is waiting on something in its terminal. Answer it there.",
-        ),
+        (ClaudeInputBlocker.UNRECOGNIZED, "The agent is waiting on something in its terminal. Answer it there."),
     ],
 )
 def test_a_send_refused_by_what_holds_the_input_says_what_holds_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, agent_id: str, blocked_by: str, expected_sentence: str | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked_by: str, expected_sentence: str | None
 ) -> None:
     """The generic "answer it there" is wrong where nothing waits for an answer: with a subagent's conversation on
     screen, the message would go to the subagent, and only switching back to main clears it."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    agent_id = "agent-00000000000000000000000000000751"
     messenger = RecordingMngrMessenger(
         succeeds=False, failure_reason="mngr's own words", failure_kind="input_blocked", failure_blocked_by=blocked_by
     )
