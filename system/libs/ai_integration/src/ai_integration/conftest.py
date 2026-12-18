@@ -1,7 +1,12 @@
 import os
+import re
+import shutil
 from pathlib import Path
+from typing import Final
 
 import pytest
+
+_QUOTED_VARIABLE_NAME: Final = re.compile(r'"([A-Z][A-Z0-9_]*)"')
 
 
 @pytest.fixture(autouse=True)
@@ -27,3 +32,23 @@ def stub_bin_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     bin_dir.mkdir()
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
     return bin_dir
+
+
+@pytest.fixture
+def installed_pi_credential_variables() -> frozenset[str]:
+    """Every variable the credential table of the ``pi`` on PATH names; the test skips where there is none."""
+    executable = shutil.which("pi")
+    if executable is None:
+        pytest.skip("pi not on PATH")
+    for directory in Path(executable).resolve().parents:
+        table = Path(
+            directory,
+            "node_modules",
+            "@earendil-works",
+            "pi-ai",
+            "dist",
+            "env-api-keys.js",
+        )
+        if table.is_file():
+            return frozenset(_QUOTED_VARIABLE_NAME.findall(table.read_text()))
+    pytest.skip("the pi on PATH has no credential table")

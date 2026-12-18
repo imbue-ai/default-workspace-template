@@ -161,11 +161,21 @@ def test_environment_binds_pi_to_the_account_and_strips_every_provider_credentia
         "LANG": "C.UTF-8",
         "ANTHROPIC_AUTH_TOKEN": "ambient",
         "ANTHROPIC_OAUTH_TOKEN": "ambient",
+        "ANTHROPIC_FEDERATION_RULE_ID": "ambient",
+        "ANTHROPIC_ORGANIZATION_ID": "ambient",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE": "/identity-token",
+        "ANTHROPIC_SERVICE_ACCOUNT_ID": "ambient",
+        "ANTHROPIC_WORKSPACE_ID": "ambient",
         "COPILOT_GITHUB_TOKEN": "ambient",
         "GOOGLE_APPLICATION_CREDENTIALS": "/adc.json",
         "GOOGLE_CLOUD_PROJECT": "project",
         "GOOGLE_CLOUD_LOCATION": "us-central1",
         "HF_TOKEN": "ambient",
+        "QWEN_TOKEN_PLAN_TEAM_API_KEY": "ambient",
+        "QWEN_TOKEN_PLAN_TEAM_CN_API_KEY": "ambient",
+        "QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY": "ambient",
+        "QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY": "ambient",
+        "TYPESAFE_API_KEY": "ambient",
         "MNGR_AGENT_STATE_DIR": "/agent/state",
         "AWS_PROFILE": "default",
         "AWS_SESSION_TOKEN": "ambient",
@@ -195,6 +205,17 @@ def test_environment_strips_the_key_variable_of_every_lane_provider(name: str) -
     environment = pi_environment(Path("/accounts/k1"), {name: "ambient-key"})
 
     assert name not in environment
+
+
+def test_environment_strips_every_credential_variable_the_installed_pi_names(
+    installed_pi_credential_variables: frozenset[str],
+) -> None:
+    base_environment = dict.fromkeys(installed_pi_credential_variables, "ambient")
+
+    environment = pi_environment(Path("/accounts/k1"), base_environment)
+
+    assert installed_pi_credential_variables
+    assert environment == {"PI_CODING_AGENT_DIR": "/accounts/k1"}
 
 
 def test_parse_returns_the_answer_usage_and_cost_of_a_single_message() -> None:

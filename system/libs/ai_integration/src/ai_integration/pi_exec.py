@@ -23,7 +23,7 @@ _ASSISTANT_ROLE: Final = "assistant"
 _TEXT_BLOCK: Final = "text"
 _FAILED_STOP_REASONS: Final = frozenset({"error", "aborted"})
 
-# The variables pi 0.87.1 and its bundled SDKs read for a call's key, endpoint, headers or billing account
+# The variables pi 0.87.1 and 1.10.0 and their bundled SDKs read for a call's key, endpoint, headers or billing account
 _CREDENTIAL_ENVIRONMENT_PREFIXES: Final = ("AWS_",)
 _CREDENTIAL_ENVIRONMENT_VARIABLES: Final = frozenset(
     {
@@ -32,7 +32,12 @@ _CREDENTIAL_ENVIRONMENT_VARIABLES: Final = frozenset(
         "ANTHROPIC_AUTH_TOKEN",
         "ANTHROPIC_BASE_URL",
         "ANTHROPIC_CUSTOM_HEADERS",
+        "ANTHROPIC_FEDERATION_RULE_ID",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE",
         "ANTHROPIC_OAUTH_TOKEN",
+        "ANTHROPIC_ORGANIZATION_ID",
+        "ANTHROPIC_SERVICE_ACCOUNT_ID",
+        "ANTHROPIC_WORKSPACE_ID",
         "ANT_LING_API_KEY",
         "AZURE_OPENAI_API_KEY",
         "BASETEN_API_KEY",
@@ -72,8 +77,13 @@ _CREDENTIAL_ENVIRONMENT_VARIABLES: Final = frozenset(
         "OPENROUTER_API_KEY",
         "QWEN_TOKEN_PLAN_API_KEY",
         "QWEN_TOKEN_PLAN_CN_API_KEY",
+        "QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY",
+        "QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY",
+        "QWEN_TOKEN_PLAN_TEAM_API_KEY",
+        "QWEN_TOKEN_PLAN_TEAM_CN_API_KEY",
         "RADIUS_API_KEY",
         "TOGETHER_API_KEY",
+        "TYPESAFE_API_KEY",
         "XAI_API_KEY",
         "XIAOMI_API_KEY",
         "XIAOMI_TOKEN_PLAN_AMS_API_KEY",
