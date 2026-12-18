@@ -1,7 +1,7 @@
 """The shell's notifications route against inboxes it really reaches over HTTP: the inbox app itself, served on a
 loopback port over a temporary data directory with every case of its contract replayed through the route, and a
-stand-in that hangs past the route's answer timeout. The route's behaviour against stand-ins answering at once is pinned by
-``workspace_notifications_route_test.py``."""
+stand-in that hangs past the route's answer timeout. The route's behaviour against stand-ins answering at once is
+pinned by ``workspace_notifications_route_test.py``."""
 
 import threading
 import time
@@ -33,8 +33,6 @@ from imbue.system_interface.shell.testing import shell_over_inbox
 from imbue.system_interface.testing import serve_app
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
 
-# How long the hung stand-in holds a call before it gives up, should a test fail before releasing it.
-_HUNG_INBOX_LIMIT_SECONDS: Final[float] = 30.0
 _OWNER: Final[RequestIdentity] = RequestIdentity(owner=True, user_id="user-owner-9c21", email="owner@example.com")
 
 
@@ -43,7 +41,7 @@ def test_the_route_gives_an_inbox_that_has_hung_ten_seconds_before_it_is_unavail
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
     released = threading.Event()
-    with serve_app(hung_inbox_app(released, _HUNG_INBOX_LIMIT_SECONDS)) as served:
+    with serve_app(hung_inbox_app(released)) as served:
         client = shell_over_inbox(tmp_path, broadcaster, served.http_url).test_client()
         started = time.monotonic()
         try:

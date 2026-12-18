@@ -32,8 +32,6 @@ from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
 
 _READ_OPERATION = "notifications.read"
 _WRITE_OPERATION = "notifications.write"
-# How long the hung stand-in holds a call before it gives up, should a test fail before releasing it.
-_HUNG_INBOX_LIMIT_SECONDS = 30.0
 _OWNER = RequestIdentity(owner=True, user_id="user-owner-9c21", email="owner@example.com")
 _OWNER_FROM_WEB_CLIENT = RequestIdentity(
     owner=True, user_id="user-owner-9c21", email="owner@example.com", is_from_web_client=True
@@ -234,7 +232,7 @@ def test_an_inbox_that_does_not_answer_in_time_is_unavailable(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
     released = threading.Event()
-    with serve_app(hung_inbox_app(released, _HUNG_INBOX_LIMIT_SECONDS)) as served:
+    with serve_app(hung_inbox_app(released)) as served:
         row = registry_row_toml("inbox", served.http_url, is_internal=True, is_system=True)
         entries = build_inventory(write_two_app_registry(tmp_path, row), broadcaster).entries()
         started = time.monotonic()

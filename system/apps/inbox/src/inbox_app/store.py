@@ -638,8 +638,8 @@ class InboxStore(MutableModel):
 
     def sweep(self) -> None:
         """Remove entries past retention, drop expired and excess reports (a dismissal becoming a removal), forget
-        removal records past their 7 days (raising the mark) and prune the adds older than 24 hours. The state
-        is written before any entry file is deleted."""
+        removal records older than ``REMOVAL_RECORD_RETENTION`` (raising the mark) and prune the adds older than
+        ``ADD_CAP_WINDOW``. The state is written before any entry file is deleted."""
         with self._lock:
             now = self.clock()
             settings = self.settings.current()

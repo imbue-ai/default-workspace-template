@@ -542,13 +542,18 @@ def shell_over_inbox(
     return shell_application(tmp_path, inventory, broadcaster, is_preview=is_preview)
 
 
-def hung_inbox_app(released: threading.Event, release_limit_seconds: float) -> Flask:
+# How long the hung stand-in holds a call at most. Past the route's 10-second answer timeout, and short of a test's
+# own limit, so a route that stopped timing out fails that test on its answer rather than on the test's limit.
+HUNG_INBOX_RELEASE_LIMIT_SECONDS: Final[float] = 20.0
+
+
+def hung_inbox_app(released: threading.Event) -> Flask:
     """A stand-in for an inbox app that has hung: it takes the connection and answers nothing until ``released``,
-    or until ``release_limit_seconds`` pass should a test fail before releasing it."""
+    or until ``HUNG_INBOX_RELEASE_LIMIT_SECONDS`` pass should a test fail before releasing it."""
     app = Flask("hung-inbox")
 
     def hang(rest: str) -> tuple[str, int, dict[str, str]]:
-        released.wait(timeout=release_limit_seconds)
+        released.wait(timeout=HUNG_INBOX_RELEASE_LIMIT_SECONDS)
         return "{}", 200, {"Content-Type": "application/json"}
 
     app.add_url_rule("/api/notifications/<path:rest>", view_func=hang, methods=["GET"], endpoint="hang")

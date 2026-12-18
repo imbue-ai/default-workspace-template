@@ -1,6 +1,7 @@
 import errno
 import json
 import threading
+import tomllib
 from datetime import timedelta
 from pathlib import Path
 from typing import Final
@@ -17,7 +18,11 @@ from imbue.app_sdk.app_testing import assert_request_guard_refuses_unknown_prove
 from imbue.app_sdk.identity import IDENTITY_HEADER
 from inbox_app.contract_cases import CallIdentity
 from inbox_app.contract_cases import IDENTITY_HEADER_VALUE_BY_IDENTITY
+from inbox_app.server import DATA_DIR_ENV_VAR
+from inbox_app.server import DEFAULT_DATA_DIR
+from inbox_app.server import HOST_ENV_VAR
 from inbox_app.server import InboxSweeper
+from inbox_app.server import PORT_ENV_VAR
 from inbox_app.server import bind_then_start_sweeping
 from inbox_app.server import create_app
 from inbox_app.store import InboxStorageError
@@ -589,3 +594,11 @@ def test_an_unreadable_identity_header_is_the_request_guards_400(client: FlaskCl
     ):
         assert response.status_code == 400, response.data
     assert client.get(ENTRIES_PATH).get_json()["entries"] == []
+
+
+def test_the_manifest_previews_the_app_through_the_variables_it_reads() -> None:
+    manifest = tomllib.loads((Path(__file__).resolve().parents[2] / "app.toml").read_text())
+    preview = manifest["preview"]
+
+    assert preview["env"] == {PORT_ENV_VAR: "{port:main}", HOST_ENV_VAR: "{host}", DATA_DIR_ENV_VAR: "{copy:data}"}
+    assert preview["copies"] == {"data": str(DEFAULT_DATA_DIR)}

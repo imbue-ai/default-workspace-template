@@ -76,9 +76,14 @@ from inbox_app.values import read_list_query
 from inbox_app.values import read_notification_id
 from inbox_app.values import read_notification_ids
 
-HOST: Final[str] = os.environ.get("INBOX_APP_HOST", "127.0.0.1")
-PORT: Final[int] = int(os.environ.get("INBOX_APP_PORT", "8020"))
-DATA_DIR: Final[Path] = Path(os.environ.get("INBOX_DATA_DIR", "data/.apps/inbox"))
+# The variables a preview sets, as the app's manifest names them under [preview] env.
+HOST_ENV_VAR: Final[str] = "INBOX_APP_HOST"
+PORT_ENV_VAR: Final[str] = "INBOX_APP_PORT"
+DATA_DIR_ENV_VAR: Final[str] = "INBOX_DATA_DIR"
+DEFAULT_DATA_DIR: Final[Path] = Path("data/.apps/inbox")
+HOST: Final[str] = os.environ.get(HOST_ENV_VAR, "127.0.0.1")
+PORT: Final[int] = int(os.environ.get(PORT_ENV_VAR, "8020"))
+DATA_DIR: Final[Path] = Path(os.environ.get(DATA_DIR_ENV_VAR, str(DEFAULT_DATA_DIR)))
 SETTINGS_FILE_NAME: Final[str] = "settings.toml"
 SWEEP_INTERVAL_SECONDS: Final[float] = 3600
 

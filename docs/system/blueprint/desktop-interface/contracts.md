@@ -384,7 +384,7 @@ The routes under `/api/workspace/` are for a client outside the workspace (the I
 
 `GET /api/workspace/status` answers `{"schema": 1, "template_ref", "operations": [...], "compatibility": 1, "initial_data": {...}}`: the version of the checkout (the ref its newest `update-self` merge names, or its nearest `minds-v*` tag when there is no such merge or the tag is a newer release, else empty), the name of every operation the shell has a route for, the template's compatibility number, and how the workspace's initial data stands.
 A client asks before the first operation it sends a workspace and calls a route only for an operation named there, so a workspace whose shell names fewer is still served by the client's older path.
-A preview shell names none, and answers every route that changes the workspace `403` with the code `PREVIEW`: it serves a copy, and cannot change the live workspace. It refuses the notification inbox's reads the same way, since they would reach the live inbox app.
+A preview shell names none, and answers every route that changes the workspace `403` with the code `PREVIEW`: it serves a copy, and cannot change the live workspace. It also answers the notification inbox's routes, reads included, `403` with `PREVIEW`, since every one of them would reach the live inbox app.
 
 `compatibility` is one whole number the template holds in one place (`WORKSPACE_COMPATIBILITY` in `workspace_api_models.py`), and a status without it means 1.
 It is raised only by a change a client built before it could not work with: a route that changes in a way the frozen descriptions forbid, a format a client's own programs write, or a page the embed contract cannot carry.
