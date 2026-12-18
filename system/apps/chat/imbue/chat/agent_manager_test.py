@@ -9055,6 +9055,7 @@ def test_a_retired_member_still_reported_running_after_its_stop_is_stopped_again
     ("state", "is_secondary", "is_stopped"),
     [
         (AgentLifecycleState.WAITING, False, True),
+        (AgentLifecycleState.STARTING, False, False),
         (AgentLifecycleState.UNKNOWN, False, False),
         (AgentLifecycleState.WAITING, True, False),
     ],
@@ -9066,8 +9067,8 @@ def test_the_first_snapshot_stops_a_retired_member_reading_running_from_the_live
     is_secondary: bool,
     is_stopped: bool,
 ) -> None:
-    """A member that reads UNKNOWN could not be observed, which says nothing of it running, so it is left alone; a
-    preview leaves the stop to the live chat."""
+    """A member still being created (STARTING) or one that could not be observed (UNKNOWN) is not read as running,
+    so it is left alone; a preview leaves the stop to the live chat."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, _store, first, second = _recorded_chat(broadcaster, mngr_binary=mngr_binary, is_secondary=is_secondary)
     archived_name = f"archived-1-Chat-1-{first}"

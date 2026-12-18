@@ -9008,8 +9008,8 @@ class AgentManager:
         moved on (a handoff's stop that never landed, or one revived since).
 
         Every agent a full snapshot lists is checked, so a leak from before a restart is found, and otherwise the
-        agent the event reports, so a stop that failed is tried again. UNKNOWN is no evidence of running. A secondary
-        leaves it to the live chat.
+        agent the event reports, so a stop that failed is tried again. Neither STARTING nor UNKNOWN is evidence of
+        running. A secondary leaves it to the live chat.
         """
         if self._is_secondary:
             return
