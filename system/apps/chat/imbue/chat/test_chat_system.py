@@ -64,7 +64,8 @@ def _running_observer(
 
 def _observe_processes() -> str:
     """Every ``mngr observe`` process on the machine, for a failure to name what still holds the lock."""
-    listing = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, timeout=10).stdout
+    # -ww: ps otherwise cuts each line to the COLUMNS=80 that pytest's readline import exports.
+    listing = subprocess.run(["ps", "-ww", "-eo", "pid=,args="], capture_output=True, text=True, timeout=10).stdout
     return "\n".join(line.strip() for line in listing.splitlines() if "mngr observe" in line)
 
 
