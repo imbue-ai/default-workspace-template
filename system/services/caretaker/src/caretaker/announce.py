@@ -12,6 +12,7 @@ from typing import Final
 from loguru import logger
 
 from app_manifest.primitives import AppName
+from notification_sender.outbox_client import OutboxClientInterface
 from routines.notifications import post_agent_notification
 from workspace_layout.agent_identity import AGENT_REQUESTER_APP_NAME
 from workspace_layout.client import ShellLayoutClient
@@ -50,7 +51,8 @@ def show_chat(chat_id: str) -> bool:
     return True
 
 
-def announce_question(chat_id: str, environ: Mapping[str, str]) -> None:
-    """Show the chat and notify the user, filed under the chat, that the Caretaker has a question for them."""
+def announce_question(chat_id: str, environ: Mapping[str, str], outbox: OutboxClientInterface | None = None) -> None:
+    """Show the chat and notify the user, filed under the chat, that the Caretaker has a question for them.
+    ``outbox`` is where the inbox copy goes; None for the workspace's outbox service."""
     show_chat(chat_id)
-    post_agent_notification(environ, chat_id, None, QUESTION_NOTIFICATION, None)
+    post_agent_notification(environ, chat_id, chat_id, None, QUESTION_NOTIFICATION, None, outbox)

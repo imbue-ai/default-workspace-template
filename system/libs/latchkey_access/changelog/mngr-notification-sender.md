@@ -1,0 +1,1 @@
+The README's list of the places that spell the latchkey gateway's environment and header names by hand includes `system/libs/notification_sender`, which stays stdlib-only so the notify skill's script can import it, and the routines runner, which now posts through it, no longer counts among `gateway.py`'s users.

@@ -53,6 +53,13 @@ workspace's desktop reads those files live, and they name browsers and chats
 that do not exist here, so the lead offers to lay the desktops out again
 through the desktop itself, once the branch is merged.
 
+**The undelivered notifications.** `data/system/notification_outbox/` holds the
+notifications the old workspace had not yet delivered to its inbox app. They
+name the old workspace's chats, which a migration recreates under new ids, and
+if the old workspace keeps running its own sender delivers them to its own
+inbox, so a carried copy would also appear in this workspace's inbox. This
+workspace starts with an empty outbox.
+
 **What the old workspace's agents kept of their own runs.**
 
 - The scratch of the update and migration flows (`data/.tasks/update-self/`,

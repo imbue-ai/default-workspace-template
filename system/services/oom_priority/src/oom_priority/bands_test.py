@@ -56,6 +56,7 @@ _BUILTIN_SERVICE_ORDER = (
     "github-sync",
     "host-backup",
     "backup_setup",
+    "notification_outbox",
     "cron",
     "screen",
     "files",

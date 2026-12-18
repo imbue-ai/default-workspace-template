@@ -1,16 +1,28 @@
-"""Tests for the notify-user skill's script: what it posts, who it says is watching, and that every failure is
-reported."""
+"""Tests for the notify-user skill's script: what it sends to the desktop and the inbox, who it says is watching, and
+that every failure is reported."""
 
 from __future__ import annotations
 
 import json
 import socket
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from notification_sender.outbox_client import (
+    DEFAULT_SOCKET_PATH,
+    InboxOutcome,
+    OutboxRoute,
+)
+from notification_sender.testing import (
+    RecordedPost,
+    RecordingHttpClient,
+    RecordingOutboxClient,
+)
 
 from notify_user_skill import notify_user
 
@@ -29,10 +41,7 @@ _DESKTOP_WARNING = (
     "notify-user: could not show the notification on the workspace's desktop ("
 )
 
-
-def _is_to_the_app(url: str) -> bool:
-    """Whether a POST goes to the Imbue Studio app through the gateway, rather than to the chat app."""
-    return "/minds-api-proxy/" in url
+_APP_ROUTE = "/minds-api-proxy/"
 
 
 @pytest.fixture
@@ -55,88 +64,303 @@ def _watchers_answer(*instance_ids: str) -> tuple[int | None, str]:
     return 200, json.dumps({"watched_by": list(instance_ids)})
 
 
-class _RecordingHttp(notify_user.HttpClient):
-    """Records the app's POST, the chat app's desktop POST, and the watcher question, and answers each with a
-    caller-supplied result."""
+def _http(
+    app: tuple[int | None, str] = (200, '{"ok": true}'),
+    watchers: tuple[int | None, str] = (200, '{"watched_by": []}'),
+    bubble: tuple[int | None, str] = (200, '{"status": "ok"}'),
+) -> RecordingHttpClient:
+    """Answers the app's POST, the chat app's desktop bubble POST and its watcher question as given."""
+    return RecordingHttpClient(
+        post_answer=bubble,
+        get_answer=watchers,
+        answers_by_url_part={_APP_ROUTE: app},
+    )
 
-    def __init__(
-        self,
-        status: int | None,
-        text: str = "",
-        watchers: tuple[int | None, str] = (200, '{"watched_by": []}'),
-        desktop: tuple[int | None, str] = (200, '{"status": "ok"}'),
-    ) -> None:
-        self._status = status
-        self._text = text
-        self._watchers = watchers
-        self._desktop = desktop
-        self.posts: list[tuple[str, dict, dict]] = []
-        self.desktop_posts: list[tuple[str, dict, float]] = []
-        self.gets: list[tuple[str, float]] = []
 
-    def post_json(
-        self, url: str, payload: dict, headers: dict, timeout: float
-    ) -> tuple[int | None, str]:
-        if not _is_to_the_app(url):
-            self.desktop_posts.append((url, payload, timeout))
-            return self._desktop
-        self.posts.append((url, payload, headers))
-        return self._status, self._text
+def _app_posts(http: RecordingHttpClient) -> list[RecordedPost]:
+    """The POSTs to the Imbue Studio app through the gateway."""
+    return [post for post in http.posts if _APP_ROUTE in post.url]
 
-    def get(self, url: str, timeout: float) -> tuple[int | None, str]:
-        self.gets.append((url, timeout))
-        return self._watchers
+
+def _bubble_posts(http: RecordingHttpClient) -> list[RecordedPost]:
+    """The POSTs to the chat app, which shows the bubble over the agent."""
+    return [post for post in http.posts if _APP_ROUTE not in post.url]
+
+
+def _last_line(text: str) -> str:
+    return text.rstrip("\n").splitlines()[-1]
+
+
+def _inbox_body(outbox: RecordingOutboxClient) -> dict[str, object]:
+    (delivery,) = outbox.deliveries
+    assert delivery.route is OutboxRoute.NOTIFICATIONS
+    return dict(delivery.body)
+
+
+def test_main_reports_a_notification_the_desktop_and_the_inbox_took(
+    environ: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    http = _http()
+    outbox = RecordingOutboxClient(InboxOutcome.ACCEPTED)
+
+    exit_code = notify_user.main(["Done."], http=http, outbox=outbox, environ=environ)
+
+    assert exit_code == 0
+    assert capsys.readouterr().err == "notify-user: notification sent.\n"
+
+
+def test_main_reports_success_when_only_the_inbox_took_it_and_names_the_apps_refusal(
+    environ: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Breaks: an app refusing every notification goes unnoticed while the inbox takes them.
+    http = _http(app=(403, '{"detail": "forbidden"}'))
+    outbox = RecordingOutboxClient(InboxOutcome.ACCEPTED)
+
+    exit_code = notify_user.main(["Done."], http=http, outbox=outbox, environ=environ)
+
+    assert exit_code == 0
+    lines = capsys.readouterr().err.splitlines()
+    assert [line for line in lines if "403" in line] == lines[:1]
+    assert 'the Imbue Studio app answered 403 ({"detail": "forbidden"})' in lines[0]
+    # Breaks: the agent tells the user about a refusal that cost them nothing.
+    assert lines[0].endswith(notify_user._DO_NOT_MENTION_SENT)
+    assert notify_user._DO_NOT_MENTION not in lines[0]
+    assert lines[1:] == ["notify-user: notification sent."]
+
+
+def test_main_reports_success_when_only_the_desktop_took_it(
+    environ: dict[str, str],
+) -> None:
+    http = _http(app=(200, '{"ok": true}'))
+    outbox = RecordingOutboxClient(InboxOutcome.NOT_SENT)
+
+    assert notify_user.main(["Done."], http=http, outbox=outbox, environ=environ) == 0
+
+
+def test_main_fails_when_the_desktop_is_unreachable_and_the_inbox_only_queued_it(
+    environ: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    http = _http(app=(None, "connection refused"))
+    outbox = RecordingOutboxClient(InboxOutcome.QUEUED)
+
+    exit_code = notify_user.main(["Done."], http=http, outbox=outbox, environ=environ)
+
+    assert exit_code == 1
+    stderr = capsys.readouterr().err
+    assert "notification sent" not in stderr
+    assert "the Imbue Studio app was unreachable (connection refused)" in stderr
+    assert _last_line(stderr).endswith(notify_user._DO_NOT_MENTION)
+
+
+def test_main_fails_naming_what_the_app_answered_when_the_inbox_only_queued_it(
+    environ: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Breaks: a gateway refusing the agent cannot be told apart from an app that is down.
+    answer = '{"detail": "upstream failed"}' + "x" * 250
+    http = _http(app=(502, answer))
+    outbox = RecordingOutboxClient(InboxOutcome.QUEUED)
+
+    exit_code = notify_user.main(["Done."], http=http, outbox=outbox, environ=environ)
+
+    assert exit_code == 1
+    stderr = capsys.readouterr().err
+    assert f"the Imbue Studio app answered 502 ({answer[:200]})" in stderr
+    assert "the notification inbox only queued it" in stderr
+    assert _last_line(stderr).endswith(notify_user._DO_NOT_MENTION)
+
+
+def test_main_fails_naming_the_apps_refusal_when_the_app_refused_and_the_inbox_sent_nothing(
+    environ: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Breaks: a gateway refusing the agent is reported as "both unavailable", as if the env were missing.
+    http = _http(app=(403, '{"detail": "forbidden"}'))
+    outbox = RecordingOutboxClient(InboxOutcome.NOT_SENT)
+
+    exit_code = notify_user.main(["Done."], http=http, outbox=outbox, environ=environ)
+
+    assert exit_code == 1
+    stderr = capsys.readouterr().err
+    assert 'the Imbue Studio app answered 403 ({"detail": "forbidden"})' in stderr
+    assert "the notification inbox was unavailable" in stderr
+    assert "both unavailable" not in stderr
+    assert _last_line(stderr).endswith(notify_user._DO_NOT_MENTION)
+
+
+def test_main_succeeds_through_the_inbox_alone_without_the_gateway_env(
+    environ: dict[str, str],
+) -> None:
+    http = _http()
+    outbox = RecordingOutboxClient(InboxOutcome.ACCEPTED)
+    for key in ("LATCHKEY_GATEWAY", "LATCHKEY_GATEWAY_PASSWORD"):
+        del environ[key]
+
+    exit_code = notify_user.main(["Done."], http=http, outbox=outbox, environ=environ)
+
+    assert exit_code == 0
+    assert _app_posts(http) == []
+    assert len(outbox.deliveries) == 1
+
+
+def test_main_fails_naming_both_when_neither_the_app_nor_the_inbox_took_it(
+    environ: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    http = _http()
+    outbox = RecordingOutboxClient(InboxOutcome.NOT_SENT)
+    del environ["LATCHKEY_GATEWAY"]
+
+    exit_code = notify_user.main(["Done."], http=http, outbox=outbox, environ=environ)
+
+    assert exit_code == 1
+    stderr = capsys.readouterr().err
+    assert (
+        "the Imbue Studio app and the notification inbox were both unavailable"
+        in stderr
+    )
+    assert _last_line(stderr).endswith(notify_user._DO_NOT_MENTION)
+
+
+def test_a_missing_agent_id_leaves_only_the_inbox_and_says_so_on_failure(
+    environ: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    http = _http()
+    outbox = RecordingOutboxClient(InboxOutcome.NOT_SENT)
+    del environ["MNGR_AGENT_ID"]
+
+    is_sent = notify_user.notify(
+        "Done.", None, http=http, outbox=outbox, environ=environ
+    )
+
+    assert is_sent is False
+    assert _app_posts(http) == []
+    stderr = capsys.readouterr().err
+    assert "MNGR_AGENT_ID" in stderr
+    assert _last_line(stderr).endswith(notify_user._DO_NOT_MENTION)
+
+
+def test_an_empty_message_sends_nothing_and_fails(
+    environ: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    http = _http()
+    outbox = RecordingOutboxClient()
+
+    exit_code = notify_user.main(["   "], http=http, outbox=outbox, environ=environ)
+
+    assert exit_code == 1
+    assert http.posts == [] and http.gets == []
+    assert outbox.deliveries == ()
+    assert (
+        capsys.readouterr().err
+        == "notify-user: the message is empty; nothing was sent.\n"
+    )
 
 
 def test_posts_to_the_runtime_agents_route(environ: dict[str, str]) -> None:
-    http = _RecordingHttp(200, '{"ok": true}')
+    http = _http()
+    outbox = RecordingOutboxClient()
 
-    is_accepted = notify_user.notify(
-        "The build is green.", None, http=http, environ=environ
+    is_sent = notify_user.notify(
+        "The build is green.", None, http=http, outbox=outbox, environ=environ
     )
 
-    assert is_accepted is True
-    ((url, payload, headers),) = http.posts
+    assert is_sent is True
+    (post,) = _app_posts(http)
     assert (
-        url
+        post.url
         == "http://gateway.invalid:1234/minds-api-proxy/api/v1/agents/agent-self/notifications"
     )
-    assert payload["message"] == "The build is green."
-    assert headers["X-Latchkey-Gateway-Password"] == "pw"
-    assert "X-Latchkey-Gateway-Permissions-Override" not in headers
+    assert post.payload["message"] == "The build is green."
+    assert post.headers["X-Latchkey-Gateway-Password"] == "pw"
+    assert "X-Latchkey-Gateway-Permissions-Override" not in post.headers
 
 
-def test_says_which_pages_are_watching_the_chat(
+def test_says_which_pages_are_watching_the_chat_to_the_desktop_and_the_inbox(
     environ: dict[str, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    http = _RecordingHttp(200, watchers=_watchers_answer("page-a", "page-b"))
+    http = _http(watchers=_watchers_answer("p1"))
+    outbox = RecordingOutboxClient()
 
-    assert notify_user.notify("Done.", None, http=http, environ=environ) is True
+    notify_user.notify("Done.", None, http=http, outbox=outbox, environ=environ)
 
-    assert http.gets == [(f"{_CHAT_APP_URL}/api/chats/agent-chat/watchers", 2.0)]
-    ((_url, payload, _headers),) = http.posts
-    assert payload == {"message": "Done.", "watched_by": ["page-a", "page-b"]}
+    assert [(get.url, get.timeout) for get in http.gets] == [
+        (f"{_CHAT_APP_URL}/api/chats/agent-chat/watchers", 2.0)
+    ]
+    (post,) = _app_posts(http)
+    assert post.payload["watched_by"] == ["p1"]
+    assert _inbox_body(outbox)["is_watched"] is True
     assert _WATCH_WARNING not in capsys.readouterr().err
 
 
 def test_says_nobody_is_watching_when_nobody_is(environ: dict[str, str]) -> None:
-    http = _RecordingHttp(200, watchers=_watchers_answer())
+    http = _http(watchers=_watchers_answer())
+    outbox = RecordingOutboxClient()
 
-    notify_user.notify("Done.", None, http=http, environ=environ)
+    notify_user.notify("Done.", None, http=http, outbox=outbox, environ=environ)
 
-    ((_url, payload, _headers),) = http.posts
-    assert payload == {"message": "Done.", "watched_by": []}
+    (post,) = _app_posts(http)
+    assert "watched_by" not in post.payload
+    assert _inbox_body(outbox)["is_watched"] is False
 
 
-def test_asks_about_the_agents_own_chat_when_it_has_no_chat_id(
+def test_the_desktop_and_the_inbox_get_the_same_notification_id(
     environ: dict[str, str],
 ) -> None:
-    http = _RecordingHttp(200)
+    http = _http()
+    outbox = RecordingOutboxClient()
+
+    notify_user.notify("Done.", None, http=http, outbox=outbox, environ=environ)
+
+    (post,) = _app_posts(http)
+    assert post.payload["notification_id"] == _inbox_body(outbox)["notification_id"]
+    assert str(post.payload["notification_id"]).startswith("msg-")
+
+
+def test_carries_the_title_to_the_desktop_the_bubble_and_the_inbox(
+    environ: dict[str, str],
+) -> None:
+    http = _http()
+    outbox = RecordingOutboxClient()
+
+    notify_user.notify(
+        "  All tests passed. ", " T ", http=http, outbox=outbox, environ=environ
+    )
+
+    (post,) = _app_posts(http)
+    assert post.payload["title"] == "T"
+    assert post.payload["message"] == "All tests passed."
+    assert _inbox_body(outbox)["title"] == "T"
+    assert _inbox_body(outbox)["message"] == "All tests passed."
+    assert [bubble.payload for bubble in _bubble_posts(http)] == [
+        {"message": "All tests passed.", "title": "T"}
+    ]
+
+
+def test_the_inbox_chat_id_is_the_agents_own_when_it_has_no_chat_id(
+    environ: dict[str, str],
+) -> None:
+    http = _http()
+    outbox = RecordingOutboxClient()
+    environ["MNGR_AGENT_ID"] = "agent-x1"
     del environ["MINDS_CHAT_ID"]
 
-    notify_user.notify("Done.", None, http=http, environ=environ)
+    notify_user.notify("Done.", None, http=http, outbox=outbox, environ=environ)
 
-    assert http.gets == [(f"{_CHAT_APP_URL}/api/chats/agent-self/watchers", 2.0)]
+    assert _inbox_body(outbox)["chat_id"] == "agent-x1"
+    assert [get.url for get in http.gets] == [
+        f"{_CHAT_APP_URL}/api/chats/agent-x1/watchers"
+    ]
+
+
+def test_forwards_the_permissions_override_when_present(
+    environ: dict[str, str],
+) -> None:
+    http = _http()
+    outbox = RecordingOutboxClient()
+    environ = {**environ, "LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE": "jwt"}
+
+    notify_user.notify("Done.", None, http=http, outbox=outbox, environ=environ)
+
+    (post,) = _app_posts(http)
+    assert post.headers["X-Latchkey-Gateway-Permissions-Override"] == "jwt"
 
 
 @pytest.mark.parametrize(
@@ -157,13 +381,17 @@ def test_sends_anyway_with_a_warning_when_the_watchers_are_unknown(
     environ: dict[str, str],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    http = _RecordingHttp(200, watchers=watchers)
+    http = _http(watchers=watchers)
+    outbox = RecordingOutboxClient()
 
-    is_accepted = notify_user.notify("Done.", None, http=http, environ=environ)
+    is_sent = notify_user.notify(
+        "Done.", None, http=http, outbox=outbox, environ=environ
+    )
 
-    assert is_accepted is True
-    ((_url, payload, _headers),) = http.posts
-    assert payload == {"message": "Done."}
+    assert is_sent is True
+    (post,) = _app_posts(http)
+    assert "watched_by" not in post.payload
+    assert _inbox_body(outbox)["is_watched"] is False
     assert (
         f"{_WATCH_WARNING}{expected_reason}); sending anyway" in capsys.readouterr().err
     )
@@ -197,7 +425,7 @@ class _RecordingPostHttp(notify_user.HttpClient):
     def post_json(
         self, url: str, payload: dict, headers: dict, timeout: float
     ) -> tuple[int | None, str]:
-        if not _is_to_the_app(url):
+        if _APP_ROUTE not in url:
             return super().post_json(url, payload, headers, timeout)
         self.posts.append(payload)
         return 200, '{"ok": true}'
@@ -209,11 +437,17 @@ def test_a_chat_app_that_never_answers_delays_the_notification_by_the_chat_app_t
     http = _RecordingPostHttp()
     started = time.monotonic()
 
-    is_accepted = notify_user.notify("Done.", None, http=http, environ=silent_chat_app)
+    is_sent = notify_user.notify(
+        "Done.",
+        None,
+        http=http,
+        outbox=RecordingOutboxClient(),
+        environ=silent_chat_app,
+    )
 
     elapsed = time.monotonic() - started
-    assert is_accepted is True
-    assert http.posts == [{"message": "Done."}]
+    assert is_sent is True
+    assert [post["message"] for post in http.posts] == ["Done."]
     assert 3.5 < elapsed < 8.0
     stderr = capsys.readouterr().err
     assert _WATCH_WARNING in stderr
@@ -254,10 +488,16 @@ def test_a_garbled_watcher_answer_still_sends_the_notification(
 ) -> None:
     http = _RecordingPostHttp()
 
-    is_accepted = notify_user.notify("Done.", None, http=http, environ=garbled_chat_app)
+    is_sent = notify_user.notify(
+        "Done.",
+        None,
+        http=http,
+        outbox=RecordingOutboxClient(),
+        environ=garbled_chat_app,
+    )
 
-    assert is_accepted is True
-    assert http.posts == [{"message": "Done."}]
+    assert is_sent is True
+    assert [post["message"] for post in http.posts] == ["Done."]
     stderr = capsys.readouterr().err
     assert f"{_DESKTOP_WARNING}the chat app did not answer: " in stderr
     assert f"{_WATCH_WARNING}the chat app did not answer: " in stderr
@@ -266,16 +506,17 @@ def test_a_garbled_watcher_answer_still_sends_the_notification(
 def test_shows_the_notification_on_the_workspaces_desktop_through_the_chat_app(
     environ: dict[str, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    http = _RecordingHttp(200)
+    http = _http()
 
-    assert (
-        notify_user.notify(
-            "  All tests passed. ", " Test run ", http=http, environ=environ
-        )
-        is True
+    notify_user.notify(
+        "  All tests passed. ",
+        " Test run ",
+        http=http,
+        outbox=RecordingOutboxClient(),
+        environ=environ,
     )
 
-    assert http.desktop_posts == [
+    assert [(post.url, post.payload, post.timeout) for post in _bubble_posts(http)] == [
         (
             f"{_CHAT_APP_URL}/api/chats/agent-chat/notification",
             {"message": "All tests passed.", "title": "Test run"},
@@ -286,7 +527,7 @@ def test_shows_the_notification_on_the_workspaces_desktop_through_the_chat_app(
 
 
 @pytest.mark.parametrize(
-    ("desktop", "expected_reason"),
+    ("bubble", "expected_reason"),
     [
         (
             (None, "connection refused"),
@@ -296,110 +537,79 @@ def test_shows_the_notification_on_the_workspaces_desktop_through_the_chat_app(
     ],
 )
 def test_a_desktop_the_chat_app_cannot_show_it_on_is_a_warning_and_the_notification_still_goes_out(
-    desktop: tuple[int | None, str],
+    bubble: tuple[int | None, str],
     expected_reason: str,
     environ: dict[str, str],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    http = _RecordingHttp(200, desktop=desktop)
+    http = _http(bubble=bubble)
 
-    is_accepted = notify_user.notify("Done.", None, http=http, environ=environ)
+    is_sent = notify_user.notify(
+        "Done.", None, http=http, outbox=RecordingOutboxClient(), environ=environ
+    )
 
-    assert is_accepted is True
-    assert len(http.posts) == 1
+    assert is_sent is True
+    assert len(_app_posts(http)) == 1
     assert f"{_DESKTOP_WARNING}{expected_reason})" in capsys.readouterr().err
 
 
-def test_shows_the_notification_on_the_desktop_even_when_the_app_cannot_be_reached(
+def test_shows_the_bubble_even_when_the_app_cannot_be_reached(
     environ: dict[str, str],
 ) -> None:
-    http = _RecordingHttp(200)
+    http = _http()
     del environ["LATCHKEY_GATEWAY"]
 
-    is_accepted = notify_user.notify("Done.", None, http=http, environ=environ)
+    notify_user.notify(
+        "Done.", None, http=http, outbox=RecordingOutboxClient(), environ=environ
+    )
 
-    assert is_accepted is False
-    assert http.posts == []
-    assert [url for url, _payload, _timeout in http.desktop_posts] == [
+    assert [post.url for post in _bubble_posts(http)] == [
         f"{_CHAT_APP_URL}/api/chats/agent-chat/notification"
     ]
 
 
-def test_carries_the_optional_title_and_the_permissions_override_when_present(
-    environ: dict[str, str],
-) -> None:
-    http = _RecordingHttp(200)
-    environ = {**environ, "LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE": "jwt"}
-
-    notify_user.notify("All tests passed.", "Test run", http=http, environ=environ)
-
-    ((_url, payload, headers),) = http.posts
-    assert payload == {
-        "message": "All tests passed.",
-        "title": "Test run",
-        "watched_by": [],
-    }
-    assert headers["X-Latchkey-Gateway-Permissions-Override"] == "jwt"
-
-
-@pytest.mark.parametrize(
-    ("status", "text", "expected_fragment"),
-    [
-        (None, "connection refused", "unreachable"),
-        (403, '{"error": "not permitted"}', "answered 403"),
-        (501, '{"error": "Notification feed not configured"}', "answered 501"),
-    ],
-)
-def test_reports_an_unreachable_or_refusing_app_and_fails(
-    status: int | None,
-    text: str,
-    expected_fragment: str,
-    environ: dict[str, str],
+def test_with_no_env_at_all_it_warns_about_the_bubble_and_reports_both_unavailable(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    http = _RecordingHttp(status, text)
+    http = _http()
+    outbox = RecordingOutboxClient(InboxOutcome.NOT_SENT)
 
-    is_accepted = notify_user.notify("Done.", None, http=http, environ=environ)
+    is_sent = notify_user.notify("Done.", None, http=http, outbox=outbox, environ={})
 
-    assert is_accepted is False
-    stderr = capsys.readouterr().err
-    assert expected_fragment in stderr
-    assert "did not go out" in stderr
-
-
-def test_reports_a_missing_gateway_env_without_posting(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    http = _RecordingHttp(200)
-
-    is_accepted = notify_user.notify("Done.", None, http=http, environ={})
-
-    assert is_accepted is False
-    assert http.posts == [] and http.desktop_posts == []
-    stderr = capsys.readouterr().err
-    assert "did not go out" in stderr
-    assert f"{_DESKTOP_WARNING}MINDS_CHAT_ID is not set)" in stderr
-
-
-def test_requires_a_runtime_agent_id(capsys: pytest.CaptureFixture[str]) -> None:
-    http = _RecordingHttp(200)
-    environ = {
-        "LATCHKEY_GATEWAY": "http://gateway.invalid",
-        "LATCHKEY_GATEWAY_PASSWORD": "pw",
-    }
-
-    is_accepted = notify_user.notify("Done.", None, http=http, environ=environ)
-
-    assert is_accepted is False
+    assert is_sent is False
     assert http.posts == []
     stderr = capsys.readouterr().err
-    assert "MNGR_AGENT_ID is not set" in stderr
-    assert "did not go out" in stderr
+    assert f"{_DESKTOP_WARNING}MINDS_CHAT_ID is not set)" in stderr
+    assert "were both unavailable" in stderr
 
 
-def test_main_exit_code_follows_acceptance(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key, value in _GATEWAY_ENV.items():
-        monkeypatch.setenv(key, value)
-    monkeypatch.setenv("LATCHKEY_GATEWAY", "http://127.0.0.1:1")  # nothing listens here
+def test_the_script_starts_under_a_bare_interpreter() -> None:
+    script = Path(notify_user.__file__)
 
-    assert notify_user.main(["Done."]) == 1
+    # -I and -S leave out PYTHONPATH and site-packages, so only the script's own sys.path edit can find the library.
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", str(script), "--help"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "--title" in result.stdout
+
+
+def test_the_module_never_names_the_secrets_folder() -> None:
+    assert "data/.secrets" not in Path(notify_user.__file__).read_text()
+
+
+def test_the_default_outbox_client_targets_the_outbox_socket_and_the_repo_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The drop box lands under the client's workspace root, so it must not follow the working directory.
+    monkeypatch.chdir(tmp_path)
+
+    client = notify_user.default_outbox_client()
+
+    repo_root = Path(notify_user.__file__).resolve().parents[5]
+    assert client._socket_path == DEFAULT_SOCKET_PATH
+    assert client._workspace_root == repo_root

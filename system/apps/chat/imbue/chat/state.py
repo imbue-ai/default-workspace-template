@@ -431,14 +431,14 @@ class ChatAppState(MutableModel):
         """``(chat id, agent id, watcher)`` for every running watcher whose agent's events a chat a user is looking at
         now streams (``stream_agent_events``).
 
-        Looking at means a page streams the chat and a page reports it shown and focused
-        (``AgentManager.chat_watchers``): a chat in a hidden or unfocused window, one the chat root
+        Looking at means a page streams the chat and a page, a visitor's included, reports it shown and focused
+        (``AgentManager.is_chat_looked_at``): a chat in a hidden or unfocused window, one the chat root
         keeps loaded in the background, and one no page has open are never read.
         """
         watched_chat_ids = {
             chat_id
             for chat_id in self.event_queues.streamed_chat_ids()
-            if self.agent_manager.chat_watchers(ChatId(chat_id))
+            if self.agent_manager.is_chat_looked_at(ChatId(chat_id))
         }
         if not watched_chat_ids:
             return []

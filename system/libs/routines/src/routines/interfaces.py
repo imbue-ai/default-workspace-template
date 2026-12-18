@@ -182,11 +182,13 @@ class ChatAppInterface(MutableModel, ABC):
 
 
 class NotifierInterface(MutableModel, ABC):
-    """The Imbue Studio app's notification feed, as far as the runner posts to it."""
+    """Where the runner tells the user of a routine: the Imbue Studio app's notification feed and the workspace's inbox
+    app."""
 
     @abstractmethod
     def notify(self, routine_id: RoutineId, title: str, message: str) -> bool:
-        """Post one notification headed by the title and landing on the routine's page; answers whether the app took it."""
+        """Send one notification headed by the title and landing on the routine's page; answers whether the Imbue
+        Studio app or the inbox app took it."""
 
 
 class UpdateWatchInterface(MutableModel, ABC):

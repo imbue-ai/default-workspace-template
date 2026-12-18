@@ -1,0 +1,52 @@
+[project]
+name = "notification-outbox"
+version = "0.1.0"
+description = "Holds the workspace's notification outbox and delivers it to the workspace's inbox app, retrying until the app answers"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27",
+    # resolve_app_url: finds the workspace's inbox app by name, through the shell's inventory.
+    "imbue-app-sdk",
+    "imbue-common",
+    "loguru>=0.7",
+    # The outbox's wire bodies, ids and paths, which every sender shares.
+    "notification-sender",
+    "pydantic>=2.0",
+]
+
+[project.scripts]
+notification-outbox = "notification_outbox.runner:main"
+
+[build-system]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    # The inbox app and its contract cases, for the tests that replay the cases and deliver to the real app.
+    "inbox-app",
+    "pytest>=8.0",
+    # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
+    "ty==1.0.0",
+]
+
+# Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
+[tool.ty]
+
+[tool.ruff]
+line-length = 119
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "I", "UP006", "UP007"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+force-single-line = true
+case-sensitive = true
+order-by-type = false
+known-first-party = [
+    "notification_outbox",
+    "notification_sender",
+    "imbue",
+]

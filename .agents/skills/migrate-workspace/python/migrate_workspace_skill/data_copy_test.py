@@ -16,6 +16,7 @@ from imbue.chat.mentions import MENTIONS_DIRNAME
 from imbue.chat.message_stamps import REPLY_STAMPS_FILENAME, STAMPS_FILENAME
 from imbue.chat.recurring_chats import RECURRING_CHATS_FILENAME
 from imbue.imbue_common.model_update import to_update
+from notification_sender.outbox_client import OUTBOX_DIR
 
 from migrate_workspace_skill import (
     data_copy,
@@ -302,6 +303,8 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".state/system_interface/avatar_selection.json",
         ".state/system_interface/tour.json",
         ".state/system_interface/resource_gauge_state.json",
+        # The neighbour of the notification outbox, which is not the old workspace's.
+        "system/profile/unsent.json",
     ]
     left_behind = [
         ".tickets/wor-step-kr6n.md",
@@ -323,6 +326,9 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".apps/chat/last_replied.json",
         ".apps/chat/mentions/owner.jsonl",
         ".apps/chat/recurring_chats.json",
+        # The undelivered notifications, naming the old workspace's chats; its own sender delivers them.
+        "system/notification_outbox/pending/n-4f1c.json",
+        "system/notification_outbox/incoming/n-9a2e.json",
         # The rest of the machine state stays with its machine, whatever wrote it.
         ".state/apps.toml",
         ".state/backup_setup/state.json",
@@ -379,3 +385,10 @@ def test_the_chat_files_left_behind_are_the_ones_the_chat_app_keeps_ids_in() -> 
             RECURRING_CHATS_FILENAME,
         )
     }
+
+
+def test_the_notification_outbox_left_behind_is_where_the_sender_keeps_it() -> None:
+    assert (
+        f"{source_layout.SOURCE_DATA_DIR}/{data_copy.NOTIFICATION_OUTBOX_LEFT_BEHIND}"
+        == OUTBOX_DIR.as_posix()
+    )

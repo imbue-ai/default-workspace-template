@@ -69,6 +69,8 @@ from imbue.imbue_common.logging import setup_logging
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
+from notification_sender.outbox_client import DEFAULT_SOCKET_PATH
+from notification_sender.outbox_client import SocketOutboxClient
 from oom_priority.owners import OwnerUnreadableError
 from oom_priority.stopping import CleanupAction
 from oom_priority.stopping import clean_up
@@ -369,7 +371,7 @@ def check_command() -> None:
     click.echo(f"{outcome.outcome.lower()}: {outcome.summary}")
     if outcome.outcome is RunOutcome.SUCCEEDED:
         if decision.briefing.is_asking and outcome.chat_id is not None:
-            announce_question(outcome.chat_id, os.environ)
+            announce_question(outcome.chat_id, os.environ, SocketOutboxClient(DEFAULT_SOCKET_PATH, repo_root))
         return
     _put_back_unheard_wake(store, decision, state_before)
     sys.exit(1)

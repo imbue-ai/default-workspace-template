@@ -13,16 +13,22 @@ A page numbers its reports in the order it sends them. Each is its own request, 
 threaded server can record two sent a moment apart in either order, so a report numbered at
 or below the instance's standing one is stale and dropped. A ``closed`` report stays as the
 instance's standing report, counting as neither open nor visible, so a report it overtook
-cannot reopen the page.
+cannot reopen the page. Each report also says whether it came from the workspace's owner or
+a visitor (the identity header, ``identity.py``), and an instance keeps the side of its first
+report: a report about it from the other side is dropped too.
 
-Two readers. The OOM prioritizer reads the aggregate: a chat is *open* while any instance has
+Three readers. The OOM prioritizer reads the aggregate: a chat is *open* while any instance has
 an unexpired visible or hidden report, and *visible* while any instance's last report says so;
 a report expires after ten minutes, so a page that vanished without its ``pagehide`` (a
 crashed tab, a lost laptop) stops counting on its own. Each report also says whether it
 changed either answer, so the prioritizer can leave a heartbeat that changed nothing alone.
-The notify path reads the *watchers*: the instances whose last report is visible and focused
-and younger than ninety seconds, three heartbeats, so a watcher that went away unannounced
-stops suppressing notifications quickly.
+The notify path reads the *watchers*: the owner's instances whose last report is visible and
+focused and younger than ninety seconds, three heartbeats, so a watcher that went away
+unannounced stops suppressing notifications quickly. Only the owner's pages watch, since the
+notifications, and the chat reads a new watcher reports, are the owner's: a visitor's look
+must neither clear them nor have them stored already viewed. The reply drafts read whether
+any page, a visitor's included, is looking at the chat the way a watcher does, since a
+visitor's page shows the drafts too. Every page counts for open and visible.
 """
 
 import threading
@@ -78,7 +84,9 @@ class PresenceReport(FrozenModel):
 class PresenceTransition(FrozenModel):
     """What one report changed about its chat, judged under the tracker's lock."""
 
-    is_newly_watched: bool = Field(description="The chat had no watcher before the report and has one now")
+    is_newly_watched: bool = Field(
+        description="The chat had no watcher (an owner's page looking at it) before the report and has one now"
+    )
     is_open_changed: bool = Field(description="The report changed whether any instance has the chat open")
     is_visible_changed: bool = Field(description="The report changed whether any instance shows the chat")
 
@@ -90,6 +98,7 @@ class _InstancePresence(FrozenModel):
     is_focused: bool = Field(description="Whether the page's document had focus")
     reported_at: float = Field(description="Wall-clock epoch seconds of the report, for expiry and staleness")
     sequence: int = Field(description="The report's sequence number, which a later report must exceed")
+    is_owner_page: bool = Field(description="Whether the page is the workspace owner's, so it can watch the chat")
 
 
 class PresenceTracker(MutableModel):
@@ -112,19 +121,31 @@ class PresenceTracker(MutableModel):
     _presence_by_instance_by_chat: dict[ChatId, dict[str, _InstancePresence]] = PrivateAttr(default_factory=dict)
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
 
-    def record(self, chat_id: ChatId, report: PresenceReport) -> PresenceTransition:
-        """Replace the instance's standing report about ``chat_id`` unless it is stale, and say what changed."""
+    def record(self, chat_id: ChatId, report: PresenceReport, is_owner_page: bool) -> PresenceTransition:
+        """Replace the instance's standing report about ``chat_id`` unless it is stale or from the other side, and say
+        what changed.
+
+        ``is_owner_page`` says whether the requester is the workspace's owner. An instance belongs to the side
+        that opened it, the owner or a visitor: a report about it from the other side is dropped, so a visitor's
+        report never makes an owner's page watch the chat, or stop it watching.
+        """
         now = self.clock()
         with self._lock:
             by_instance = self._live_reports_locked(chat_id, now)
             standing = by_instance.get(report.instance_id)
-            if standing is not None and report.sequence <= standing.sequence:
+            if standing is not None and (
+                report.sequence <= standing.sequence or is_owner_page != standing.is_owner_page
+            ):
                 return PresenceTransition(is_newly_watched=False, is_open_changed=False, is_visible_changed=False)
             was_open = _is_any_open(by_instance)
             was_visible = _is_any_visible(by_instance)
             was_watched = len(self._watchers_among(by_instance, now)) > 0
             by_instance[report.instance_id] = _InstancePresence(
-                state=report.state, is_focused=report.is_focused, reported_at=now, sequence=report.sequence
+                state=report.state,
+                is_focused=report.is_focused,
+                reported_at=now,
+                sequence=report.sequence,
+                is_owner_page=is_owner_page,
             )
             self._presence_by_instance_by_chat[chat_id] = by_instance
             is_visible = _is_any_visible(by_instance)
@@ -149,10 +170,17 @@ class PresenceTracker(MutableModel):
             return _is_any_visible(self._live_reports_locked(chat_id, self.clock()))
 
     def watchers(self, chat_id: ChatId) -> list[str]:
-        """The instances watching the chat: last report visible and focused, and fresher than the staleness bound."""
+        """The owner's pages watching the chat: last report visible and focused, and fresher than the staleness
+        bound."""
         now = self.clock()
         with self._lock:
             return self._watchers_among(self._live_reports_locked(chat_id, now), now)
+
+    def is_looked_at(self, chat_id: ChatId) -> bool:
+        """Whether any page, the owner's or a visitor's, is looking at the chat, as a watcher does."""
+        now = self.clock()
+        with self._lock:
+            return any(self._is_looking(report, now) for report in self._live_reports_locked(chat_id, now).values())
 
     def open_chat_ids(self) -> set[ChatId]:
         with self._lock:
@@ -183,7 +211,12 @@ class PresenceTracker(MutableModel):
         return sorted(
             instance_id
             for instance_id, report in by_instance.items()
-            if report.state is PresenceState.VISIBLE
+            if report.is_owner_page and self._is_looking(report, now)
+        )
+
+    def _is_looking(self, report: _InstancePresence, now: float) -> bool:
+        return (
+            report.state is PresenceState.VISIBLE
             and report.is_focused
             and now - report.reported_at < self.watching_stale_seconds
         )

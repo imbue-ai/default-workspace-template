@@ -6,6 +6,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from notification_sender.outbox_client import InboxOutcome
+from notification_sender.outbox_client import OutboxRoute
+from notification_sender.testing import RecordingOutboxClient
 from pydantic import Field
 from pydantic import ValidationError
 
@@ -83,9 +86,11 @@ def _readings(
 
 class _RecordingNotifier(ResourceNotifierInterface):
     sent: list[tuple[str, GaugeResource]] = Field(default_factory=list, description="The titles sent, and where to")
+    attempt_ids: list[str] = Field(default_factory=list, description="The id of every attempt, taken or not")
     is_reachable: bool = Field(default=True, description="Whether a notification is taken")
 
-    def notify(self, title: str, message: str, view: GaugeResource) -> bool:
+    def notify(self, title: str, message: str, view: GaugeResource, notification_id: str) -> bool:
+        self.attempt_ids.append(notification_id)
         if not self.is_reachable:
             return False
         self.sent.append((title, view))
@@ -104,14 +109,16 @@ class _Harness:
         self.state_directory = tmp_path
         self.monitor = self.build(has_notifier)
 
-    def build(self, has_notifier: bool = True) -> ResourceGaugeMonitor:
+    def build(
+        self, has_notifier: bool = True, notifier: ResourceNotifierInterface | None = None
+    ) -> ResourceGaugeMonitor:
         """A monitor over the same state directory: what a restart of the shell makes."""
         return ResourceGaugeMonitor(
             settings_store=ResourceGaugeSettingsStore(state_directory=self.state_directory),
             delivery_store=DeliveryStore(state_directory=self.state_directory),
             read_readings=lambda: self.readings,
             read_stops=lambda: self.stops,
-            notifier=self.notifier if has_notifier else None,
+            notifier=notifier or (self.notifier if has_notifier else None),
             push=self.pushed.append,
             agent_notice_path=self.state_directory / AGENT_NOTICE_FILENAME,
             clock=lambda: self.now,
@@ -355,6 +362,38 @@ def test_a_notification_that_could_not_be_delivered_is_retried_after_a_minute(tm
     assert harness.titles() == ["Disk space is low: 4.0 GB left"]
 
 
+def test_a_retried_warning_carries_the_id_of_its_first_attempt(tmp_path: Path) -> None:
+    harness = _Harness(tmp_path)
+    harness.notifier.is_reachable = False
+    harness.read(disk_free_gb=4.0)
+    harness.read(disk_free_gb=4.0, advance_seconds=NOTIFY_RETRY_SECONDS)
+    harness.notifier.is_reachable = True
+    harness.read(disk_free_gb=4.0, advance_seconds=NOTIFY_RETRY_SECONDS)
+    assert len(harness.notifier.attempt_ids) == 3
+    assert len(set(harness.notifier.attempt_ids)) == 1
+    assert harness.titles() == ["Disk space is low: 4.0 GB left"]
+
+
+def test_a_warning_that_clears_and_rises_again_is_a_new_notification_with_a_new_id(tmp_path: Path) -> None:
+    harness = _Harness(tmp_path)
+    harness.read(disk_free_gb=4.0)
+    harness.read(disk_free_gb=30.0)
+    harness.read(disk_free_gb=4.0)
+    first, second = harness.notifier.attempt_ids
+    assert first != second
+
+
+def test_a_warning_that_cleared_before_it_was_delivered_is_forgotten_with_its_id(tmp_path: Path) -> None:
+    harness = _Harness(tmp_path)
+    harness.notifier.is_reachable = False
+    harness.read(disk_free_gb=4.0)
+    harness.read(disk_free_gb=30.0)
+    harness.notifier.is_reachable = True
+    harness.read(disk_free_gb=4.0, advance_seconds=NOTIFY_RETRY_SECONDS)
+    first, second = harness.notifier.attempt_ids
+    assert first != second
+
+
 def test_saving_settings_judges_the_last_reading_at_once_without_sending_from_the_request(tmp_path: Path) -> None:
     harness = _Harness(tmp_path)
     harness.read(disk_free_gb=8.0, memory_percent=60)
@@ -486,6 +525,8 @@ def test_a_monitor_with_no_notifier_raises_warnings_and_tells_nobody(tmp_path: P
 
 
 _NOTIFICATIONS_PATH = "/minds-api-proxy/api/v1/agents/agent-services/notifications"
+_SHOW_DISK = {"type": "minds:show-system-monitor", "view": "disk"}
+_NOTIFICATION_ID = "msg-0123456789abcdef0123456789abcdef"
 
 
 def _gateway_environ(base_url: str) -> dict[str, str]:
@@ -496,27 +537,79 @@ def _gateway_environ(base_url: str) -> dict[str, str]:
     }
 
 
-def test_a_notification_is_posted_to_the_studio_feed_and_opens_the_resources_view() -> None:
+def test_a_notification_is_posted_to_the_studio_feed_and_the_inbox_and_opens_the_resources_view() -> None:
     received: list[dict[str, Any]] = []
+    outbox = RecordingOutboxClient()
     with serve_app(message_handling_app(received, _NOTIFICATIONS_PATH, 200)) as served:
-        notifier = GatewayResourceNotifier(environ=_gateway_environ(served.http_url))
-        assert notifier.notify("Disk space is low: 3.2 GB left", "Open System Monitor.", GaugeResource.DISK)
+        notifier = GatewayResourceNotifier(environ=_gateway_environ(served.http_url), outbox=outbox)
+        assert notifier.notify(
+            "Disk space is low: 3.2 GB left", "Open System Monitor.", GaugeResource.DISK, _NOTIFICATION_ID
+        )
     assert received == [
         {
             "title": "Disk space is low: 3.2 GB left",
             "message": "Open System Monitor.",
-            "destination": {"type": "minds:show-system-monitor", "view": "disk"},
+            "destination": _SHOW_DISK,
+            "notification_id": _NOTIFICATION_ID,
         }
+    ]
+    (delivery,) = outbox.deliveries
+    assert delivery.route == OutboxRoute.NOTIFICATIONS
+    assert delivery.body["notification_id"] == _NOTIFICATION_ID
+    assert "kind" not in delivery.body
+    assert delivery.body["chat_id"] == ""
+    assert delivery.body["title"] == "Disk space is low: 3.2 GB left"
+    assert delivery.body["destination"] == _SHOW_DISK
+
+
+def test_a_notification_neither_the_app_nor_the_inbox_took_is_not_taken() -> None:
+    received: list[dict[str, Any]] = []
+    refused = RecordingOutboxClient(InboxOutcome.QUEUED)
+    with serve_app(message_handling_app(received, _NOTIFICATIONS_PATH, 403)) as served:
+        notifier = GatewayResourceNotifier(environ=_gateway_environ(served.http_url), outbox=refused)
+        assert not notifier.notify("Disk space is low", "x", GaugeResource.DISK, _NOTIFICATION_ID)
+    assert len(received) == 1
+    unreachable = GatewayResourceNotifier(environ=_gateway_environ("http://127.0.0.1:9"), outbox=refused)
+    assert not unreachable.notify("Disk space is low", "x", GaugeResource.DISK, _NOTIFICATION_ID)
+    unconfigured = GatewayResourceNotifier(environ={}, outbox=RecordingOutboxClient(InboxOutcome.NOT_SENT))
+    assert not unconfigured.notify("Disk space is low", "x", GaugeResource.DISK, _NOTIFICATION_ID)
+
+
+def test_a_notification_the_inbox_took_counts_with_the_desktop_down_or_unconfigured(
+    loguru_records: list[str],
+) -> None:
+    accepted = RecordingOutboxClient(InboxOutcome.ACCEPTED)
+    unreachable = GatewayResourceNotifier(environ=_gateway_environ("http://127.0.0.1:9"), outbox=accepted)
+    assert unreachable.notify("Disk space is low", "x", GaugeResource.DISK, _NOTIFICATION_ID)
+    (warning,) = [record for record in loguru_records if record.startswith("WARNING")]
+    assert warning.startswith("WARNING Could not send a resource notification to Imbue Studio (")
+    assert warning.endswith("; the inbox took it")
+    assert GatewayResourceNotifier(environ={}, outbox=accepted).notify(
+        "Disk space is low", "x", GaugeResource.DISK, _NOTIFICATION_ID
+    )
+
+
+def test_a_notification_the_app_refused_and_the_inbox_took_counts_with_a_warning_naming_the_refusal(
+    loguru_records: list[str],
+) -> None:
+    # Breaks: a desktop refusing every resource warning goes unlogged while the inbox takes them.
+    received: list[dict[str, Any]] = []
+    with serve_app(message_handling_app(received, _NOTIFICATIONS_PATH, 403)) as served:
+        notifier = GatewayResourceNotifier(
+            environ=_gateway_environ(served.http_url), outbox=RecordingOutboxClient(InboxOutcome.ACCEPTED)
+        )
+        assert notifier.notify("Disk space is low", "x", GaugeResource.DISK, _NOTIFICATION_ID)
+    assert [record for record in loguru_records if record.startswith("WARNING")] == [
+        "WARNING Imbue Studio refused a resource notification: HTTP 403; the inbox took it"
     ]
 
 
-def test_a_refused_unreachable_or_unconfigured_notification_is_not_taken() -> None:
-    received: list[dict[str, Any]] = []
-    with serve_app(message_handling_app(received, _NOTIFICATIONS_PATH, 403)) as served:
-        assert not GatewayResourceNotifier(environ=_gateway_environ(served.http_url)).notify(
-            "Disk space is low", "x", GaugeResource.DISK
-        )
-    assert len(received) == 1
-    unreachable = GatewayResourceNotifier(environ=_gateway_environ("http://127.0.0.1:9"))
-    assert not unreachable.notify("Disk space is low", "x", GaugeResource.DISK)
-    assert not GatewayResourceNotifier(environ={}).notify("Disk space is low", "x", GaugeResource.DISK)
+def test_a_warning_only_the_inbox_took_is_recorded_as_notified_and_not_sent_again(tmp_path: Path) -> None:
+    harness = _Harness(tmp_path)
+    outbox = RecordingOutboxClient(InboxOutcome.ACCEPTED)
+    notifier = GatewayResourceNotifier(environ=_gateway_environ("http://127.0.0.1:9"), outbox=outbox)
+    monitor = harness.build(notifier=notifier)
+    harness.read(monitor, disk_free_gb=4.0)
+    harness.read(monitor, disk_free_gb=4.0, advance_seconds=NOTIFY_RETRY_SECONDS)
+    assert DeliveryStore(state_directory=tmp_path).read().notified == (GaugeResource.DISK,)
+    assert len(outbox.deliveries) == 1

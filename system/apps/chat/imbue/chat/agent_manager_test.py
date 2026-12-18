@@ -3,6 +3,7 @@
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import subprocess
@@ -11,11 +12,13 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable
+from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import wait
+from contextlib import contextmanager
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -29,6 +32,8 @@ import pytest
 from chat_background_tasks.markers import TaskSource
 from latchkey_access.gateway import GatewayAccess
 from mngr_cli_contract.contract import assert_mngr_argv_valid
+from notification_sender.outbox_client import OutboxRoute
+from notification_sender.testing import RecordingOutboxClient
 from onboarding_activity.markers import MARKER_DIR_ENV
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import is_marked
@@ -6313,7 +6318,7 @@ def test_agent_removed_event_drops_pending_permissions_and_presence(
     agent_manager._handle_observe_event(make_agent_state_event(agent))
     with agent_manager._lock:
         agent_manager._pending_permission_ids_by_agent[str_id] = {"evt-1"}
-    agent_manager.record_presence(ChatId(str_id), _visible_report())
+    agent_manager.record_presence(ChatId(str_id), _visible_report(), is_owner_page=True)
     assert agent_manager.has_pending_permission(ChatId(str_id))
     assert agent_manager._oom_prioritizer._presence.is_open(ChatId(str_id))
 
@@ -7566,6 +7571,131 @@ def test_a_result_without_a_filed_request_leaves_nothing_pending(agent_manager: 
         assert not agent_manager.has_pending_permission(ChatId("agent-1"))
     finally:
         agent_manager.stop()
+
+
+_INBOX_CHAT_ID: Final[str] = "agent-7a3e51"
+_INBOX_CHAT_NAME: Final[str] = "Trip planning"
+# The shape of the gateway's request ids in every real transcript seen: 32 lowercase hex characters.
+_FILED_REQUEST_ID: Final[str] = "885711ec4f0b4c3e9d2a7b6c5e4f3a21"
+
+
+def _filing(request_id: str) -> dict[str, Any]:
+    """A tool result carrying the gateway's echoed permission request."""
+    return {"type": "tool_result", "tool_call_id": "x", "permission_request": {"request_id": request_id}}
+
+
+def _settling(request_id: str) -> dict[str, Any]:
+    """The user turn that settles a permission request."""
+    return {
+        "type": "user_message",
+        "content": f"(resolution: granted, request_id: {request_id})",
+        "display": "permission_resolution",
+        "request_id": request_id,
+    }
+
+
+@contextmanager
+def _manager_reporting_to_the_inbox(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_gateway_set: bool = True
+) -> Generator[tuple[AgentManager, RecordingGateway, RecordingOutboxClient], None, None]:
+    """A manager tracking one chat, ``_INBOX_CHAT_NAME``, for activity, built with a served recording gateway (or
+    none) and a recording outbox. Every call queued in the block has been sent by the time the block ends."""
+    monkeypatch.setenv("MNGR_AGENT_ID", "test-agent-id")
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    gateway = RecordingGateway(status=200)
+    outbox = RecordingOutboxClient()
+    with serve_app(gateway.application) as served:
+        manager = AgentManager.build(
+            WebSocketBroadcaster(),
+            chat_files_root=tmp_path / "chats",
+            imbue_studio_gateway=GatewayAccess(
+                base_url=served.http_url, password=SecretStr("gateway-password-6170"), permissions_override=None
+            )
+            if is_gateway_set
+            else None,
+            notification_outbox=outbox,
+        )
+        (tmp_path / "agents" / _INBOX_CHAT_ID).mkdir(parents=True)
+        seed_agent_state(manager, _INBOX_CHAT_ID, name=_INBOX_CHAT_NAME, labels={"user_created": "true"})
+        manager._ensure_activity_tracking(_INBOX_CHAT_ID)
+        try:
+            yield manager, gateway, outbox
+            # The client runs one call at a time in order, so once this no-op has run every earlier call has.
+            manager._imbue_studio_notifications._executor.submit(lambda: None).result(timeout=15.0)
+        finally:
+            manager.stop()
+
+
+def test_looking_at_a_chat_reports_it_read_to_the_app_and_the_inbox_as_of_the_look(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _manager_reporting_to_the_inbox(tmp_path, monkeypatch) as (manager, gateway, outbox):
+        before = datetime.now(timezone.utc)
+        manager.record_presence(
+            ChatId(_INBOX_CHAT_ID),
+            PresenceReport(
+                instance_id="page-7", client_id="client-1", state=PresenceState.VISIBLE, is_focused=True, sequence=1
+            ),
+            is_owner_page=True,
+        )
+        after = datetime.now(timezone.utc)
+
+    assert [received.path for received in gateway.received] == [
+        f"/minds-api-proxy/api/v1/agents/{_INBOX_CHAT_ID}/notifications/read"
+    ]
+    (read,) = outbox.deliveries
+    assert read.route is OutboxRoute.CHAT_READS
+    assert read.body["chat_id"] == _INBOX_CHAT_ID
+    looked_at = read.body["looked_at"]
+    assert isinstance(looked_at, str)
+    assert before <= datetime.fromisoformat(looked_at) <= after
+
+
+def test_permission_requests_filed_and_settled_send_nothing_to_the_inbox_and_still_drive_the_pending_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Permission requests stay the doorway's pending requests: the inbox holds agent messages only."""
+    backlog = [_filing("req-a"), _settling("req-a"), _filing("req-b"), _filing(_FILED_REQUEST_ID)]
+    with _manager_reporting_to_the_inbox(tmp_path, monkeypatch) as (manager, gateway, outbox):
+        manager.update_session_events(_INBOX_CHAT_ID, backlog)
+        assert manager.has_pending_permission(ChatId(_INBOX_CHAT_ID))
+        manager.update_session_events(_INBOX_CHAT_ID, [_settling("req-b"), _settling(_FILED_REQUEST_ID)])
+        assert not manager.has_pending_permission(ChatId(_INBOX_CHAT_ID))
+        manager.update_session_events(_INBOX_CHAT_ID, [_filing("req-c"), _settling("req-c")])
+
+    assert gateway.received == []
+    assert outbox.deliveries == ()
+
+
+def test_a_manager_without_a_gateway_sends_nothing_to_the_inbox(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _manager_reporting_to_the_inbox(tmp_path, monkeypatch, is_gateway_set=False) as (manager, _gateway, outbox):
+        manager.record_presence(
+            ChatId(_INBOX_CHAT_ID),
+            PresenceReport(
+                instance_id="page-7", client_id="client-1", state=PresenceState.VISIBLE, is_focused=True, sequence=1
+            ),
+            is_owner_page=True,
+        )
+        manager.notify_owner_mentioned(ChatId(_INBOX_CHAT_ID), "Bob mentioned you", "@Josh look")
+
+    assert outbox.deliveries == ()
+
+
+def test_a_manager_given_an_outbox_writes_nothing_to_the_drop_box_in_its_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Guards the tests themselves: a manager built with a gateway and a recording outbox must send through that
+    outbox, never the real one, which would write drop box files into the source tree."""
+    working_directory = tmp_path / "workspace"
+    working_directory.mkdir()
+    monkeypatch.chdir(working_directory)
+    with _manager_reporting_to_the_inbox(tmp_path, monkeypatch) as (manager, _gateway, outbox):
+        manager.notify_owner_mentioned(ChatId(_INBOX_CHAT_ID), "Bob mentioned you", "@Josh look")
+
+    assert [delivery.route for delivery in outbox.deliveries] == [OutboxRoute.NOTIFICATIONS]
+    assert not (working_directory / "data" / "system" / "notification_outbox").exists()
 
 
 def test_the_agent_list_is_known_after_the_first_full_snapshot(agent_manager: AgentManager) -> None:
@@ -8846,7 +8976,7 @@ def test_an_archived_members_removal_leaves_its_chats_records_and_transcripts_st
     evicted: list[str] = []
     manager.set_watcher_eviction_callback(evicted.append)
     try:
-        manager.record_presence(ChatId(first), _visible_report())
+        manager.record_presence(ChatId(first), _visible_report(), is_owner_page=True)
         manager.remove_agent(first)
         # The chat's per-chat state (its presence, here) belongs to the chat, not the member.
         assert manager._oom_prioritizer._presence.is_open(ChatId(first))
@@ -9092,7 +9222,7 @@ def test_removing_an_archived_member_through_the_observe_stream_keeps_the_chat(
 ) -> None:
     manager, _store, first, second = _recorded_chat(broadcaster)
     try:
-        manager.record_presence(ChatId(first), _visible_report())
+        manager.record_presence(ChatId(first), _visible_report(), is_owner_page=True)
         manager._handle_observe_event(make_agent_state_event(_agent_details("Chat-1", agent_id=MngrAgentId(second))))
         first_details = _agent_details(
             f"archived-1-Chat-1-{first}", agent_id=MngrAgentId(first), state=AgentLifecycleState.STOPPED
@@ -12202,6 +12332,7 @@ def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_
             imbue_studio_gateway=GatewayAccess(
                 base_url=served.http_url, password=SecretStr("gateway-password-6170"), permissions_override=None
             ),
+            notification_outbox=RecordingOutboxClient(),
         )
         seed_agent_state(manager, str(chat_id), name="Trip planning", labels={"user_created": "true"})
         try:
@@ -12214,6 +12345,7 @@ def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_
                     is_focused=True,
                     sequence=1,
                 ),
+                is_owner_page=True,
             )
             manager.report_sign_in_failures(chat_id, refused)
             manager.report_sign_in_failures(chat_id, refused)
@@ -12221,8 +12353,8 @@ def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_
                 chat_id, [{"type": "assistant_message", "content": "Done", "is_auth_error": False}]
             )
             manager.report_sign_in_failures(chat_id, refused)
-            # The client posts one call at a time in order, so once a later call settles every report has posted.
-            manager._imbue_studio_notifications.mark_chat_read(chat_id).result(timeout=15.0)
+            # The client runs one call at a time in order, so once this no-op has run every report has posted.
+            manager._imbue_studio_notifications._executor.submit(lambda: None).result(timeout=15.0)
         finally:
             manager._imbue_studio_notifications.shutdown()
 
@@ -12231,7 +12363,10 @@ def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_
         "/minds-api-proxy/api/v1/agents/agent-5e1f00/notifications",
         "/minds-api-proxy/api/v1/agents/agent-5e1f00/notifications",
     ]
-    assert notifications[0].body == {
+    assert isinstance(notifications[0].body, dict)
+    first_body = dict(notifications[0].body)
+    assert re.fullmatch(r"msg-[0-9a-f]{32}", first_body.pop("notification_id"))
+    assert first_body == {
         "message": SIGN_IN_NEEDED_MESSAGE,
         "title": "Sign in needed",
         "destination": {"type": "minds:focus-chat", "chatId": "agent-5e1f00"},
@@ -15562,6 +15697,7 @@ def test_reply_drafts_read_a_next_agent_only_once_the_chats_transcript_holds_it(
         PresenceReport(
             instance_id="page-1", client_id="client-1", state=PresenceState.VISIBLE, is_focused=True, sequence=1
         ),
+        is_owner_page=True,
     )
     archive = f"rename {chat.chat_id} archived-1-"
     mngr.hold("archive", archive)

@@ -1,0 +1,1 @@
+New stdlib-only library every notification goes through: it gives each one an id, posts it to the desktop as before, and hands its inbox copy to the notification outbox service, or to the outbox's drop box when the service is down, for delivery to the workspace's inbox app. A send counts as sent when either the desktop or the inbox app took it.

@@ -26,6 +26,9 @@ from uuid import uuid4
 from chat_background_tasks.markers import TaskSource
 from latchkey_access.gateway import GatewayAccess
 from loguru import logger as _loguru_logger
+from notification_sender.outbox_client import DEFAULT_SOCKET_PATH
+from notification_sender.outbox_client import OutboxClientInterface
+from notification_sender.outbox_client import SocketOutboxClient
 from onboarding_activity.markers import Marker
 from oom_priority.bands import set_oom_score_adj
 from oom_priority.registry import live_pids_by_agent_id
@@ -2137,7 +2140,7 @@ class AgentManager:
     # left alone long enough.
     _oom_prioritizer: ChatOomPrioritizer
     # Every chat page's presence reports: what the OOM prioritizer reads open and visible from, and
-    # who is watching a chat (a page shown and focused), which the notify path asks.
+    # who is watching a chat (an owner's page shown and focused), which the notify path asks.
     _presence: PresenceTracker
     # Tells the Imbue Studio app a chat was read when it goes from unwatched to watched. Reaches the
     # app only when ``build`` was given the gateway; the default drops every call.
@@ -2261,6 +2264,7 @@ class AgentManager:
         autocompactor: ChatAutoCompactor | None = None,
         is_secondary: bool = False,
         imbue_studio_gateway: GatewayAccess | None = None,
+        notification_outbox: OutboxClientInterface | None = None,
         background_tasks: BackgroundTaskReader | None = None,
         recurring_chats_store: RecurringChatsStore | None = None,
         agent_lister: Callable[[], Sequence[AgentInfo]] = discover_agents,
@@ -2294,8 +2298,11 @@ class AgentManager:
         refuses every switch (a handoff or a rebind) and every usage-limit retry, since its chat
         records are a scratch copy.
         ``imbue_studio_gateway`` is how the Imbue Studio app is reached to mark a chat read when the user
-        starts watching it; the default reaches nobody. ``background_tasks`` reads each chat's
-        background-task markers; the default reads none, so no chat is ever busy on a task.
+        starts watching it; the default reaches nobody, and then nothing goes to the inbox either.
+        ``notification_outbox`` is where the inbox copies go; the default is the notification outbox service, with
+        its drop box under the working directory, so a test that sets a gateway passes a recording one.
+        ``background_tasks`` reads each chat's background-task markers; the default reads none, so no chat is ever
+        busy on a task.
         ``recurring_chats_store`` holds the recurring chats' pointer file; the default holds it in memory only,
         so a real server passes one backed by the chat app's data directory. A file this build cannot read
         refuses every call of ``new_recurrence`` and is never written; ordinary chats are unaffected.
@@ -2448,7 +2455,11 @@ class AgentManager:
         manager._resent_sends_by_chat = {}
         manager._presence = PresenceTracker()
         manager._imbue_studio_notifications = ImbueStudioNotificationsClient(
-            gateway=imbue_studio_gateway, resolve_agent_id=manager.current_agent_id_of_chat
+            gateway=imbue_studio_gateway,
+            resolve_agent_id=manager.current_agent_id_of_chat,
+            outbox=SocketOutboxClient(DEFAULT_SOCKET_PATH, Path.cwd())
+            if notification_outbox is None
+            else notification_outbox,
         )
         manager._sign_in_failure_notices = SignInFailureNotices()
         # Built last: its ``list_chat_ids`` / ``resolve_process_started_at`` callbacks
@@ -3678,18 +3689,20 @@ class AgentManager:
                 queued.content.strip() == text.strip() for queued in agent.queued_messages
             )
 
-    def record_presence(self, chat_id: ChatId, report: PresenceReport) -> None:
+    def record_presence(self, chat_id: ChatId, report: PresenceReport, is_owner_page: bool) -> None:
         """Record one chat page's presence report: has the chats re-tagged when it changed whether the chat is
-        open or showing or carried a person's input, and marks the chat read in the Imbue Studio app when the report
-        is what made someone watch it."""
-        transition = self._oom_prioritizer.record_presence(chat_id, report)
+        open or showing or carried a person's input, and marks the chat read in the Imbue Studio app and the inbox,
+        as of now, when the report is what made one of the owner's pages watch it. ``is_owner_page`` says whether
+        the page is the owner's; a visitor's page counts for the re-tagging only."""
+        looked_at = datetime.now(timezone.utc)
+        transition = self._oom_prioritizer.record_presence(chat_id, report, is_owner_page)
         if transition.is_newly_watched:
-            self._imbue_studio_notifications.mark_chat_read(chat_id)
+            self._imbue_studio_notifications.mark_chat_read(chat_id, looked_at)
 
     def notify_owner_mentioned(self, mentioned_in: ChatId, title: str, message: str) -> None:
-        """Tell the Imbue Studio app's feed the owner was mentioned in ``mentioned_in`` (the multiplayer spec,
-        section 7.4), as that chat's own agent, so the notification opens that chat and no other; a chat whose
-        agent the app cannot post as sends nothing."""
+        """Tell the Imbue Studio app's feed and the owner's inbox that the owner was mentioned in ``mentioned_in``
+        (the multiplayer spec, section 7.4), as that chat's own agent, so the notification opens that chat and no
+        other; a chat with no agent to post as gets no desktop post and tells only the inbox."""
         self._imbue_studio_notifications.notify_mention(mentioned_in, title, message)
 
     def report_sign_in_failures(self, chat_id: ChatId, events: list[dict[str, Any]]) -> None:
@@ -3713,8 +3726,13 @@ class AgentManager:
         return None if session is None else session.read_streamed_reply()
 
     def chat_watchers(self, chat_id: ChatId) -> list[str]:
-        """The page instances watching the chat now (shown and focused, recently reported)."""
+        """The owner's page instances watching the chat now (shown and focused, recently reported): whom a
+        notification about the chat counts as already seen by."""
         return self._presence.watchers(chat_id)
+
+    def is_chat_looked_at(self, chat_id: ChatId) -> bool:
+        """Whether any page, the owner's or a visitor's, has the chat shown and focused now."""
+        return self._presence.is_looked_at(chat_id)
 
     def current_agent_id_of_chat(self, chat_id: ChatId) -> str | None:
         """The tracked agent the chat runs on now; None for an id that names no chat, or a chat with no agent yet."""
@@ -10304,12 +10322,13 @@ class AgentManager:
         self._is_permission_request_marker_set = set_onboarding_marker(Marker.PERMISSION_REQUEST_FILED)
 
     def _fold_pending_permissions_locked(self, agent_id: str, events: list[dict[str, Any]]) -> bool:
-        """Fold a batch of events into the agent's pending permission requests; True when the set changed.
+        """Fold a batch of events into the agent's pending permission requests; whether the set changed.
 
         A tool result carrying the gateway's echoed ``permission_request`` object files a
         request (the same field the card renders from); a user message classified as a
-        ``permission_resolution`` for that request id settles it. Must be called with the
-        lock held.
+        ``permission_resolution`` for that request id settles it. Only agents tracked for
+        activity are folded, so a remote agent files and settles nothing. Must be called with
+        the lock held.
         """
         pending = self._pending_permission_ids_by_agent.setdefault(agent_id, set())
         before = set(pending)

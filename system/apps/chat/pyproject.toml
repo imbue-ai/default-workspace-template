@@ -28,6 +28,8 @@ dependencies = [
     "imbue-mngr-autocompact",
     # The latchkey gateway's address, credentials and headers, read from the environment mngr injects.
     "latchkey-access",
+    # Sends the chat's notifications to the desktop and the inbox, and reports chat reads.
+    "notification-sender",
     "oom-priority",
     "pexpect>=4.9",
     "pydantic-settings>=2.13.1",
