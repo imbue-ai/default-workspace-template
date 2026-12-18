@@ -13,7 +13,7 @@ in where their passwords and passkeys are.
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Final
+from typing import Final, assert_never
 
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -296,28 +296,31 @@ def run_sign_in(
             f"{request.service} takes typed credentials, which are sent to the workspace's machine and not to a"
             " sign-in browser."
         )
-    if request.browser == SignInBrowser.OWN:
-        if callback_payload is None:
-            raise MissingMaterialError(
-                "this sandbox was created with no payload for a sign-in in the owner's own browser"
-            )
-        is_stored, detail = latchkey.auth_browser_in_own_browser(
-            request.service,
-            callback_payload,
-            account_for_browser_sign_in(services_info, request.account),
-        )
-    else:
-        if request.is_new_account:
-            browser_state_path.unlink(missing_ok=True)
-        if request.method is not None:
-            is_stored, detail = latchkey.auth_browser_by_method(
-                request.service, request.method
-            )
-        else:
-            is_stored, detail = latchkey.auth_browser(
+    match request.browser:
+        case SignInBrowser.OWN:
+            if callback_payload is None:
+                raise MissingMaterialError(
+                    "this sandbox was created with no payload for a sign-in in the owner's own browser"
+                )
+            is_stored, detail = latchkey.auth_browser_in_own_browser(
                 request.service,
+                callback_payload,
                 account_for_browser_sign_in(services_info, request.account),
             )
+        case SignInBrowser.SANDBOX:
+            if request.is_new_account:
+                browser_state_path.unlink(missing_ok=True)
+            if request.method is not None:
+                is_stored, detail = latchkey.auth_browser_by_method(
+                    request.service, request.method
+                )
+            else:
+                is_stored, detail = latchkey.auth_browser(
+                    request.service,
+                    account_for_browser_sign_in(services_info, request.account),
+                )
+        case _ as unreachable:
+            assert_never(unreachable)
     if not is_stored:
         return _failed(detail or _NO_CREDENTIAL_STORED)
     try:
