@@ -297,11 +297,9 @@ ln -sf "$HOME/.opencode/bin/opencode" /usr/local/bin/opencode
 opencode --version >/dev/null
 
 # Pi CLI (pinned; npm-installed, needs the Node above -- crashes on Node 20). Keep
-# in sync with agent_types.pi-coding.version in .mngr/settings.toml. install_pi.sh
-# gives each version a directory of its own, so a re-provision never rewrites the
-# files of a pi that is still running. PI_DEPENDENCY_CUTOFF is npm's --before for
-# pi's dependencies; it cannot predate PI_VERSION's release, so move it with
-# PI_VERSION.
+# in sync with agent_types.pi-coding.version in .mngr/settings.toml.
+# PI_DEPENDENCY_CUTOFF, npm's --before for pi's dependencies, cannot predate
+# PI_VERSION's release: move it with PI_VERSION.
 if [ -f "$sources_dir/install_pi.sh" ]; then
     bash "$sources_dir/install_pi.sh" "$PI_VERSION" "$PI_DEPENDENCY_CUTOFF"
 else
