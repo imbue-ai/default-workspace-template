@@ -100,13 +100,6 @@ history. For each finding:
 
 Check them in `$WT` before landing.
 
-- **An app from an older template** (a root workspace member in the
-  template's layout, with no `uv.lock` of its own) needs converting to a
-  standalone project with `uv run --no-sync user-package-migration migrate`,
-  once the root venv is synced (`python-packaging-migration.md`, "A user app,
-  service or lib"); until then it fails to start. When resolving a conflict in
-  the root `pyproject.toml`, keep this workspace's explicit `members` list,
-  never the template's globs.
 - **An app with a record.** A template carries each app its publisher's
   workspace built as ordinary files: its directory, its record
   (`system/config/apps/<name>.toml`), its generated program files and the links
@@ -138,7 +131,8 @@ Check them in `$WT` before landing.
   then `uv run --no-sync app-install regenerate` writes what the merged
   manifest and record call for. A conflict in a record itself is this
   workspace's to keep (its port, its repositories), with only what the
-  template changed about the app taken from it.
+  template changed about the app taken from it. In the root `pyproject.toml`,
+  keep this workspace's explicit `members` list, never the template's globs.
 
 ## Landing it
 
