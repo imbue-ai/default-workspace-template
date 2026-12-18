@@ -185,9 +185,10 @@ def test_without_the_shells_build_a_skill_whose_python_package_declares_it_build
     assert _command_lines(selection) == [*_FRONTEND_BUILD, _ALWAYS_RUN, "uv run --no-sync pytest .agents/skills/refresh"]
 
 
-def test_without_the_shells_modules_a_run_that_reaches_no_app_builds_nothing(
+def test_without_the_shells_build_a_run_that_reaches_no_declaring_package_builds_nothing(
     workspace: Path,
 ) -> None:
+    declare_shell_build(workspace, "system/apps/notes")
     remove_shell_modules(workspace)
 
     selection = _select(workspace, ["system/libs/corelib/src/corelib/core_test.py"])
