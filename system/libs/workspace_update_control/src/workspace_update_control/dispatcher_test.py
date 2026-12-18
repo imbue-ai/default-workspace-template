@@ -354,10 +354,15 @@ def test_the_watchdog_decides_from_the_lead_and_worker_states(
 
 
 def test_a_working_agent_is_busy_whatever_its_type() -> None:
-    """A chat working past its turn, or one whose type mngr's config does not name while its process
-    runs, must hold the update watchdog off; nothing else about it needs to be busy."""
+    """A chat working past its turn, one whose type mngr's config does not name while its process
+    runs, or one being created must hold the update watchdog off; nothing else about it needs to be busy."""
     no_busy_chats = (frozenset[str](), frozenset[str](), frozenset[str]())
-    for state in ("RUNNING", "RUNNING_BACKGROUND", "RUNNING_UNKNOWN_AGENT_TYPE"):
+    for state in (
+        "RUNNING",
+        "RUNNING_BACKGROUND",
+        "RUNNING_UNKNOWN_AGENT_TYPE",
+        "STARTING",
+    ):
         assert _is_agent_busy({"name": "chat", "state": state}, no_busy_chats), state
     for state in ("WAITING", "UNKNOWN", "REPLACED", "DONE", "STOPPED"):
         assert not _is_agent_busy({"name": "chat", "state": state}, no_busy_chats), (

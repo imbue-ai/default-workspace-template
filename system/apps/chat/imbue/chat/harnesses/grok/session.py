@@ -6,8 +6,7 @@ from typing import Final
 
 from loguru import logger
 
-from imbue.chat.activity_state import UNKNOWN_LIFECYCLE_STATE
-from imbue.chat.activity_state import is_lifecycle_dead
+from imbue.chat.activity_state import is_lifecycle_alive
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.harnesses.grok.model import agent_model_options
@@ -66,9 +65,9 @@ class GrokHarnessSession(FileHarnessSession):
 
     def send(self, text: str, message_id: str, is_resent_when_unsure: bool = True) -> SendOutcome:
         """Type the message when mngr reports grok free, hold it while a turn runs, and otherwise give it to mngr's
-        own send, which starts a stopped grok."""
+        own send, which starts a stopped grok and waits out one being created."""
         lifecycle_state = self._deps.read_lifecycle_state()
-        if lifecycle_state is None or lifecycle_state == UNKNOWN_LIFECYCLE_STATE or is_lifecycle_dead(lifecycle_state):
+        if lifecycle_state is None or not is_lifecycle_alive(lifecycle_state):
             return super().send(text, message_id, is_resent_when_unsure)
         try:
             return self._outbox().send_or_hold(text, is_resent_when_unsure)

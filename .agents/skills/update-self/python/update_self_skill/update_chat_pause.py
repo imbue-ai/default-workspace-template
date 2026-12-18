@@ -6,10 +6,11 @@ What is paused: every chat (``user_created=true``) and background worker
 (``WAITING``) while a command it started through ``run_in_background.py`` still runs -- that
 command's report would start the agent's next turn in the middle of the apply. Left alone: the
 lead running the update, every member of its chat, every worker it launched (the update's own
-``update-self`` worker), and the ``is_primary=true`` services agent. A lead may also name agents
-to pause for memory earlier in the run; those are paused whatever their state, and one that was
-idle when paused stays stopped through the resume, untold: starting it would take back the
-memory, and the next message to it starts it anyway.
+``update-self`` worker), the ``is_primary=true`` services agent, and every agent mngr is still
+creating (``STARTING``). A lead may also name agents to pause for memory earlier in the run; those
+are paused whether busy or idle, unless still being created, and one that was idle when paused
+stays stopped through the resume, untold: starting it would take back the memory, and the next
+message to it starts it anyway.
 
 The workspace's main chat is stopped like any other busy chat, but the chat app starts it again
 as soon as it finds it stopped, without a resume prompt, so it is interrupted rather than held:
@@ -60,6 +61,9 @@ STATE_BACKGROUND = "RUNNING_BACKGROUND"
 STATE_WAITING = "WAITING"
 
 STATE_STOPPED = "STOPPED"
+
+# An agent a ``mngr create`` is still bringing up: live, but never paused, since a stop would break the create.
+STATE_STARTING = "STARTING"
 
 PRIMARY_LABEL = "is_primary"
 
@@ -176,7 +180,16 @@ class ListedAgent:
 
     @property
     def is_live(self) -> bool:
-        return self.state in (STATE_RUNNING, STATE_BACKGROUND, STATE_WAITING)
+        return self.state in (
+            STATE_RUNNING,
+            STATE_BACKGROUND,
+            STATE_WAITING,
+            STATE_STARTING,
+        )
+
+    @property
+    def is_being_created(self) -> bool:
+        return self.state == STATE_STARTING
 
 
 @dataclass(frozen=True)
@@ -499,7 +512,7 @@ def select_pause_targets(
         chosen = [
             by_name[name]
             for name in dict.fromkeys(requested_names)
-            if by_name[name].is_live
+            if by_name[name].is_live and not by_name[name].is_being_created
         ]
     else:
         chosen = [agent for agent in candidates if _is_busy(agent, runners_by_chat)]

@@ -15,5 +15,7 @@ describe("isAgentProcessDead", () => {
     // The observer could not look; the agent may be running fine. Anything that ACTS on
     // death (unmounting a terminal iframe) must not act on non-evidence.
     expect(isAgentProcessDead("UNKNOWN")).toBe(false);
+    // A mngr create is bringing the agent up; its terminal is about to have a live pane.
+    expect(isAgentProcessDead("STARTING")).toBe(false);
   });
 });

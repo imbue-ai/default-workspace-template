@@ -65,7 +65,6 @@ from imbue.chat.agent_manager import HandoffCapabilities
 from imbue.chat.agent_manager import PENDING_COMPACTION_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import ROOM_CREATE_SETTINGS
 from imbue.chat.agent_manager import UNREADABLE_CHAT_BUSY_REASON
-from imbue.chat.agent_manager import UNSEEN_AGENT_DEAD_READING_HOLD
 from imbue.chat.agent_manager import UNWATCHED_PENDING_COMPACTION_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import _AwaitedChat
 from imbue.chat.agent_manager import _FINISHED_TASK_TURN_GRACE_PASSES
@@ -9056,6 +9055,7 @@ def test_a_retired_member_still_reported_running_after_its_stop_is_stopped_again
     ("state", "is_secondary", "is_stopped"),
     [
         (AgentLifecycleState.WAITING, False, True),
+        (AgentLifecycleState.STARTING, False, False),
         (AgentLifecycleState.UNKNOWN, False, False),
         (AgentLifecycleState.WAITING, True, False),
     ],
@@ -9067,8 +9067,8 @@ def test_the_first_snapshot_stops_a_retired_member_reading_running_from_the_live
     is_secondary: bool,
     is_stopped: bool,
 ) -> None:
-    """A member that reads UNKNOWN could not be observed, which says nothing of it running, so it is left alone; a
-    preview leaves the stop to the live chat."""
+    """A member still being created (STARTING) or one that could not be observed (UNKNOWN) is not read as running,
+    so it is left alone; a preview leaves the stop to the live chat."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, _store, first, second = _recorded_chat(broadcaster, mngr_binary=mngr_binary, is_secondary=is_secondary)
     archived_name = f"archived-1-Chat-1-{first}"
@@ -10684,57 +10684,37 @@ def test_a_send_waking_an_interrupted_agent_reads_as_connecting(agent_manager: A
         assert snapshot.status is ChatStatus.STOPPED
 
 
-def _observe_lifecycle(
-    manager: AgentManager, agent_id: MngrAgentId, state: AgentLifecycleState, create_time: datetime
-) -> None:
-    manager._handle_observe_event(
-        make_agent_state_event(_agent_details("chat", agent_id=agent_id, state=state, create_time=create_time))
-    )
+def _observe_lifecycle(manager: AgentManager, agent_id: MngrAgentId, state: AgentLifecycleState) -> None:
+    manager._handle_observe_event(make_agent_state_event(_agent_details("chat", agent_id=agent_id, state=state)))
 
 
-def test_a_new_agent_read_dead_until_it_is_first_read_alive_is_never_listed_stopped(
-    agent_manager: AgentManager,
-) -> None:
+def test_an_agent_being_created_is_listed_starting_and_reads_idle(agent_manager: AgentManager) -> None:
     agent_id = MngrAgentId()
-    created_at = datetime.now(timezone.utc)
-    for state in (AgentLifecycleState.STOPPED, AgentLifecycleState.DONE, AgentLifecycleState.REPLACED):
-        _observe_lifecycle(agent_manager, agent_id, state, created_at)
-        listed = agent_manager.get_agent_info_by_id(str(agent_id))
-        assert listed is not None and listed.state == "UNKNOWN"
-        assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.IDLE
-    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.WAITING, created_at)
+
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.STARTING)
+
+    listed = agent_manager.get_agent_info_by_id(str(agent_id))
+    assert listed is not None and listed.state == "STARTING"
     assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.IDLE
 
 
-def test_a_new_agent_still_read_dead_past_the_hold_is_listed_stopped(agent_manager: AgentManager) -> None:
+def test_a_new_agent_read_stopped_is_listed_stopped_at_once(agent_manager: AgentManager) -> None:
+    """mngr reads an agent it is creating as STARTING, so a new agent that reads STOPPED really is stopped."""
     agent_id = MngrAgentId()
-    created_at = datetime.now(timezone.utc) - UNSEEN_AGENT_DEAD_READING_HOLD - timedelta(seconds=1)
-    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.DONE, created_at)
+
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.STOPPED)
+
     assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.STOPPED
 
 
-def test_a_new_agent_read_alive_once_is_listed_stopped_as_soon_as_it_reads_dead(agent_manager: AgentManager) -> None:
-    agent_id = MngrAgentId()
-    created_at = datetime.now(timezone.utc)
-    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.WAITING, created_at)
-    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.IDLE
-    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.STOPPED, created_at)
-    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.STOPPED
-
-
-def test_a_new_agents_first_turn_under_a_dead_reading_reads_working_until_the_hold_ends(
+def test_a_new_agents_first_turn_under_a_starting_reading_reads_working(
     agent_manager: AgentManager, tmp_path: Path
 ) -> None:
     agent_id = MngrAgentId()
     _turn_in_flight(agent_manager, tmp_path, str(agent_id))
-    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.DONE, datetime.now(timezone.utc))
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.STARTING)
     agent_manager._recompute_activity_state(str(agent_id), broadcast_on_change=False)
     assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.WORKING
-
-    # The same reading once the agent is past the hold is a process that died in its first turn.
-    long_ago = datetime.now(timezone.utc) - UNSEEN_AGENT_DEAD_READING_HOLD - timedelta(seconds=1)
-    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.DONE, long_ago)
-    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.INTERRUPTED
 
 
 def test_a_new_turn_forgets_the_interrupted_one(agent_manager: AgentManager, tmp_path: Path) -> None:
@@ -16802,8 +16782,8 @@ def test_a_keyed_chat_whose_first_call_is_still_starting_its_agent_is_not_an_idl
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
     """The kill order's first place is for a recurring chat between recurrences. While its key's first call is in
-    flight, the agent it creates reads idle (a dead reading of an agent never seen alive is no evidence), and a kill
-    then would fail the call."""
+    flight, the agent it creates reads idle (mngr reads it STARTING while its create runs), and a kill then would
+    fail the call."""
     agent_id = MngrAgentId()
     chat_id = ChatId(str(agent_id))
     pointer_store = InMemoryRecurringChatsStore(
@@ -16811,7 +16791,7 @@ def test_a_keyed_chat_whose_first_call_is_still_starting_its_agent_is_not_an_idl
     )
     manager = AgentManager.build(broadcaster, chat_files_root=tmp_path / "chats", recurring_chats_store=pointer_store)
     try:
-        _observe_lifecycle(manager, agent_id, AgentLifecycleState.STOPPED, datetime.now(timezone.utc))
+        _observe_lifecycle(manager, agent_id, AgentLifecycleState.STARTING)
         status = _shown_status(manager, chat_id)
         idle_recurring_chat_ids = manager.list_idle_recurring_chat_ids()
     finally:

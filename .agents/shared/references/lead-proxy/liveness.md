@@ -34,8 +34,9 @@ That check never fires while the worker is waiting on something that will wake
 it:
 
 - **A live worker of its own.** An agent whose `lead_agent` label names the
-  worker's chat, in state RUNNING or WAITING with no pending shed counts as the worker being
-  busy, so an intermediate lead waiting on its own worker is never mistaken for
+  worker's chat, in state RUNNING, RUNNING_BACKGROUND, WAITING or STARTING
+  (still being created) with no pending shed counts as the worker being busy,
+  so an intermediate lead waiting on its own worker is never mistaken for
   a dead one.
 - **A background command of its own.** A command the worker started through
   `run_in_background.py`, or a background task of Claude's own, marks the

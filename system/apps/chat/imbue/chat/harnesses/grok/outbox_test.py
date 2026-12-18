@@ -48,7 +48,7 @@ def test_a_message_to_a_free_grok_is_typed_at_once_and_never_queued(tmp_path: Pa
     assert agent.published == []
 
 
-@pytest.mark.parametrize("lifecycle_state", ["RUNNING", "UNKNOWN", None])
+@pytest.mark.parametrize("lifecycle_state", ["RUNNING", "STARTING", "UNKNOWN", None])
 def test_a_message_is_held_while_mngr_does_not_report_grok_free(tmp_path: Path, lifecycle_state: str | None) -> None:
     agent = _agent(tmp_path, lifecycle_state)
 
@@ -385,7 +385,7 @@ def test_the_worker_types_each_pick_alone_model_first_and_the_newest_of_each_the
     assert outbox.has_control_commands() is False
 
 
-@pytest.mark.parametrize("lifecycle_state", ["RUNNING", "STOPPED", "UNKNOWN", None])
+@pytest.mark.parametrize("lifecycle_state", ["RUNNING", "STOPPED", "STARTING", "UNKNOWN", None])
 def test_no_pick_is_typed_while_mngr_does_not_report_grok_free(tmp_path: Path, lifecycle_state: str | None) -> None:
     agent = _agent(tmp_path, lifecycle_state)
     agent.outbox().hold_control_command(model_command("grok-4.5"))

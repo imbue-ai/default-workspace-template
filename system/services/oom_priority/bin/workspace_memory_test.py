@@ -327,7 +327,7 @@ def test_lists_chats_and_workers_with_their_last_engagement_and_the_memory_of_th
     ]
 
 
-def test_a_busy_agent_is_offered_only_with_force_and_the_main_chat_services_agent_and_a_room_never(
+def test_a_busy_agent_is_offered_only_with_force_and_the_main_chat_services_agent_a_room_and_one_being_created_never(
     tmp_path: Path, runtime_dir: Path
 ) -> None:
     proc = tmp_path / "proc"
@@ -358,6 +358,7 @@ def test_a_busy_agent_is_offered_only_with_force_and_the_main_chat_services_agen
         chat_app_agent("agent-remote", name="remote-chat"),
         chat_app_agent("agent-worker", name="fix-login", kind="worker", is_busy=True),
         chat_app_agent("agent-new", name="never-engaged"),
+        chat_app_agent("agent-creating", name="being-created", state="STARTING"),
     ]
     for pid, agent_id in (
         (10, "agent-busy"),
@@ -368,6 +369,7 @@ def test_a_busy_agent_is_offered_only_with_force_and_the_main_chat_services_agen
         (15, "agent-stopped"),
         (16, "agent-worker"),
         (17, "agent-new"),
+        (18, "agent-creating"),
     ):
         _fake_process(proc, pid, 100 + pid)
         _register_pid(runtime_dir, pid, agent_id)
@@ -389,6 +391,11 @@ def test_a_busy_agent_is_offered_only_with_force_and_the_main_chat_services_agen
         ("busy-chat", "in use"),
     ]
     assert [(e.kind, e.name, e.why) for e in report.agents.others] == [
+        (
+            "chat",
+            "being-created",
+            "still being created: a stop would break its create",
+        ),
         (
             "chat",
             "stopped-chat",

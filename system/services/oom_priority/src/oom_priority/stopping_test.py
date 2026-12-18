@@ -567,6 +567,36 @@ def test_a_busy_chat_or_worker_stops_only_when_forced_and_the_main_chat_and_serv
     ] == ["agent-new"]
 
 
+def test_a_chat_or_worker_still_being_created_is_never_stopped_even_when_forced(
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
+) -> None:
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent("agent-new", chat_id="new-chat", state="STARTING"),
+            chat_app_agent(
+                "agent-worker", name="fix-login", kind="worker", state="STARTING"
+            ),
+        ]
+    }
+    creating = _AgentProcesses(proc_dir, "agent-new", "new-chat")
+
+    refusals = []
+    for kind, target in ((StopKind.CHAT, "new-chat"), (StopKind.WORKER, "fix-login")):
+        with pytest.raises(StopRefusedError) as refused:
+            stopping.stop(kind, target, tmp_path, is_forced=True, proc_dir=proc_dir)
+        refusals.append((refused.value.status, refused.value.detail))
+
+    being_created = (
+        "Cannot be stopped: still being created: a stop would break its create"
+    )
+    assert refusals == [(403, being_created), (403, being_created)]
+    assert creating.main.poll() is None and creating.child.poll() is None
+    assert ledger.pending_memory_stops(ledger.read_records()) == []
+    creating.main.kill()
+    creating.child.kill()
+    creating.exited()
+
+
 def test_while_an_agent_drives_the_screen_it_and_its_browser_stop_only_when_forced(
     tmp_path: Path, owners: FakeOwnerRoutes
 ) -> None:

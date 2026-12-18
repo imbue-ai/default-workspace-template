@@ -13,7 +13,6 @@ from concurrent.futures import Future
 from concurrent.futures import wait
 from contextlib import contextmanager
 from datetime import datetime
-from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 from typing import Any
@@ -53,8 +52,8 @@ from imbue.chat.activity_state import BACKGROUND_LIFECYCLE_STATE
 from imbue.chat.activity_state import CompactionCause
 from imbue.chat.activity_state import EXITED_LIFECYCLE_STATE
 from imbue.chat.activity_state import RUNNING_LIFECYCLE_STATES
-from imbue.chat.activity_state import UNKNOWN_LIFECYCLE_STATE
 from imbue.chat.activity_state import WAITING_LIFECYCLE_STATE
+from imbue.chat.activity_state import is_lifecycle_alive
 from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.activity_state import is_turn_cut_off
 from imbue.chat.activity_state import is_working_activity_state
@@ -352,7 +351,6 @@ from imbue.mngr.agents.tui_utils import RELAXED_CONFIRMATION_TIMEOUT_SECONDS
 from imbue.mngr.api.find import AgentMatch
 from imbue.mngr.api.observe import AgentRemovedEvent
 from imbue.mngr.api.observe import AgentStateEvent
-from imbue.mngr.api.observe import FULL_STATE_INTERVAL_SECONDS
 from imbue.mngr.api.observe import FullAgentStateEvent
 from imbue.mngr.api.observe import ObserveEventFollower
 from imbue.mngr.api.observe import parse_observe_event_line
@@ -938,33 +936,6 @@ def resolve_is_busy(
         or lifecycle_state == BACKGROUND_LIFECYCLE_STATE
         or has_background_task
     )
-
-
-# How old an agent the observer has never read alive must be before a dead reading of it counts. The observer
-# probes a new agent once, when it finds it, and that probe can land before the harness is up: the agent reads
-# STOPPED, DONE or REPLACED while it starts. A harness whose hooks write no activity event (codex) is not read
-# again until something else re-probes the host, at the latest the observer's full snapshot every
-# ``FULL_STATE_INTERVAL_SECONDS``. ``mngr create`` tears down an agent that is not ready within its ready timeout,
-# so by this age, the snapshot interval plus a margin for the create itself, the observer has read the agent
-# after it came up. Holding a dead reading for this long costs little: an agent that really died on launch reads
-# idle instead of stopped, and a send to it still starts it.
-UNSEEN_AGENT_DEAD_READING_HOLD: Final[timedelta] = timedelta(seconds=FULL_STATE_INTERVAL_SECONDS + 120.0)
-
-
-@pure
-def listed_lifecycle_state(observed_state: str, create_time: datetime, is_seen_alive: bool, now: datetime) -> str:
-    """The lifecycle the agent table lists for an observed agent.
-
-    A dead reading of an agent younger than ``UNSEEN_AGENT_DEAD_READING_HOLD`` that the observer has never read
-    alive is listed UNKNOWN, the reading that is no evidence either way, so nothing acts on a chat that is still
-    starting as if it had stopped. Every other reading is listed as observed: an agent read alive once that then
-    reads dead is stopped at once.
-    """
-    if is_seen_alive or not is_lifecycle_dead(observed_state):
-        return observed_state
-    if now - create_time >= UNSEEN_AGENT_DEAD_READING_HOLD:
-        return observed_state
-    return UNKNOWN_LIFECYCLE_STATE
 
 
 @pure
@@ -1937,9 +1908,6 @@ class AgentManager:
     # ``_match_by_agent_id`` are rebuilt from it after each event, and its
     # before/after key diff starts and stops the per-agent tracking.
     _agent_details_by_id: dict[str, AgentDetails]
-    # The observed agents the observe stream has reported alive at least once since this server started
-    # (``listed_lifecycle_state``).
-    _seen_alive_agent_ids: set[str]
     _agents: dict[str, AgentStateItem]
     # Agents this server created that the observe stream has not reported yet, with the number of
     # its full snapshots that have omitted each. A rebuild keeps them (observe reports a new agent
@@ -2314,7 +2282,6 @@ class AgentManager:
         manager._session_sweep_stop = threading.Event()
         manager._session_sweep_thread = None
         manager._agent_details_by_id = {}
-        manager._seen_alive_agent_ids = set()
         manager._agents = {}
         manager._created_unobserved_by_id = {}
         manager._match_by_agent_id = {}
@@ -8851,15 +8818,6 @@ class AgentManager:
                 case AgentRemovedEvent():
                     self._agent_details_by_id.pop(str(event.agent_id), None)
             details_by_id = dict(self._agent_details_by_id)
-            self._seen_alive_agent_ids = {
-                agent_id for agent_id in self._seen_alive_agent_ids if agent_id in details_by_id
-            } | {
-                agent_id
-                for agent_id, agent in details_by_id.items()
-                if not is_lifecycle_dead(agent.state.value) and agent.state.value != UNKNOWN_LIFECYCLE_STATE
-            }
-            seen_alive_agent_ids = frozenset(self._seen_alive_agent_ids)
-            listed_at = datetime.now(timezone.utc)
 
         before_ids = set(before_details)
         after_ids = set(details_by_id)
@@ -8888,9 +8846,7 @@ class AgentManager:
             new_agents[agent_id] = AgentStateItem(
                 id=agent_id,
                 name=str(agent.name),
-                state=listed_lifecycle_state(
-                    agent.state.value, agent.create_time, agent_id in seen_alive_agent_ids, listed_at
-                ),
+                state=agent.state.value,
                 labels=dict(agent.labels),
                 work_dir=str(agent.work_dir),
                 harness=parse_harness(str(agent.type)),
@@ -8937,15 +8893,6 @@ class AgentManager:
             for agent_id, created in self._created_unobserved_by_id.items():
                 new_agents[agent_id] = self._agents.get(agent_id, created.agent)
             new_agents = self._with_recent_renames_locked(new_agents)
-            # A dead reading held as UNKNOWN that is now listed dead (it outlived the hold) changes the lifecycle
-            # the activity gate reads without any change in what the observer reports.
-            previous_state_by_id = {agent_id: agent_state.state for agent_id, agent_state in self._agents.items()}
-            hold_ended_ids = {
-                agent_id
-                for agent_id, agent_state in new_agents.items()
-                if is_lifecycle_dead(agent_state.state)
-                and previous_state_by_id.get(agent_id) == UNKNOWN_LIFECYCLE_STATE
-            }
             self._agents = new_agents
             self._match_by_agent_id = new_matches
             # Known only once the listing it came with is installed, so nothing reads the list as known while
@@ -9015,11 +8962,7 @@ class AgentManager:
         # unchanged agents keep their re-applied cached state. broadcast_on_change
         # is False so the single broadcast below stays authoritative.
         with self._lock:
-            recompute_ids = [
-                agent_id
-                for agent_id in state_changed_ids | hold_ended_ids
-                if agent_id in self._activity_tracked_agents
-            ]
+            recompute_ids = [agent_id for agent_id in state_changed_ids if agent_id in self._activity_tracked_agents]
         for agent_id in recompute_ids:
             self._recompute_activity_state(agent_id, broadcast_on_change=False)
 
@@ -9065,8 +9008,8 @@ class AgentManager:
         moved on (a handoff's stop that never landed, or one revived since).
 
         Every agent a full snapshot lists is checked, so a leak from before a restart is found, and otherwise the
-        agent the event reports, so a stop that failed is tried again. UNKNOWN is no evidence of running. A secondary
-        leaves it to the live chat.
+        agent the event reports, so a stop that failed is tried again. Neither STARTING nor UNKNOWN is evidence of
+        running. A secondary leaves it to the live chat.
         """
         if self._is_secondary:
             return
@@ -9081,8 +9024,7 @@ class AgentManager:
             running_retired_ids = [
                 agent_id
                 for agent_id in sorted(checked_ids)
-                if not is_lifecycle_dead(details_by_id[agent_id].state.value)
-                and details_by_id[agent_id].state.value != UNKNOWN_LIFECYCLE_STATE
+                if is_lifecycle_alive(details_by_id[agent_id].state.value)
                 and self._is_retired_member_locked(agent_id)
                 and agent_id not in self._retired_stops_in_flight
             ]

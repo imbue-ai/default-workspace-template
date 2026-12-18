@@ -10,7 +10,8 @@ by its holder's name. These are the first two rules:
   this run's. `tk close <id> "Superseded: its holder is gone."`.
 - **A live holder**: an agent listed by
   `mngr list --format "{name}	{state}	{labels.recurrence_id}	{labels.archived_at}"`
-  carries that id, has no `archived_at`, and is `RUNNING` or `WAITING`.
+  carries that id, has no `archived_at`, and is `RUNNING`, `RUNNING_BACKGROUND`,
+  `WAITING` or `STARTING` (still being created).
   Another pass is live. Tell the user an update is already under way and end,
   recording nothing.
 

@@ -9,8 +9,8 @@ Stop buttons), decided here from the facts its owner reports (``owners``):
 - stopped only when forced, since stopping interrupts work in progress: a chat or worker the chat app reports busy
   (mid-turn, or waiting on a background task), a test run or code check, and the Screen or a browser on it while an
   agent drives the Screen. So is anything whose owner cannot be asked, since then nothing says it is idle;
-- never: the workspace's main chat (the chat app starts it again as soon as it stops), the services agent, and a
-  room's reader.
+- never: the workspace's main chat (the chat app starts it again as soon as it stops), the services agent, a
+  room's reader, and a chat or worker mngr is still creating (a stop would break its create).
 
 A chat or a worker is stopped in two parts, because the stop its owner records costs memory of its own: the chat
 app's stop runs ``mngr stop`` and ``mngr observe`` (about 200 MiB), and a worker's archive runs ``uv``, Python,
@@ -177,6 +177,10 @@ def agent_verdict(agent: AgentFacts) -> StopVerdict:
         return StopVerdict(
             StopAllowance.NEVER,
             "the main chat: the chat app starts it again as soon as it stops",
+        )
+    if agent.is_being_created:
+        return StopVerdict(
+            StopAllowance.NEVER, "still being created: a stop would break its create"
         )
     if agent.is_busy:
         return StopVerdict(

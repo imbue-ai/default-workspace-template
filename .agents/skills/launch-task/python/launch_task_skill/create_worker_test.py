@@ -2128,7 +2128,13 @@ def test_a_relaunch_after_an_awaited_gate_is_not_blocked_by_that_report(
 
 @pytest.mark.parametrize(
     "child_state,expected_idle",
-    [("RUNNING", False), ("WAITING", False), ("STOPPED", True), ("DONE", True)],
+    [
+        ("RUNNING", False),
+        ("WAITING", False),
+        ("STARTING", False),
+        ("STOPPED", True),
+        ("DONE", True),
+    ],
 )
 def test_a_worker_is_idle_only_once_its_own_children_are_finished(
     child_state: str, expected_idle: bool, tmp_path: Path
@@ -2136,7 +2142,8 @@ def test_a_worker_is_idle_only_once_its_own_children_are_finished(
     """A worker that has ended its turn is idle only if no agent labelled with
     it as lead is still live. RUNNING is obviously live; WAITING is too -- a
     sub-worker sitting on its own gate report is exactly what an intermediate
-    lead is waiting to answer -- while STOPPED and DONE are finished."""
+    lead is waiting to answer -- and so is STARTING, a sub-worker still being
+    created, while STOPPED and DONE are finished."""
     worker = _unique("worker")
     child = _unique("child")
     runner = _RecordingRunner()

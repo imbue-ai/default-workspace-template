@@ -97,9 +97,9 @@ A match is decided by rule, never by asking. `tk show <id>` names its holder
 
 - **Your own name**: an earlier attempt of this chat's. `tk close <id>
   "Superseded: its holder is gone."`.
-- **A holder `mngr list --format "{name}	{state}"` shows `RUNNING` or
-  `WAITING`**: another pass is live. Tell the user an update is already under
-  way and end, recording nothing.
+- **A holder `mngr list --format "{name}	{state}"` shows `RUNNING`,
+  `RUNNING_BACKGROUND`, `WAITING` or `STARTING`**: another pass is live. Tell
+  the user an update is already under way and end, recording nothing.
 - **Any other holder** is gone: read
   `.agents/shared/references/harden-contention.md` and
   `references/taking-over-a-pass.md`, then take its pass over, or supersede

@@ -1,0 +1,1 @@
+mngr is pinned to the build that reports an agent its `mngr create` has not started yet as `STARTING`. The routines spec gives only a chat the chat app does not list yet a minute to show up, as the routines library does.
