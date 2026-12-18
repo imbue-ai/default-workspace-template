@@ -8,6 +8,7 @@ from disk_headroom.space import (
     HostQuota,
     compute_disk_space,
     is_host_quota_stale,
+    is_on_same_filesystem,
     read_disk_space,
 )
 
@@ -114,12 +115,17 @@ def test_a_stale_file_reads_as_no_room_left(
 
 
 def test_a_path_on_another_filesystem_is_not_held_to_the_quota(tmp_path: Path) -> None:
-    # /tmp in a workspace is a RAM disk the machine's quota does not cover; /dev
-    # stands in for it here as a filesystem every test machine has beside its disk.
+    # /tmp in a workspace is a RAM disk the machine's quota does not cover. A
+    # pseudo-filesystem stands in for it: a sandbox can size /dev like its disk.
     diskinfo = tmp_path / ".host-diskinfo"
     _write_diskinfo(diskinfo, limit=_GIB, used=_GIB, published_at=_NOW)
+    other_filesystem = next(
+        path
+        for path in (Path("/proc"), Path("/dev"))
+        if path.exists() and not is_on_same_filesystem(path, tmp_path)
+    )
 
-    space = read_disk_space(Path("/dev"), host_diskinfo=diskinfo, clock=lambda: _NOW)
+    space = read_disk_space(other_filesystem, host_diskinfo=diskinfo, clock=lambda: _NOW)
 
     assert space.quota_free is None
     assert space.free == space.filesystem_free

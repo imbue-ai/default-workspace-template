@@ -1,0 +1,1 @@
+The test that a path on another filesystem is not held to the cloud quota now compares against `/proc` (falling back to `/dev`) only after checking it really reads as a different filesystem; a CI sandbox that sized `/dev` like its disk made it fail intermittently.
