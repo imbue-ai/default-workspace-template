@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# env.d unit: sets pi's terminal mode, cache warming and built-in extensions in the home
-# settings every pi agent links to, each only where the file has none, so a value the user set wins.
-# The first-boot seed runs it too.
-#
-# pi 1.x defaults to a fullscreen UI, which leaves the agent's tmux pane none of the conversation, to
-# keeping prompt caches warm with paid model requests for up to 30 minutes after each run (read from
-# this file only), and to loading the mcp, codemode and tool-search built-ins.
+# env.d unit: sets pi's terminal mode, cache warming and built-in extensions in its home settings, each only where unset.
 #
 # env.d contract: idempotent with a fast satisfied-check -- no markers.
 set -euo pipefail
