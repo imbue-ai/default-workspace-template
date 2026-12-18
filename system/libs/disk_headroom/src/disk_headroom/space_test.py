@@ -116,6 +116,9 @@ def test_a_stale_file_reads_as_no_room_left(
 def test_a_path_on_another_filesystem_is_not_held_to_the_quota(tmp_path: Path) -> None:
     # /tmp in a workspace is a RAM disk the machine's quota does not cover; /dev
     # stands in for it here as a filesystem every test machine has beside its disk.
+    # Filesystems are told apart by size, and some sandboxes give /dev the disk's own.
+    if shutil.disk_usage("/dev").total == shutil.disk_usage(tmp_path).total:
+        pytest.skip("/dev reports the same size as the disk the test writes to")
     diskinfo = tmp_path / ".host-diskinfo"
     _write_diskinfo(diskinfo, limit=_GIB, used=_GIB, published_at=_NOW)
 
