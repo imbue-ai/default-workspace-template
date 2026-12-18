@@ -162,6 +162,27 @@ def test_a_shared_file_the_template_names_that_exists_nowhere_is_reported(
     assert f"- {gone}: the same here" not in report
 
 
+def test_a_shared_file_that_became_a_link_here_is_shown_as_differing(
+    tmp_path: Path,
+) -> None:
+    upstream, release_one = _releases(tmp_path)
+    template = _template_on(tmp_path, upstream, release_one, records_base=True)
+    workspace = _workspace_on_release_two(tmp_path, upstream)
+    (workspace / _CORE).unlink()
+    (workspace / _CORE).symlink_to("core-daily.md")
+    commit_files(
+        workspace,
+        {".agents/shared/references/core-daily.md": "# Core\n\nRun it daily.\n"},
+        "the core reference moves behind a link",
+    )
+
+    report = _review(workspace, template)
+
+    assert f"- {_CORE}: differs here" in report
+    assert f"- {_CORE}: the same here" not in report
+    assert "+core-daily.md" in report
+
+
 def test_a_file_the_template_renamed_from_its_base_is_searched_for_retired_names(
     tmp_path: Path,
 ) -> None:

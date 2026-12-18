@@ -250,14 +250,19 @@ def _shared_references_section(
                 "template's skills name a file that exists nowhere"
             )
             continue
-        lines.append(
-            {
-                "M": f"- {path}: differs here (diff below)",
-                "D": f"- {path}: NOT in this workspace",
-                "A": f"- {path}: not in the template's base; it arrives with the template",
-            }.get(kind or "", f"- {path}: the same here")
-        )
-    changed = [path for path in references if status.get(path) == "M"]
+        if kind is None:
+            lines.append(f"- {path}: the same here")
+        elif kind == "D":
+            lines.append(f"- {path}: NOT in this workspace")
+        elif kind == "A":
+            lines.append(
+                f"- {path}: not in the template's base; it arrives with the template"
+            )
+        else:
+            lines.append(f"- {path}: differs here (diff below)")
+    # Anything but an addition or a removal differs: a changed text (M), and a file that
+    # is a link on one side and a regular file on the other (T).
+    changed = [path for path in references if status.get(path) not in (None, "A", "D")]
     if changed:
         lines += [
             "",
