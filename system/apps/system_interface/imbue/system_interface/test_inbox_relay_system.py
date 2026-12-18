@@ -50,9 +50,11 @@ def test_the_route_gives_an_inbox_that_has_hung_ten_seconds_before_it_is_unavail
         finally:
             released.set()
 
-    assert (response.status_code, response.get_json()["code"]) == (503, "INBOX_UNAVAILABLE")
     # Long enough for an inbox busy with a large listing, and well within a client's 15-second poll.
-    assert 10.0 <= elapsed < 14.0
+    assert (response.status_code, 10.0 <= elapsed < 14.0) == (503, True), (
+        f"{response.status_code} after {elapsed:.1f} s"
+    )
+    assert response.get_json()["code"] == "INBOX_UNAVAILABLE"
 
 
 # The inbox's contract cases, replayed against the real inbox app with the owner's calls through the route.

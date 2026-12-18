@@ -542,8 +542,8 @@ def shell_over_inbox(
     return shell_application(tmp_path, inventory, broadcaster, is_preview=is_preview)
 
 
-# How long the hung stand-in holds a call at most. Past the route's 10-second answer timeout, and short of a test's
-# own limit, so a route that stopped timing out fails that test on its answer rather than on the test's limit.
+# How long the hung stand-in holds a call at most, should a test fail before releasing it: past the route's 10-second
+# answer timeout.
 HUNG_INBOX_RELEASE_LIMIT_SECONDS: Final[float] = 20.0
 
 
