@@ -244,7 +244,8 @@ check resumes it. Otherwise:
 
 If the worker is gone (no agent has its name), there is nothing to resume:
 record the pass as failed, and it is started fresh once its creations change
-or the user asks. If its branch holds commits, say so in the summary.
+or the user asks. If its branch holds commits, the failed pass's line in the
+summary (`summary.md`, "Overnight") adds that the work done so far is kept.
 
 ## A pass that holds a critical app
 
