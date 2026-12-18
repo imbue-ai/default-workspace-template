@@ -1,0 +1,25 @@
+# The inbox app: the workspace's notifications, kept as its data under data/.apps/inbox/. Senders inside the
+# workspace post to it; the owner's clients read and clear it through the shell's workspace route
+# (/api/workspace/notifications/<version>/<operation>), since a client outside the workspace cannot call this app
+# itself. The contract is system/apps/inbox/README.md and contract/v1/cases.json.
+name = "inbox"
+display_name = "Inbox"
+description = "The workspace's notifications, kept so that one sent while nobody is looking waits, and one viewed anywhere clears everywhere."
+api_schema_path = "/api/schema"
+# No window: it is a service with routes. Hidden from every open surface and from the Share tab.
+internal = true
+system = true
+# Every notification a workspace sends goes through it, so the shell never stops or parks it, and the update
+# apply snapshots and rolls it back with the other critical apps.
+critical = true
+# It must take notifications whenever the workspace runs, whether or not any window is open.
+stop_when_no_windows = false
+priority = "inbox"
+
+# A preview runs a changed copy of the app over a copy of its data, so a change can be tried without touching
+# the live inbox.
+[preview]
+command = ["inbox-app"]
+env = {INBOX_APP_PORT = "{port:main}", INBOX_APP_HOST = "{host}", INBOX_DATA_DIR = "{copy:data}"}
+copies = {data = "data/.apps/inbox"}
+health_path = "/api/health"

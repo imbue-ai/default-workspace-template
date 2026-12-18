@@ -51,6 +51,7 @@ members = [
     "getting-started",
     "github-sync",
     "host-backup",
+    "inbox-app",
     "latchkey-access",
     "launch-custom-agent-skill",
     "launch-task-skill",
@@ -1212,6 +1213,7 @@ dependencies = [
     { name = "github-sync" },
     { name = "host-backup" },
     { name = "imbue-common" },
+    { name = "inbox-app" },
     { name = "litellm" },
     { name = "onboarding-activity" },
     { name = "onboarding-checklist" },
@@ -1268,6 +1270,7 @@ requires-dist = [
     { name = "github-sync", editable = "system/libs/github_sync" },
     { name = "host-backup", editable = "system/services/host_backup" },
     { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=b2c468615c46ff9340257ff3a0448f893f8e660a" },
+    { name = "inbox-app", editable = "system/apps/inbox" },
     { name = "litellm", specifier = ">=1.88.1" },
     { name = "onboarding-activity", editable = "system/libs/onboarding_activity" },
     { name = "onboarding-checklist", editable = "system/apps/onboarding_checklist" },
@@ -2225,6 +2228,49 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/e7/72/c600ae4f68c28fc19f9c31b9403053e5dbb8cace2e6842c7b7c3e4d42fe9/importlib_metadata-8.9.0.tar.gz", hash = "sha256:58850626cef4bd2df100378b0f2aea9724a7b92f10770d547725b047078f99ee", size = 56140, upload-time = "2026-03-20T16:56:26.362Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/7d/f9/97f2ca8bb3ec6e4b1d64f983ebe98b9a192faddff67fac3d6303a537e670/importlib_metadata-8.9.0-py3-none-any.whl", hash = "sha256:e0f761b6ea91ced3b0844c14c9d955224d538105921f8e6754c00f6ca79fba7f", size = 27220, upload-time = "2026-03-20T16:56:25.07Z" },
+]
+
+[[package]]
+name = "inbox-app"
+version = "0.1.0"
+source = { editable = "system/apps/inbox" }
+dependencies = [
+    { name = "flask" },
+    { name = "imbue-app-sdk" },
+    { name = "imbue-common" },
+    { name = "loguru" },
+    { name = "pydantic" },
+    { name = "werkzeug" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "imbue-app-sdk", extra = ["testing"] },
+    { name = "inline-snapshot" },
+    { name = "pytest" },
+    { name = "pytest-timeout" },
+    { name = "ruff" },
+    { name = "ty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "flask", specifier = ">=3.0" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=b2c468615c46ff9340257ff3a0448f893f8e660a" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=b2c468615c46ff9340257ff3a0448f893f8e660a" },
+    { name = "loguru", specifier = ">=0.7" },
+    { name = "pydantic", specifier = ">=2.0" },
+    { name = "werkzeug", specifier = ">=3.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=b2c468615c46ff9340257ff3a0448f893f8e660a" },
+    { name = "inline-snapshot", specifier = ">=0.13" },
+    { name = "pytest", specifier = ">=9.0" },
+    { name = "pytest-timeout", specifier = ">=2.3.0" },
+    { name = "ruff", specifier = "~=0.12.8" },
+    { name = "ty", specifier = "==1.0.0" },
 ]
 
 [[package]]
@@ -4505,6 +4551,7 @@ dev = [
     { name = "coverage" },
     { name = "imbue-app-sdk", extra = ["testing"] },
     { name = "imbue-mngr" },
+    { name = "inbox-app" },
     { name = "inline-snapshot" },
     { name = "mngr-cli-contract" },
     { name = "playwright" },
@@ -4557,6 +4604,7 @@ dev = [
     { name = "coverage" },
     { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=b2c468615c46ff9340257ff3a0448f893f8e660a" },
     { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=b2c468615c46ff9340257ff3a0448f893f8e660a" },
+    { name = "inbox-app", editable = "system/apps/inbox" },
     { name = "inline-snapshot", specifier = ">=0.13" },
     { name = "mngr-cli-contract", editable = "system/libs/mngr_cli_contract" },
     { name = "playwright", specifier = ">=1.40" },

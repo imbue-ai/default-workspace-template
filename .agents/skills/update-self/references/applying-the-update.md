@@ -153,7 +153,7 @@ chats stay paused through that round, which covers only those commits.
 Only when the update touches any of these:
 
 - a critical app's tree: `system/apps/system_interface/`, `system/apps/chat/`,
-  `system/apps/terminal/`, `system/apps/terminal_pty/`;
+  `system/apps/terminal/`, `system/apps/terminal_pty/`, `system/apps/inbox/`;
 - the frontend of the Getting Started, Files, Routines, Screen, Style Guide,
   Onboarding checklist or System Monitor app: `system/apps/getting_started/frontend/`,
   `system/apps/files/frontend/`, `system/apps/routines/frontend/`,

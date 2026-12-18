@@ -805,6 +805,11 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     assert by_name["chat"].program == "chat"
     assert by_name["chat"].priority == "chat"
     assert by_name["terminal"].critical is True
+    # The inbox app (system/apps/inbox): no window, and never stopped, since every notification goes through it.
+    assert by_name["inbox"].internal is True
+    assert by_name["inbox"].critical is True
+    assert by_name["inbox"].priority == "inbox"
+    assert by_name["inbox"].launch_paths == ()
     assert by_name["files"].critical is False
     assert by_name["screen"].critical is False
     # The Screen (docs/system/specs/screen/spec.md D2 and section 18): one page at its root, the browser a launch
@@ -871,6 +876,7 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         "chat": False,
         "terminal": False,
         "terminal-pty": False,
+        "inbox": False,
         "files": True,
         "screen": False,
         "getting-started": True,
@@ -907,6 +913,7 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         "chat": "system",
         "terminal": "system",
         "terminal-pty": "internal",
+        "inbox": "internal",
         "files": "system",
         "screen": "system",
         "getting-started": "system",

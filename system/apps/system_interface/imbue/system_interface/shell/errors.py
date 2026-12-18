@@ -261,3 +261,18 @@ class CloudConnectionsUnsupportedError(ShellError, LookupError):
 class ChatAppUnavailableError(ShellError, RuntimeError):
     """No registered app takes a message for a chat, or the one that does could not be handed it: it is not
     running, timed out, or answered something that is no answer to a message (answered 503)."""
+
+
+class InboxNotRegisteredError(ShellError, LookupError):
+    """No registered app is named ``inbox``: a template from before it, or one the user removed or renamed (answered
+    409 ``NO_INBOX``)."""
+
+
+class InboxServesNoSuchCallError(ShellError, LookupError):
+    """The inbox app answered 404, whatever its body: it serves no such version or operation of its contract, or a
+    user's change broke the route (answered 409 ``NO_INBOX``)."""
+
+
+class InboxUnavailableError(ShellError, RuntimeError):
+    """The inbox app could not be asked: it is not running, did not answer in time, or answered something that is
+    no JSON object (answered 503 ``INBOX_UNAVAILABLE``)."""

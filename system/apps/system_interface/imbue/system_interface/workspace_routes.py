@@ -6,14 +6,15 @@ in a library: the grants in ``share_grants``, the profile snapshot and the timez
 backup configuration in ``workspace_backup_setup``, the backup runs, the list of backups and the export of one in
 ``workspace_backups``, and the updates in ``workspace_update_control``. What the shell
 itself holds comes from the shell: the workspace's apps and its first desktop's wallpaper, and the suggestion
-switches and a message for a chat, which it passes to the app that keeps them.
+switches and a message for a chat, which it passes to the app that keeps them, and a call to the workspace's
+inbox, which it carries to the inbox app as it came.
 
 A route asks for no more than the request guard already does: it reads the requester's identity, so a header that
 does not parse is refused, and it does not ask for the owner, since whoever a proxy admits to this internal app
 already reaches the terminal, and with it every file a route writes or a backup holds. Two routes are the
 exception and answer the owner alone: the read of the backup credentials, which answers a secret to a client
 outside the workspace, and the message for a chat, which is for what the owner's client tells an agent on the
-owner's behalf.
+owner's behalf. The inbox's route leaves who may call it to the inbox app, which reads the identity passed on.
 
 A refusal is ``{"detail", "code"}`` under a 4xx, a route that could not do what it was asked is the same under a
 5xx, and an answer that describes what the workspace did, including that it declined, is a 200 with an ``outcome``.
@@ -33,6 +34,7 @@ from urllib.parse import urlencode
 from app_manifest.registry import RegistryRow
 from flask import Flask
 from flask import Response
+from flask import jsonify
 from flask import request
 from flask import send_file
 from flask.typing import ResponseReturnValue
@@ -121,8 +123,12 @@ from imbue.system_interface.shell.desktop_routes import wallpaper_directories
 from imbue.system_interface.shell.errors import ChatAppUnavailableError
 from imbue.system_interface.shell.errors import CloudConnectionsUnavailableError
 from imbue.system_interface.shell.errors import CloudConnectionsUnsupportedError
+from imbue.system_interface.shell.errors import InboxNotRegisteredError
+from imbue.system_interface.shell.errors import InboxServesNoSuchCallError
+from imbue.system_interface.shell.errors import InboxUnavailableError
 from imbue.system_interface.shell.errors import SuggestionSettingsUnavailableError
 from imbue.system_interface.shell.errors import SuggestionSettingsUnsupportedError
+from imbue.system_interface.shell.notifications import pass_to_inbox
 from imbue.system_interface.shell.route_helpers import HTTP_ACCEPTED
 from imbue.system_interface.shell.route_helpers import HTTP_BAD_REQUEST
 from imbue.system_interface.shell.route_helpers import HTTP_CONFLICT
@@ -153,6 +159,7 @@ from imbue.system_interface.workspace_api_models import CODE_CLOUD_CONNECTIONS_U
 from imbue.system_interface.workspace_api_models import CODE_EXPORT_RUNNING
 from imbue.system_interface.workspace_api_models import CODE_GRANTS_MOVED
 from imbue.system_interface.workspace_api_models import CODE_GRANTS_UNREADABLE
+from imbue.system_interface.workspace_api_models import CODE_INBOX_UNAVAILABLE
 from imbue.system_interface.workspace_api_models import CODE_INVALID_DESTINATION
 from imbue.system_interface.workspace_api_models import CODE_INVALID_GRANTS
 from imbue.system_interface.workspace_api_models import CODE_INVALID_PROFILE
@@ -161,6 +168,7 @@ from imbue.system_interface.workspace_api_models import CODE_INVALID_SETTINGS
 from imbue.system_interface.workspace_api_models import CODE_INVALID_TIMEZONE
 from imbue.system_interface.workspace_api_models import CODE_INVALID_UPDATE_SETTINGS
 from imbue.system_interface.workspace_api_models import CODE_NOT_AT_WORKSPACE_ROOT
+from imbue.system_interface.workspace_api_models import CODE_NO_INBOX
 from imbue.system_interface.workspace_api_models import CODE_NO_ROOM_TO_EXPORT
 from imbue.system_interface.workspace_api_models import CODE_OWNER_ONLY
 from imbue.system_interface.workspace_api_models import CODE_PREVIEW
@@ -196,6 +204,8 @@ from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_VERIFI
 from imbue.system_interface.workspace_api_models import OPERATION_CHATS_MESSAGE_SEND
 from imbue.system_interface.workspace_api_models import OPERATION_CLOUD_CONNECTIONS_READ
 from imbue.system_interface.workspace_api_models import OPERATION_CLOUD_CONNECTIONS_WRITE
+from imbue.system_interface.workspace_api_models import OPERATION_NOTIFICATIONS_READ
+from imbue.system_interface.workspace_api_models import OPERATION_NOTIFICATIONS_WRITE
 from imbue.system_interface.workspace_api_models import OPERATION_PROFILE_WRITE
 from imbue.system_interface.workspace_api_models import OPERATION_SHARING_GRANTS_WRITE
 from imbue.system_interface.workspace_api_models import OPERATION_SHARING_READ
@@ -271,6 +281,7 @@ APPS_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/apps"
 WALLPAPER_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/wallpaper"
 # Its one variable part is spelled as the route table spells it; ``workspace_route_rule`` is Flask's spelling.
 CHAT_MESSAGE_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/chats/{{chat_id}}/message"
+NOTIFICATIONS_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/notifications/{{version}}/{{operation}}"
 
 _PREVIEW_REFUSAL_DETAIL: Final[str] = "This is a preview of a proposed change; it cannot change the live workspace."
 _CREDENTIALS_OWNER_ONLY_REFUSAL_DETAIL: Final[str] = "Only the workspace's owner may read its backup credentials."
@@ -1250,6 +1261,55 @@ def send_chat_message(chat_id: str) -> ResponseReturnValue:
         raise _chat_unavailable(NOT_AN_ANSWER_DETAIL) from e
 
 
+# The notifications
+
+
+def _notifications_refusal(detail: str, code: str, status: int) -> Response:
+    """A refusal of the notifications route as the error object every workspace route answers, built here since
+    the route is schemaless and so cannot answer through ``model_response``."""
+    response = jsonify(WorkspaceRouteError(detail=detail, code=code).model_dump(mode="json"))
+    response.status_code = status
+    return response
+
+
+def relay_notifications(version: str, operation: str) -> ResponseReturnValue:
+    """Carry a call to the workspace's inbox, and answer what the inbox answered.
+
+    The workspace's notifications are kept by its app named ``inbox``, which serves its contract under
+    ``/api/notifications/<version>/<operation>``. The call is carried there as it came, with its method, its query
+    string, its body and the identity it arrived under, and the inbox's answer comes back under its own status:
+    the inbox decides who may call it, and which versions and operations it serves.
+
+    Three answers are the shell's own. When no app of the workspace is named ``inbox``, or the inbox answers 404
+    with any body, which is a version or operation it does not serve or a route a change to it broke, the answer
+    is 409 NO_INBOX: the workspace has no inbox a client of that version can use. When the inbox does not take the
+    connection in 5 seconds, does not answer in 10, or answers anything else that is no JSON object, the answer is
+    503 INBOX_UNAVAILABLE, and asking again later is right. A preview shell carries nothing to the live inbox, and
+    answers 403 PREVIEW.
+    """
+    request_identity()
+    # A read reaches the live inbox as a write does, so a preview carries neither.
+    if get_state().is_preview:
+        return _notifications_refusal(_PREVIEW_REFUSAL_DETAIL, CODE_PREVIEW, HTTP_FORBIDDEN)
+    try:
+        answer = pass_to_inbox(
+            get_state().shell.inventory.entries(),
+            request.method,
+            version,
+            operation,
+            request.query_string,
+            request.get_data(),
+            request.headers.get(IDENTITY_HEADER),
+        )
+    except (InboxNotRegisteredError, InboxServesNoSuchCallError) as e:
+        return _notifications_refusal(str(e), CODE_NO_INBOX, HTTP_CONFLICT)
+    except InboxUnavailableError as e:
+        return _notifications_refusal(str(e), CODE_INBOX_UNAVAILABLE, HTTP_SERVICE_UNAVAILABLE)
+    response = jsonify(answer.body)
+    response.status_code = answer.status
+    return response
+
+
 # The apps and the wallpaper
 
 
@@ -1315,6 +1375,11 @@ def _route(
 _SUGGESTIONS_FAILURES: Final[tuple[AlternateResponse, ...]] = (
     AlternateResponse(status=HTTP_NOT_IMPLEMENTED, model=WorkspaceRouteError),
     AlternateResponse(status=HTTP_SERVICE_UNAVAILABLE, model=WorkspaceRouteError),
+)
+
+# The inbox's contract is the inbox app's, which versions it in the path; the shell passes its JSON on as it is.
+_NOTIFICATIONS_SCHEMALESS_REASON: Final[str] = (
+    "The inbox app's own JSON answer, passed on under the app's status; the inbox's versioned contract describes it"
 )
 
 WORKSPACE_ROUTE_TABLE: RouteTable = {
@@ -1390,6 +1455,8 @@ WORKSPACE_ROUTE_TABLE: RouteTable = {
             AlternateResponse(status=HTTP_SERVICE_UNAVAILABLE, model=WorkspaceRouteError),
         ),
     ),
+    ("GET", NOTIFICATIONS_ROUTE): SchemalessRoute(reason=_NOTIFICATIONS_SCHEMALESS_REASON),
+    ("POST", NOTIFICATIONS_ROUTE): SchemalessRoute(reason=_NOTIFICATIONS_SCHEMALESS_REASON),
 }
 
 # The operation each route serves, as the status route names it; the status route itself serves none.
@@ -1422,6 +1489,8 @@ WORKSPACE_OPERATION_BY_ROUTE: Final[dict[tuple[str, str], str]] = {
     ("GET", APPS_ROUTE): OPERATION_APPS_READ,
     ("GET", WALLPAPER_ROUTE): OPERATION_WALLPAPER_READ,
     ("POST", CHAT_MESSAGE_ROUTE): OPERATION_CHATS_MESSAGE_SEND,
+    ("GET", NOTIFICATIONS_ROUTE): OPERATION_NOTIFICATIONS_READ,
+    ("POST", NOTIFICATIONS_ROUTE): OPERATION_NOTIFICATIONS_WRITE,
 }
 
 # A view takes the variable parts of its route's path.
@@ -1455,6 +1524,8 @@ _VIEW_BY_ROUTE: Final[dict[tuple[str, str], Callable[..., ResponseReturnValue]]]
     ("GET", APPS_ROUTE): read_apps,
     ("GET", WALLPAPER_ROUTE): read_wallpaper,
     ("POST", CHAT_MESSAGE_ROUTE): send_chat_message,
+    ("GET", NOTIFICATIONS_ROUTE): relay_notifications,
+    ("POST", NOTIFICATIONS_ROUTE): relay_notifications,
 }
 
 

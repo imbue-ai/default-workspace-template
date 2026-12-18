@@ -55,6 +55,14 @@ Built-in apps:
   the Screen, the `browser` launch path, the fleet API and the CDP proxy agents
   drive it through, the `browser` command). Served on port 8090 by the
   `screen-service` package.
+- `inbox/` - The inbox: the workspace's notifications, kept as its data under
+  `data/.apps/inbox/` so that one sent while nobody is looking waits and one
+  viewed anywhere clears everywhere. It has no window and is never stopped:
+  senders inside the workspace post to it, and the owner's clients read and
+  clear it through the shell's workspace route
+  `/api/workspace/notifications/<version>/<operation>`. Its README holds the
+  versioned contract, and `contract/v1/cases.json` its cases. Served on port
+  8020 by the `inbox-app` package.
 - `routines/` - Routines: everything that runs on a schedule (the routines
   library, `system/libs/routines/`), each with its health, next run and history,
   and run-now, on/off, reschedule and fix controls. Served on port 8050 by the

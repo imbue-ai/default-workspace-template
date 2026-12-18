@@ -3656,6 +3656,88 @@
         "x-workspace-operation": "cloud_connections.write"
       }
     },
+    "/api/workspace/notifications/{version}/{operation}": {
+      "get": {
+        "description": "Carry a call to the workspace's inbox, and answer what the inbox answered.\n\nThe workspace's notifications are kept by its app named ``inbox``, which serves its contract under\n``/api/notifications/<version>/<operation>``. The call is carried there as it came, with its method, its query\nstring, its body and the identity it arrived under, and the inbox's answer comes back under its own status:\nthe inbox decides who may call it, and which versions and operations it serves.\n\nThree answers are the shell's own. When no app of the workspace is named ``inbox``, or the inbox answers 404\nwith any body, which is a version or operation it does not serve or a route a change to it broke, the answer\nis 409 NO_INBOX: the workspace has no inbox a client of that version can use. When the inbox does not take the\nconnection in 5 seconds, does not answer in 10, or answers anything else that is no JSON object, the answer is\n503 INBOX_UNAVAILABLE, and asking again later is right. A preview shell carries nothing to the live inbox, and\nanswers 403 PREVIEW.",
+        "operationId": "get_api_workspace_notifications_version_operation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The inbox app's own JSON answer, passed on under the app's status; the inbox's versioned contract describes it"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Carry a call to the workspace's inbox, and answer what the inbox answered.",
+        "x-no-schema": "The inbox app's own JSON answer, passed on under the app's status; the inbox's versioned contract describes it",
+        "x-workspace-operation": "notifications.read"
+      },
+      "post": {
+        "description": "Carry a call to the workspace's inbox, and answer what the inbox answered.\n\nThe workspace's notifications are kept by its app named ``inbox``, which serves its contract under\n``/api/notifications/<version>/<operation>``. The call is carried there as it came, with its method, its query\nstring, its body and the identity it arrived under, and the inbox's answer comes back under its own status:\nthe inbox decides who may call it, and which versions and operations it serves.\n\nThree answers are the shell's own. When no app of the workspace is named ``inbox``, or the inbox answers 404\nwith any body, which is a version or operation it does not serve or a route a change to it broke, the answer\nis 409 NO_INBOX: the workspace has no inbox a client of that version can use. When the inbox does not take the\nconnection in 5 seconds, does not answer in 10, or answers anything else that is no JSON object, the answer is\n503 INBOX_UNAVAILABLE, and asking again later is right. A preview shell carries nothing to the live inbox, and\nanswers 403 PREVIEW.",
+        "operationId": "post_api_workspace_notifications_version_operation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The inbox app's own JSON answer, passed on under the app's status; the inbox's versioned contract describes it"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Carry a call to the workspace's inbox, and answer what the inbox answered.",
+        "x-no-schema": "The inbox app's own JSON answer, passed on under the app's status; the inbox's versioned contract describes it",
+        "x-workspace-operation": "notifications.write"
+      }
+    },
     "/api/workspace/profile": {
       "put": {
         "description": "Write the profile snapshot a client materialized from the workspace's account, as it is.\n\nA snapshot of a format newer than this template knows is written all the same. One that equals the stored\nsnapshot apart from when it was written leaves the file alone and answers ``is_written`` false, so a client\nthat sends the snapshot whenever it opens the workspace announces no change that did not happen. The shell\ntells its pages when the keybindings in it change.",
