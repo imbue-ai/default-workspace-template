@@ -19,7 +19,8 @@ it spells the latchkey gateway's environment and header names itself rather than
 - The chat app (`system/apps/chat/imbue/chat/imbue_studio_notifications.py`): mentions and
   sign-in notices, and chat reads when a page starts watching a chat.
 - The routines library (`system/libs/routines/src/routines/notifications.py`), for a routine's
-  notice, and through it the Caretaker's question (`system/services/caretaker/src/caretaker/announce.py`).
+  notice, and through it the Caretaker's question
+  (`system/services/caretaker/src/caretaker/announce.py`).
 - The shell's resource gauge
   (`system/apps/system_interface/imbue/system_interface/shell/resource_gauge.py`), which resends
   an undelivered warning under the id it first used.
