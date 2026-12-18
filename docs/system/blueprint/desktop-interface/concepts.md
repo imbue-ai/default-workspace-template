@@ -21,13 +21,13 @@ Windows are positioned boxes that a separate live-page layer mirrors; they are n
 
 | Concept | Was | One line | Owner | Alternatives considered |
 |---|---|---|---|---|
-| Desktop | project, view | A named collection of windows and shortcuts with a wallpaper | Shell, shared | space, screen, room |
+| Desktop | project, view | A named collection of windows with a wallpaper | Shell, shared | space, screen, room |
 | Window | tab, panel, instance | One app page: an app, a path under its origin, and a title; exists on exactly one desktop | Desktop, shared | pane, frame, card |
 | Placement | layout entry | Where one client keeps one window: frame, state, minimized, and its place in that client's stack | Shell, per client | geometry, arrangement |
 | Layout | layout | One client's ordered placements for one desktop | Shell, per client | arrangement |
 | Backdrop | -- | The area of a desktop behind its windows: the wallpaper and the shortcut grid | Rendering of a desktop | surface, canvas, stage |
 | Wallpaper | -- | The image a desktop's backdrop shows | Desktop, shared | background |
-| Shortcut | shortcut (rail row) | An entry on the backdrop that runs an app action, in one grid cell | Desktop, shared | icon (its rendering), pin, tile |
+| Shortcut | shortcut (rail row) | An entry on the backdrop that runs an app action, in one grid cell | A person's list, shared | icon (its rendering), pin, tile |
 | Launch path | action, instance create | A path under an app's origin that an app declares as a way to start something, with a label and optional parameters | Manifest | action, entry point |
 | Title bar | tab header | A window's top strip: icon, title, window menu, and the window controls | Window | header, chrome |
 | Taskbar | -- (the old "dock" was dockview) | The bar along the bottom: the launcher field, one entry per window, the system tray | Rendered, not stored | dock, panel, shelf |
@@ -41,8 +41,9 @@ The sections below define each one.
 
 ### 2.1 Desktop
 
-A desktop has an id (the slugified name, stable across renames), a name, a **wallpaper**, a **theme** (its own choice, or none to wear the workspace's default), its **shortcuts**, its **windows**, and an **owner** by convention (its record also keeps a colour and a glyph, which nothing draws any more).
-Everything on a desktop is shared truth: every client sees the same desktops with the same windows, shortcuts, and wallpaper.
+A desktop has an id (the slugified name, stable across renames), a name, a **wallpaper**, a **theme** (its own choice, or none to wear the workspace's default), its **windows**, and an **owner** by convention (its record also keeps a colour and a glyph, which nothing draws any more).
+It holds no shortcuts: its backdrop draws its owner's (section 2.5).
+Everything on a desktop is shared truth: every client sees the same desktops with the same windows and wallpaper, and on each backdrop the same shortcuts.
 A workspace always has at least one desktop; deleting the last one is refused, and a fresh workspace starts with one default desktop.
 There is no unfiltered "Everything" desktop; the launcher is how you reach everything on the machine.
 
@@ -83,7 +84,11 @@ A desktop with no wallpaper shows the theme's default.
 ### 2.5 Shortcut and the grid
 
 A shortcut runs an app's launch path, in `focus` or `new` mode as today, and sits in one cell of the backdrop's grid.
-Its cell is stored on the desktop, so a desktop looks the same from every client of the same shape.
+A shortcut belongs to a person, not to a desktop: each person has one list, and a backdrop draws the list of its desktop's owner, so a person's shortcuts are the same on every desktop they own (`docs/system/blueprint/per-person-desktop-icons/plan-per-person-desktop-icons.md`).
+A desktop whose owner has no list on file shows the workspace owner's, and follows the owner's changes.
+A person changes only their own list: someone viewing another person's desktop sees that person's shortcuts, following their changes live, and can add, move, remove, or run none.
+A person's first change to their shortcuts gives them a list of their own, starting from the workspace owner's as it stands then, and the two are independent from then on; so a visiting user sees the owner's shortcuts until they change one.
+A shortcut's cell is stored with it, so a person's desktops look the same from every client of the same shape.
 The grid itself is derived from the backdrop size and the theme's cell metrics, never stored.
 A stored cell outside the current grid, or colliding with another, is placed at the nearest free cell at render time without being rewritten, so a phone showing a wide desktop degrades gracefully and the wide arrangement comes back on the wide screen.
 Removing every shortcut changes nothing about the apps.
@@ -163,7 +168,7 @@ flowchart TB
         App["App (registry row, manifest, launch paths)"]
         Desktop["Desktop: name, owner, wallpaper"]
         Window["Window: id, app, path, title"]
-        Shortcut["Shortcut: app, launch path, mode, cell"]
+        Shortcut["Shortcut: app, launch path, mode, cell; one list per person"]
     end
     subgraph scoped["Scoped truth (server, one client)"]
         Client["Client: id, active desktop"]
@@ -177,7 +182,7 @@ flowchart TB
         Page["Live page (one iframe per window)"]
     end
     Desktop -->|holds| Window
-    Desktop -->|holds| Shortcut
+    Desktop -->|shows its owner's| Shortcut
     Window -->|a page of| App
     Shortcut -->|runs a launch path of| App
     Client -->|one per desktop| Layout
@@ -193,7 +198,8 @@ flowchart TB
 |---|---|
 | Which apps exist, their display name, icon, launch paths; whether an app runs; Stop, Start, and Quit | Manifest and registry; the shell via supervisord (unchanged) |
 | What is inside an app: its chats, sessions, folders, their names and status | The app, in its own pages (new) |
-| Desktops: name, owner, wallpaper, shortcuts and cells, windows, and their order | Shell, shared |
+| Desktops: name, owner, wallpaper, windows, and their order | Shell, shared |
+| Shortcuts and their cells, one list per person | Shell, shared |
 | Open and close a window; a window's path and title | Shell, shared; the page reports path and title |
 | Frame, state, minimized, stacking order; the active desktop | Shell, per client |
 | Which taskbar entries show, which tray widgets exist | Derived in the browser from the layout and the inventory |
@@ -201,7 +207,8 @@ flowchart TB
 ## 4. Verbs
 
 Per window: open, raise, minimize, restore, maximize, snap left, snap right, move, resize, navigate, refresh, share, close.
-Per desktop: create, rename, reorder, set the wallpaper, delete, switch to, view (someone else's), add, move, and remove shortcuts.
+Per desktop: create, rename, reorder, set the wallpaper, delete, switch to, view (someone else's).
+Per person: add, move, and remove shortcuts.
 Per app: stop, start.
 The agent-facing `workspace-layout` speaks the same verbs, targets exactly one client for the per-client ones, and applies every op to the stored files so no browser needs to be connected.
 
@@ -229,7 +236,7 @@ Recorded here so the spec need not re-argue them.
 1. dockview is dropped; the window manager is pure geometry and state reducers plus thin Mithril views on pointer events, with no new npm dependency, and the gesture layer sits behind one small interface so interact.js could replace it later.
 2. The Everything view is dropped; a workspace always has one desktop.
 3. Windows are shared per desktop; placements, including stacking order, are per client; a window without a placement is minimized.
-4. Shortcut cells are shared and fitted to the current grid at render time.
+4. Shortcuts are a person's, not a desktop's: one list, drawn on every desktop the person owns and shown read-only to anyone viewing one (section 2.5). Their cells are shared and fitted to the current grid at render time.
 5. Geometry is fractions of the backdrop.
 6. Taskbar entries are the active desktop's windows in this client; a pinned window's entry is a plain bar entry, and the app's creature may float above the windows beside it.
 7. The launcher is a text field and the menu it opens, never a window.

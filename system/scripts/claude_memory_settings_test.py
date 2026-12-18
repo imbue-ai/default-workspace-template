@@ -2,7 +2,7 @@
 
 Claude Code silently ignores a repo-relative `autoMemoryDirectory` and falls back
 to `~/.claude/projects/<slug>/memory/`, and resolves a `~`-rooted one against the
-agent's `HOME`, which is `/root` on Lima and Modal workspaces.
+agent's `HOME`, which is `/root` on some Lima and Modal workspaces.
 Only the absolute path lands every Claude agent in the shared, backed-up folder.
 """
 

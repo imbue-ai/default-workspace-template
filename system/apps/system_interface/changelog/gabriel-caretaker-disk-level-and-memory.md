@@ -1,0 +1,1 @@
+The resource gauge's disk warning level and its low and critical thresholds now come from `disk_headroom.warning_level`, which the Caretaker's nightly check also judges the disk by. The gauge behaves as before.
