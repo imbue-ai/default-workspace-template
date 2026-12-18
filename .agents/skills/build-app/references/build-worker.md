@@ -110,6 +110,9 @@ your lead fetched and processed with them.
   again never duplicates a record, and a record that fails is named in the
   output and skipped, never the end of the run. Your lead runs the whole set
   with this command, and a metered run that loses its work is paid for twice.
+- Before you write what the entry point prints, read
+  `.agents/shared/references/log-messages.md`: the workspace's error scan
+  judges each line by its wording.
 - Reach the source the way the staged scripts do; the access is already
   granted.
 - The backend reads the entry point's output, never the sample.
