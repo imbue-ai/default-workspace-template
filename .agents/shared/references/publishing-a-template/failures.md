@@ -6,26 +6,40 @@ smaller": no hand-assembled subset, no `gh api` file upload, no `git init` of
 just the app, no force-push. A template that does not boot is worse than no
 template.
 
-## The assembly script (`build_template.py`, reported by the worker as `stuck`)
+## Contents
+
+- The assembly scripts
+- The validator
+- Checking GitHub access
+- Creating the repo
+- Pushing
+
+## The assembly scripts
+
+The worker runs `build_template.py` for a first publish and `build_update.py`
+for an update, and reports `stuck` with the exit code and stderr. The codes
+mean the same in both, except where the table says otherwise.
 
 | Exit | Meaning | What to do |
 |---|---|---|
 | 1 | The secret scan found a credential in the included paths, or a scanner (betterleaks, kingfisher) is missing or errored. | A finding: tell the user which file (never the value) and stop, or drop/generalize the path and relaunch. A scanner problem: the environment is broken -- the stderr names the install command; never publish around it. |
 | 2 | Usage error, or the script refused to run in the live workspace or a main checkout. | Fix the arguments; assembly only ever runs in the worker's throwaway worktree. |
-| 3 | The include set adds nothing beyond `BASE_REF`. | Tell the user plainly; there are no empty template repos. |
-| 4 | The base's `system/supervisord.conf` does not parse, or realizes no programs at all. | The base is wrong: re-resolve `BASE_REF` and relaunch. (An included app with unmet requirements is expected and does not fail this.) |
-| 5 | `BASE_REF` is not a bootable template tree (no `pyproject.toml`, `system/supervisord.conf` or `system/supervisord.conf.d`), or it descends from this workspace's `Initial workspace commit`. | Re-resolve with `resolve_template_base.py` (for an `update-self:` merge the base is its second parent) and relaunch. |
-| 6 | The generated manifest did not validate, or the secrets check failed: an included program or MCP server runs under a `data/.secrets/<file>.env` no included `app.toml` or `SKILL.md` declares, or a declared variable is missing from this workspace's own file. | Fix the declaration at its source (the `connect-external-service` skill documents the shapes), commit, and relaunch. |
+| 3 | The include set adds nothing beyond `BASE_REF`, or the update's delta leaves the published tree as it is. | Tell the user plainly; there are no empty template repos, and nothing to update. |
+| 4 | The assembled tree's `system/supervisord.conf` does not parse, or realizes no programs at all. | First publish: the base is wrong; re-resolve `BASE_REF` and relaunch. Update: an approved change broke the config; tell the user which, and fix it or leave it out. (An included app with unmet requirements is expected and does not fail this.) |
+| 5 | First publish: `BASE_REF` is not a bootable template tree (no `pyproject.toml`, `system/supervisord.conf` or `system/supervisord.conf.d`), or it descends from this workspace's `Initial workspace commit`. Update: the bundle does not hold the published tip the task names, or the tip is not a bootable tree. | First publish: re-resolve with `resolve_template_base.py` (for an `update-self:` merge the base is its second parent) and relaunch. Update: fetch the tip again, re-bundle it and relaunch. |
+| 6 | First publish: the generated manifest did not validate, or the secrets check failed: an included program or MCP server runs under a `data/.secrets/<file>.env` no included `app.toml` or `SKILL.md` declares, or a declared variable is missing from this workspace's own file. Update: the published `template.toml` cannot be read. | First publish: fix the declaration at its source (the `connect-external-service` skill documents the shapes), commit, and relaunch. Update: tell the user the published manifest is broken; repairing it is a change to their repo, so ask first. |
 | 7 | The empty version history could not be prepared or staged. | Read stderr for the failing tool or path. Fix the cause and relaunch the assembly worker. |
 | 8 | A published skill follows a shared file under `.agents/shared/` that the template would not carry: it is neither in the base nor in the include set. stderr names each file and the skill. | Tell the user plainly, then add the file to the include set, or change the skill so it does not need it, and relaunch. Never publish around it: a workspace created from the template would hold a skill pointing at nothing. |
 
-## The validator (`validate_template.py`)
+## The validator
 
-It lists every problem at once: fix them together, commit in `$WT`, re-run. A
-declared apt package that does not resolve means it is not in the pinned
+`validate_template.py` lists every problem at once: fix them together, commit in
+`$WT`, re-run. A declared apt package that does not resolve means it is not in the pinned
 mirror -- ship it as an `env.d` unit instead, or drop it.
 
-## Checking GitHub access (`github_access.py`)
+## Checking GitHub access
+
+`github_access.py`:
 
 - `UNKNOWN (...)`, exit 2: the gateway could not say whether the grant is there.
   File nothing while any kind is UNKNOWN. The reason in the parentheses says why:
@@ -38,7 +52,9 @@ mirror -- ship it as an `env.d` unit instead, or drop it.
     error from the gateway): the gateway did not answer properly. Check again;
     if it persists, stop and tell the user GitHub access could not be checked.
 
-## Creating the repo (`github_repo.py create`)
+## Creating the repo
+
+`github_repo.py create`:
 
 - `request not permitted by the user`: the `github-rest-api` grant is missing or
   too narrow (repo creation needs `github-write-all`; `github-write-repos` does
@@ -59,9 +75,10 @@ mirror -- ship it as an `env.d` unit instead, or drop it.
   `<owner>/<repo>` is still printed) and README.md already points at it. Commit
   README.md in `$WT` and go on to the push; never re-run `create`.
 
-## Pushing (`push_snapshot.py`)
+## Pushing
 
-Never re-create the repo to retry a push. The script names the likely cause:
+Never re-create the repo to retry a push. `push_snapshot.py` names the likely
+cause:
 
 - `... is a repo's main worktree` or `... does not exist`: `--worktree` was not
   `$WT` (an unset `$WT` names the cwd, usually the live workspace; a stale one
