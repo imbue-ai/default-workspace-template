@@ -1,0 +1,1 @@
+The test that a path on another filesystem is not held to the machine's quota no longer fails on a sandbox whose `/dev` reports the same size as its disk: it skips there, since `/dev` cannot stand in for another filesystem.
