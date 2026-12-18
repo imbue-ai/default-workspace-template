@@ -317,7 +317,7 @@ def render_report(
                 "```",
             ]
     removed, removed_skills, renamed_skills, unreadable = retired_names(
-        repo, base.commit, "HEAD"
+        repo, base.commit, merged
     )
     lines += ["", "## Names the template's base has that this workspace does not", ""]
     for entry in removed:

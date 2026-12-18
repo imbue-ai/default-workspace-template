@@ -72,6 +72,7 @@ def _template_on(
     *,
     records_base: bool,
     also_reads: str | None = None,
+    extra_files: dict[str, str] | None = None,
 ) -> Path:
     template = root / "template"
     _git(root, "clone", "-q", str(upstream), str(template))
@@ -79,6 +80,7 @@ def _template_on(
         _SKILL: "---\nname: digest\n---\n\n"
         f"Read `{_CORE}`, run `old-cmd`, then hand over to the `old-skill` skill.\n"
         + (f"Then read `{also_reads}`.\n" if also_reads else ""),
+        **(extra_files or {}),
     }
     if records_base:
         files["template.toml"] = (
@@ -178,3 +180,26 @@ def test_a_shared_file_the_template_names_that_exists_nowhere_is_reported(
 
     assert f"- {gone}: in neither the template's base nor this workspace" in report
     assert f"- {gone}: the same here" not in report
+
+
+def test_a_name_the_template_brings_with_it_is_not_reported_as_retired(
+    tmp_path: Path,
+) -> None:
+    """The template's own app installs `old-cmd` again, so the merged workspace has it."""
+    upstream, release_one = _releases(tmp_path)
+    template = _template_on(
+        tmp_path,
+        upstream,
+        release_one,
+        records_base=True,
+        extra_files={
+            "system/apps/digest/pyproject.toml": '[project]\nname = "digest"\n\n'
+            '[project.scripts]\nold-cmd = "digest.main:main"\n'
+        },
+    )
+    workspace = _workspace_on_release_two(tmp_path, upstream)
+
+    report = _review(workspace, template)
+
+    assert "command `old-cmd`" not in report
+    assert "- skill `old-skill`, renamed `new-skill`" in report
