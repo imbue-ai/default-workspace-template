@@ -204,6 +204,7 @@ from imbue.chat.models import AgentNameConflictError
 from imbue.chat.models import AgentRenameError
 from imbue.chat.models import AgentRestartError
 from imbue.chat.models import AgentStopError
+from imbue.chat.models import AgentStopUnconfirmedError
 from imbue.chat.models import AttachmentError
 from imbue.chat.models import AttachmentUploadResponse
 from imbue.chat.models import AutocompactStateResponse
@@ -419,6 +420,12 @@ def _find_active_agent(chat_id: str) -> AgentInfo | None:
 
 # What a refused create says when its reason has no wording of its own.
 CHAT_NOT_STARTED_SENTENCE: Final[str] = "This chat couldn't be started."
+# The second sentence of a Stop chat that mngr could not confirm because the workspace was too busy to list all of
+# the chat's processes: the ones it listed were stopped, and the stop can be tried again.
+_STOP_UNCONFIRMED_SENTENCE: Final[str] = (
+    "The workspace was too busy to find everything the chat is running, so only part of it may have stopped. "
+    "Try again in a moment."
+)
 # The kind a refusal for a chat the app does not know carries, so a page can offer a new chat in place of a retry.
 CHAT_GONE_KIND: Final[str] = "chat_gone"
 # What an intake (text sent from outside a chat page) says for a chat the app does not know.
@@ -3703,6 +3710,8 @@ def _stop_chat(chat_id: str) -> Response:
         agent_manager.stop_chat(ChatId(chat_id))
     except ChatConvergingError as e:
         return _converging_refusal(e)
+    except AgentStopUnconfirmedError as e:
+        return refusal_response(str(e), 503, user_facing_message=_STOP_UNCONFIRMED_SENTENCE, is_routine=True)
     except AgentStopError as e:
         return error_response(str(e), 500)
     return model_response(StopAgentResponse(status="ok"))

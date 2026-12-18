@@ -1,0 +1,1 @@
+Finishing a memory stop now waits up to 210 seconds, instead of 150, for the chat app to stop a chat, so it reports the chat app's own answer now that the chat app gives `mngr stop` 180 seconds rather than 120.

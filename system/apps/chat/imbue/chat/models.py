@@ -501,6 +501,13 @@ class AgentStopError(RuntimeError):
     ...
 
 
+class AgentStopUnconfirmedError(AgentStopError):
+    """Raised when ``mngr stop`` could not confirm the agent stopped, because the workspace was too busy to list all
+    of its processes in time: some of them may still be running, and the stop can be tried again."""
+
+    ...
+
+
 class ChatConvergingError(RuntimeError):
     """Raised when a verb is refused because the chat is in the middle of a switch, a handoff or a rebind (a 409)."""
 
