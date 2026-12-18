@@ -30,7 +30,10 @@ There are two ways in. Decide which before anything else:
    path, nothing is fetched, merged or run until the user replies yes to Step
    2's gate.
 2. **The template never merges straight into the live tree.** It is merged and
-   checked in a throwaway worktree, and only the checked commit lands.
+   checked in a throwaway worktree, and only the checked commit lands. The one
+   exception is a merge that conflicts: it is redone in the live tree to resolve
+   it with the user, as `.agents/shared/references/merging-a-template.md`'s
+   "Trying the merge" says.
 3. **Activation before adaptation.** Set up what the template needs (its
    permissions, secrets and installs) before asking the user how to change it.
 4. **Plain language.** Explain what the template does and needs in the user's
