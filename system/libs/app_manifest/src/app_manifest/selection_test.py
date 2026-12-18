@@ -173,7 +173,9 @@ def test_without_the_shells_build_a_skill_whose_python_package_declares_it_build
         root_text.replace(fixture_members, 'members = ["system/libs/*", "system/apps/*", ".agents/skills/*/python"]')
     )
     write_repo_file(
-        workspace, ".agents/skills/refresh/python/pyproject.toml", '[project]\nname = "refresh-skill"\ndependencies = []\n'
+        workspace,
+        ".agents/skills/refresh/python/pyproject.toml",
+        '[project]\nname = "refresh-skill"\ndependencies = []\n',
     )
     write_repo_file(workspace, ".agents/skills/refresh/python/refresh_skill/__init__.py", "")
     commit_everything(workspace, "give the skill a python package")
@@ -182,7 +184,11 @@ def test_without_the_shells_build_a_skill_whose_python_package_declares_it_build
 
     selection = _select(workspace, [".agents/skills/refresh/scripts/refresh.py"])
 
-    assert _command_lines(selection) == [*_FRONTEND_BUILD, _ALWAYS_RUN, "uv run --no-sync pytest .agents/skills/refresh"]
+    assert _command_lines(selection) == [
+        *_FRONTEND_BUILD,
+        _ALWAYS_RUN,
+        "uv run --no-sync pytest .agents/skills/refresh",
+    ]
 
 
 def test_without_the_shells_build_a_run_that_reaches_no_declaring_package_builds_nothing(
