@@ -152,7 +152,7 @@ export function Dropdown<V extends string>(): m.Component<DropdownAttrs<V>> {
           },
           [
             m("span", { class: isPicked ? OPTION_LABEL_PICKED_CLASS : OPTION_LABEL_CLASS }, option.label),
-            isPicked ? m.trust(icon("check", { size: 16, strokeWidth: 2.5 })) : null,
+            isPicked ? m.trust(icon("check", { size: 16 })) : null,
           ],
         );
       }),

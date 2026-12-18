@@ -1,4 +1,5 @@
 import m from "mithril";
+import { iconPaths } from "@imbue/workspace-ui/src/components/icons";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as embedContract from "@minds/embed-contract";
 
@@ -358,8 +359,8 @@ function markSrc(node: unknown): string | null {
 // Pinned as literals so a card that goes back to a padlock fails here rather
 // than at review. (`lock` is gone from the icon set, so this is a regression
 // guard for re-adding it, not for a name that still resolves.)
-const KEY_PATH = 'd="M2.586 17.414';
-const CUBE_PATH = 'd="M21 8a2 2 0 0 0-1-1.73';
+const KEY_PATH = 'd="M7.55 4.69';
+const CUBE_PATH = iconPaths("box");
 const LOCK_RECT = '<rect x="3" y="11"';
 
 // A predefined request naming a service the workspace bundles no artwork for.

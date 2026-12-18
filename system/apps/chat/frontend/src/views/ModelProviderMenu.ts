@@ -617,9 +617,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                 ]),
                 m("span", { class: css.FAST_ROW_DETAIL }, fastModeDetail(mode, limit)),
               ]),
-              isCurrent
-                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
-                : null,
+              isCurrent ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16 }))) : null,
             ],
           );
         }),
@@ -751,9 +749,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
             },
             [
               m("span", { class: css.SUBMENU_ROW_NAME }, autocompactLabel(isEnabled)),
-              isCurrent
-                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
-                : null,
+              isCurrent ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16 }))) : null,
             ],
           );
         }),
@@ -1070,9 +1066,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                   [
                     // Front-truncated: an openrouter id is a path whose tail tells rows apart.
                     startTruncated(option.label),
-                    isCurrent
-                      ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
-                      : null,
+                    isCurrent ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16 }))) : null,
                   ],
                 );
               }),
@@ -1195,7 +1189,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                 ? [m("span", { class: css.TRIGGER_DOT }, "·"), m("span", capitalizeEffort(currentEffort))]
                 : null,
               currentFast
-                ? m("span", { class: "flex items-center" }, m.trust(icon("zap", { size: 12, filled: true })))
+                ? m("span", { class: "flex items-center" }, m.trust(icon("zap-filled", { size: 12 })))
                 : null,
             ],
       );

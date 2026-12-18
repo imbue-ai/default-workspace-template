@@ -63,7 +63,7 @@ export function AttachmentStrip(): m.Component<AttachmentStripAttrs> {
           "aria-label": isLeft ? "Scroll attachments left" : "Scroll attachments right",
           onclick: () => page(isLeft ? -1 : 1),
         },
-        m.trust(icon(isLeft ? "chevron-left" : "chevron-right", { size: 16, strokeWidth: 2.5 })),
+        m.trust(icon(isLeft ? "chevron-left" : "chevron-right", { size: 16 })),
       ),
     ];
   }

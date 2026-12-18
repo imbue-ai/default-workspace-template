@@ -211,12 +211,12 @@ export function renderNotice(
     ? m(
         "span",
         { class: "mt-px shrink-0 text-content-warning", ...railNodeAttrs("point") },
-        m.trust(icon("alert", { size: 16, strokeWidth: 2.5 })),
+        m.trust(icon("alert", { size: 16 })),
       )
     : m(
         "span",
         { class: "mt-px shrink-0 text-content-success", ...railNodeAttrs("point") },
-        m.trust(icon("check", { size: 16, strokeWidth: 2.5 })),
+        m.trust(icon("check", { size: 16 })),
       );
   return m("div", { class: "message-notice flex items-start gap-1.5 type-caption" }, [
     mark,

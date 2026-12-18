@@ -114,9 +114,7 @@ export function suggestionPills(
           onclick: () => onPick(suggestion),
         },
         [
-          isPicked
-            ? m("span", { class: "suggestion-pill-check" }, m.trust(icon("check", { size: 12, strokeWidth: 2.2 })))
-            : null,
+          isPicked ? m("span", { class: "suggestion-pill-check" }, m.trust(icon("check", { size: 12 }))) : null,
           m("span", { class: "suggestion-pill-label" }, suggestion.label),
         ],
       );

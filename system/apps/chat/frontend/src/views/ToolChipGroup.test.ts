@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { drawnIcon } from "@imbue/workspace-ui/src/testing/icons";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The panel asks the detail cache for on-demand payloads (and kicks off fetches);
@@ -536,8 +537,7 @@ describe("a status chip in the row", () => {
     expect(button.className).toContain("status-marker");
     expect(button.getAttribute("data-hover-tooltip")).toBe("Status sc-1");
     expect(labels()[1]).toBe("Status sc-1");
-    // lucide `package`: the polyline that draws its lid.
-    expect(button.querySelector("svg polyline")?.getAttribute("points")).toBe("3.29 7 12 12 20.71 7");
+    expect(drawnIcon(button)).toBe("package");
   });
 
   it("opens one at a time with the tool chips around it", () => {
@@ -559,7 +559,7 @@ describe("a status chip in the row", () => {
     expect(panel.classList.contains("status-detail-marker")).toBe(true);
     const header = panel.querySelector(".tool-chip-detail-header")!;
     expect(header.querySelector(".tool-chip-detail-title")?.textContent).toBe("Status sc-1");
-    expect(header.querySelector("svg polyline")?.getAttribute("points")).toBe("3.29 7 12 12 20.71 7");
+    expect(drawnIcon(header)).toBe("package");
     const [first, second, ...rest] = Array.from(panel.children).slice(1);
     expect(first.classList.contains("status-intro")).toBe(true);
     expect(second.className).toContain("border-dashed");

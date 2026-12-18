@@ -525,11 +525,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     mark: m.Children = null,
   ): m.Vnode {
     const glyph =
-      kind === "pending"
-        ? spinnerIcon(24)
-        : kind === "success"
-          ? icon("check", { size: 20, strokeWidth: 2.5 })
-          : warningIcon(20);
+      kind === "pending" ? spinnerIcon(24) : kind === "success" ? icon("check", { size: 20 }) : warningIcon(20);
     const disc =
       kind === "pending"
         ? css.STATUS_DISC_PENDING

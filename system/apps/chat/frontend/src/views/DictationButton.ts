@@ -103,9 +103,10 @@ export interface DictationButtonAttrs {
   onMeter(setLevel: ((level: number) => void) | null): void;
 }
 
-// The capsule runs from y=2 to y=15 on the glyph's 24-unit grid; the fill is a rect clipped to it, grown upward.
-const CAPSULE_BOTTOM = 15;
-const CAPSULE_HEIGHT = 13;
+// The capsule's inside runs from y=2.2 to y=9.5 on the glyph's 16-unit grid; the fill is a rect clipped to it, grown
+// upward.
+const CAPSULE_BOTTOM = 9.5;
+const CAPSULE_HEIGHT = 7.3;
 const RING_RADIUS = 12.5;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
@@ -128,10 +129,11 @@ const MIC_CLASS =
   "motion-reduce:transition-none";
 const MIC_HIDDEN_CLASS = "pointer-events-none scale-60 opacity-0";
 // Centred on the 16px glyph's bottom-right corner inside the 28px button (the offsets count from inside the
-// button's 1px border), ringed in the composer's surface so it separates from the glyph.
+// button's 1px border), with a hairline of the composer's surface round it so it separates from the glyph: the disc
+// is drawn a third of a pixel inside its 10px box, and the ring adds half a pixel to that.
 const BADGE_CLASS =
   "dictation-setup-badge pointer-events-none absolute top-4 left-4 flex size-2.5 rounded-full " +
-  "bg-surface-raised text-content-warning ring-2 ring-surface-raised";
+  "bg-surface-raised text-content-warning ring-[0.5px] ring-surface-raised";
 
 let instanceCounter = 0;
 
@@ -157,12 +159,8 @@ export function DictationButton(): m.Component<DictationButtonAttrs> {
         class: isFaint ? "dictation-glyph text-content-subtlest" : "dictation-glyph",
         width: 16,
         height: 16,
-        viewBox: "0 0 24 24",
+        viewBox: "0 0 16 16",
         fill: "none",
-        stroke: "currentColor",
-        "stroke-width": 1.5,
-        "stroke-linecap": "round",
-        "stroke-linejoin": "round",
         "aria-hidden": "true",
       },
       [
@@ -175,7 +173,7 @@ export function DictationButton(): m.Component<DictationButtonAttrs> {
               class: "dictation-level",
               x: 0,
               y: CAPSULE_BOTTOM,
-              width: 24,
+              width: 16,
               height: 0,
               oncreate: (rectVnode: m.VnodeDOM) => {
                 levelRect = rectVnode.dom as SVGRectElement;
@@ -234,7 +232,8 @@ export function DictationButton(): m.Component<DictationButtonAttrs> {
     );
   };
 
-  const badge = (): m.Vnode => m("span", { class: BADGE_CLASS, "aria-hidden": "true" }, m.trust(alertDotIcon(12)));
+  const badge = (): m.Vnode =>
+    m("span", { class: BADGE_CLASS, "aria-hidden": "true" }, m.trust(alertDotIcon(12, "size-full")));
 
   /** The label the mic eases into while the model's load is shown, which dismisses the load when pressed. At
    *  rest it is collapsed to nothing, and so kept out of reach of the pointer, the keyboard and a screen reader. */

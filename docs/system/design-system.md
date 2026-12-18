@@ -209,6 +209,6 @@ The spec's open items, settled in code:
 
 - **Scrim:** the dim layer behind a dialog or the lightbox is `scrim`, the ink at 40%. The spec had no token for it.
 - **Shadows:** the spec's values, for now. A flatter Imbue theme would change them in the theme, not in the tokens.
-- **Icon strokes:** 2px on the 24-unit grid, whatever the size; a glyph that asks for more (the menu's tick) sets
-  its own `strokeWidth`.
+- **Icon weight:** every icon is in the house set, drawn on a 16-unit grid with its weight (1.6) built in, so an icon
+  takes a size and a colour and nothing else. A solid variant is its own glyph (`star-filled`, `zap-filled`).
 - **Focus on a filled chosen segment:** inside, like every segment (`focus-ring-inside`).
