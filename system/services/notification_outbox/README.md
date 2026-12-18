@@ -1,18 +1,16 @@
 # notification-outbox
 
 The supervised program that holds the workspace's notification outbox and
-delivers each entry to the owner's inbox on the connector with the share's
-relay token, so a notification sent while every client is away waits there.
-Every sender in the workspace (the notify skill, the chat app, the routines and
-the Caretaker, the resource gauge) reaches it through the
-`notification_sender` library, which also posts each notification to the
-desktop as before; this service only handles the inbox copy.
+delivers each entry to the workspace's own inbox app (`system/apps/inbox`), so a
+notification sent while every client is away waits there. Every sender in the
+workspace (the notify skill, the chat app, the routines and the Caretaker, the
+resource gauge) reaches it through the `notification_sender` library, which also
+posts each notification to the desktop as before; this service only handles the
+inbox copy.
 
-**The connector must be deployed first.** Its notification inbox routes (on
-Imbue's hosted connector, which is not part of this repository or of public
-mngr) have to be live before a template release that runs this service. Against a connector without them every
-request answers 404, which is retried until the entry is given up 72 hours
-after it was made.
+The inbox app needs no credential and the notification text stays inside the
+workspace. A workspace whose template predates the inbox app has no inbox, and
+keeps desktop-only delivery until it is updated.
 
 ## How it runs
 
@@ -26,72 +24,90 @@ supervisord stops it. A failure in one pass is logged and the next pass takes
 the outbox up again, since everything is on disk. The System Monitor lists it
 as "Notifications"; its OOM band is 53, and a shed loses nothing.
 
-## What it reads
+## Finding and calling the inbox app
 
-The relay token and the connector's address come from `data/.secrets/share.env`
-(`SHARE_RELAY_TOKEN` and `SHARE_CONNECTOR_URL`, read with
-`share_gateway.materials`), which the desktop or the connector writes when web
-access is turned on and removes when it is turned off. This service is the only
-notification sender that reads the token; the senders that hand it requests,
-agents' scripts among them, never open the file. It is read again on every
-request and every pass:
+Each attempt finds the app again with `resolve_app_url("inbox")`, never keeping
+its address, since a user's change may move it. That is one read of the shell's
+inventory on loopback per attempt. The service then posts JSON to
+`<url>/api/notifications/v1/entries` or `/chat-reads`, with no
+`X-Imbue-Identity` header, which is how the app knows the call is a sender's.
+Its HTTP client ignores proxy variables in the environment: the app is on
+loopback, and a call that went through a proxy would arrive looking like one
+from outside the workspace, which the app refuses.
 
-- **Missing**: web access is off. A request is answered `not_sent` and nothing
-  is queued, every drop box file is deleted unread, and every waiting entry is
-  deleted at the next pass without a request. A workspace without web access
-  keeps desktop-only delivery, and turning web access on later uploads nothing
-  sent before.
-- **Present but unreadable or unparsable**: taken as passing. Requests are
-  queued unsent, and each due entry counts a failed attempt and is kept.
-- **Changed** (a re-share, by the materials' digest): every entry is due at
-  once, so a new token delivers without waiting out a long gap. The 429 hold
-  stays, since the limit is the workspace's.
+What an answer means for the entry that carried the request (the inbox app's
+README, "What a sender does with each answer"):
+
+| Answer | The service |
+| --- | --- |
+| 200 | Accepted: the entry is deleted. |
+| 400, 413, 422 | Refused: the entry can never be accepted, so it is deleted, logged with its id and the status. |
+| 429 on an add | The workspace's cap of 500 entries in 24 hours: the entry is kept, and every pending add is held for 15 minutes. Chat reads are not held. |
+| 404 with any code, 403 `IN_WORKSPACE_ONLY`, or no app named `inbox` in the inventory (once the boot grace below is over) | No inbox: the entry is deleted and the send answers `not_sent`, so the workspace keeps desktop-only delivery. A 403 is also logged as a warning, since it means the call went through a proxy, which is a fault. |
+| The shell cannot be reached, a refused or reset connection, a connection dropped mid-answer, a timeout, or any 5xx (a `STORAGE_FAILED` 500 among them) | Unreachable: the pass ends and the whole outbox waits on one schedule, so a failing app gets one request per pass, not one per entry. |
+| Any other status (a 403 with a code other than `IN_WORKSPACE_ONLY` or none, or a 429 on a chat read, which the contract says never happens), or a request that fails with no status, such as an app URL that cannot be used | Retry: the entry alone waits on its own schedule, logged with the status. It holds no adds. |
+
+**Boot grace.** The inbox app is listed in the inventory only once its own
+program has started, which on a new workspace's first boot or just after a
+template update can be well after this service starts. For the first 5 minutes
+after the service starts, a missing app counts as unreachable, so a send that
+arrives before the app has registered is queued and retried. After that a
+missing app is no inbox.
+
+**Time budget.** The sender waits 8 seconds for the service's answer. Finding
+the app can take 5 of them (the shell client's fixed timeout), so the attempt at
+ingest has a 6 second deadline counted from when the socket request arrived:
+the post waits that deadline less the time already spent, and at least 1
+second, which leaves 2 seconds of the library's 8 second wait for the answer to reach it. An attempt
+made by a drain pass keeps a 5 second post timeout. Without this deadline a slow
+attempt would make the sender fall back to the drop box and report "queued" for
+a copy the app took, which would be harmless (a repeated id answers `is_new:
+false`) but misleading.
+
+After a failure an entry (or, when the app is unreachable, the whole outbox)
+waits 15 s, 30 s, 1 min, 2 min, 5 min, then 15 min between attempts. The
+schedule is kept in memory, so after a restart every entry is due at once.
 
 ## The outbox
 
-Under `data/system/notification_outbox/`, not `data/.state/`, since neither the undelivered
-sends nor the ledger can be rebuilt:
+Under `data/system/notification_outbox/`, not `data/.state/`, since the
+undelivered sends cannot be rebuilt from anything:
 
 - `pending/<entry id>.json`: one file per entry, written only by this service.
-  An add is filed under its notification id, a chat read under an id of its
-  own, a view under `viewed-` plus the request's id.
+  An add is filed under its notification id, a chat read under `read-` and an
+  id of its own.
 - `incoming/`: the drop box (below).
-- `permission_requests.json`: the ledger of permission requests the outbox
-  queued or delivered, each kept 30 days (the inbox's unviewed retention), and
-  at most 5000, the oldest dropped with a warning.
 
-An entry is one of three requests to the connector:
+An entry is one of two requests to the inbox app:
 
-- **An add** (`POST /workspace-notifications`, the body the sender made). One
-  whose id is already pending sends nothing and answers `queued`; a permission
-  request in the ledger and no longer pending was already queued or delivered
-  (and may since have been given up or refused), so it sends nothing and
-  answers `accepted`.
-- **A chat read** (`POST /workspace-notifications/chat-read`). When several are
-  pending for one chat, one request carries the latest `looked_at` and a 200
-  deletes them all.
-- **A view** (`POST /workspace-notifications/<id>/viewed`), made by a settled
-  report for each request id in the ledger; an id not in it is dropped without
-  a request, since the connector never had it from here. This lets the chat
-  app report every resolution it reads, its backlog on start included.
+- **An add** (`POST .../v1/entries`). The service reads the notification's id
+  and `sent_at` and posts only the contract's seven members
+  (`notification_id`, `chat_id`, `title`, `message`, `destination`, `sent_at`,
+  `is_watched`), whatever reached the socket or the drop box, so a script that
+  writes the socket directly cannot send more. One whose id is already pending
+  sends nothing and answers `queued`.
+- **A chat read** (`POST .../v1/chat-reads`). When several are pending for one
+  chat, one request carries the latest `looked_at` and a 200 deletes them all.
+
+There is no entry for a permission request: those stay the pending requests
+both clients already read, and the inbox app holds agent messages only. Nothing
+reports a view either, since no sender in the workspace has one to report.
 
 ## The socket and the drop box
 
 A sender POSTs JSON over HTTP on the Unix socket
-`/tmp/imbue-notification-outbox.sock`, to `/notifications`, `/chat-reads` or
-`/permission-requests/settled`. The service ingests the drop box first, so a
-report is never judged before a request written there earlier, queues the
-request and makes one attempt to send it at once, then answers
-`{"inbox": ...}`:
+`/tmp/imbue-notification-outbox.sock`, to `/notifications` or `/chat-reads`.
+The service ingests the drop box first, so a request is never judged before one
+written there earlier, queues the request and makes one attempt to send it at
+once, then answers `{"inbox": ...}`:
 
-- `accepted`: the connector answered 200 during the call, or the permission
-  request was already queued or delivered before;
+- `accepted`: the inbox app answered 200 during the call;
 - `queued`: the outbox holds it and retries;
-- `not_sent`: nothing holds it (web access is off, it was made 72 hours ago,
-  the connector refused it, or it could not be written and its one attempt
-  failed).
+- `not_sent`: nothing holds it (the workspace has no inbox, it was made 72
+  hours ago, the app refused it, or it could not be written and its one attempt
+  was not taken).
 
-A body that is not a JSON object, or whose ids or times break the connector's
+A body that is not a JSON object, or whose ids or times break the inbox's
 rules, answers 400, an unknown route 404, and any other failure 500. A body
 over 1 MiB is refused, and a sender that sends nothing for 10 seconds is let go.
 
@@ -104,52 +120,41 @@ order (the order the files were written) at start, on every pass and before
 every socket request, without sending. A file is deleted once its request is
 held in `pending/`, dropped (a request it would refuse, with a warning; one made
 72 hours ago), or answered: one whose entry cannot be written, as on a full
-disk, keeps its file and gets attempts on the entry's schedule until the
-connector takes or refuses it.
+disk, keeps its file and gets attempts on the entry's schedule until the app
+takes or refuses it, or the workspace turns out to have no inbox.
 
-## Answers and retries
+A queued entry that meets "no inbox" at a later attempt is deleted too, so
+a send that was queued during the boot grace is dropped if the app never
+appears.
 
-What each answer from the connector does (its README's rule for senders):
-
-- **200**: the entry is deleted. A permission request stays in the ledger; a
-  view's request leaves it.
-- **400, 413, 422**: the entry can never be accepted, so it is deleted, logged
-  with its id and the status.
-- **429**: the entry is kept, and every pending add is held for 15 minutes,
-  since the limit is the workspace's, not the entry's. Chat reads and views are
-  not held.
-- **Anything else** (a 401 while the share is off, which a new token may end; a
-  404 from a connector without the routes; a 5xx; a failed request): the entry
-  is kept and retried.
-- **No answer** (5 seconds without one, or a refused connection): the connector
-  is unreachable. The pass ends there, and every entry waits on one
-  drainer-wide schedule, so a pass after a restart with many due entries costs
-  one timeout, not one per entry.
-
-After a failure an entry (or, when the connector is unreachable, the whole
-outbox) waits 15 s, 30 s, 1 min, 2 min, 5 min, then 15 min between attempts.
-The schedule is kept in memory, so after a restart every entry is due at once.
+## Bounds
 
 Each pass ingests the drop box, deletes unsent every entry 72 hours past when
-its sender made it (an add's `sent_at`, a chat read's `looked_at`, a settled
-report's `reported_at`; never when the service ingested it) and then the oldest
-beyond 2000 pending entries, logged by id, prunes the ledger, and sends each due
-entry, oldest first. The 72 hours keep any resend well inside the 7 days the
-connector keeps a first copy and recognises a replay. The connector accepts 500
-new notifications a day per workspace, so 72 hours is at most 1500 adds; a
-backlog beyond the cap could not all be delivered anyway.
+its sender made it (an add's `sent_at`, a chat read's `looked_at`; never when
+the service ingested it) and then the oldest beyond 2000 pending entries,
+logged by id, and sends each due entry, oldest first. The inbox app takes at
+most 500 new entries a day per workspace, so 72 hours is at most 1500 adds; a
+backlog beyond that could not all be delivered anyway.
+
+An id is at most 128 characters, a title 200 and a message 2,000; a
+destination holds at most 10 entries, each key at most 100 characters and each
+value 1,000. The sender trims a title and a message to these, sends a destination
+over its limits as none and refuses an id that breaks the rule, and an
+entry the app rejects as malformed or too large is deleted, not retried.
 
 ## Logging
 
 The program logs to `/var/log/supervisor/notification_outbox-stderr.log`: ids,
 kinds, routes and statuses only. A notification's title, message and
-destination and the relay token are never logged, and tracebacks are written
-without variable values for the same reason. An unreadable `share.env` is
-reported without the parser's error, which would quote the file.
+destination are never logged, and tracebacks are written without variable
+values for the same reason.
 
 ## Tests
 
-`testing.py` holds `FakeConnector` (answers chosen statuses per path, records
-each request, and can hold one open), `FakeClock`, `post_to_outbox_socket` (a
-raw client for the socket), `drop_box_writer_for` (the library's client with no
-service, so it writes the drop box) and helpers that write a `share.env`.
+`testing.py` holds `FakeInbox` (answers a chosen status per operation, records
+each request, and can hold one open), `FakeClock`, `StandInResolver` (stands in
+for `resolve_app_url`), `post_to_outbox_socket` (a raw client for the socket),
+`drop_box_writer_for` (the library's client with no service, so it writes the
+drop box), and the real inbox app served in process through
+`httpx.WSGITransport`, so the outbox's tests can post to the app itself and
+replay the app's shared contract cases.

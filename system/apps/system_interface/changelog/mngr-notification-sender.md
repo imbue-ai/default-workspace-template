@@ -1,1 +1,1 @@
-The resource gauge's disk and memory warnings also reach the owner's inbox, and a retry of an undelivered warning keeps the id it was first sent under, so the inbox holds it once. The shell's stale-code check covers the `notification_sender` library, which the gauge now imports.
+The resource gauge's disk and memory warnings also reach the workspace's inbox app, and a retry of an undelivered warning keeps the id it was first sent under, so the inbox holds it once. The shell's stale-code check covers the `notification_sender` library, which the gauge now imports.

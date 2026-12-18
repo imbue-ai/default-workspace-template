@@ -13,10 +13,10 @@ Workspace configuration written at runtime:
   changes the shell accepted but has not yet delivered to the account). Read by
   `system/libs/workspace_profile/`.
 - `notification_outbox/` - The notification outbox: `pending/<entry id>.json`
-  (notifications, chat reads and views not yet delivered to the owner's inbox;
-  an entry is given up on 72 hours after it was made), `permission_requests.json`
-  (the ledger of permission requests it queued or delivered) and `incoming/` (the
-  drop box senders write to when the service is down). Written by the
+  (notifications and chat reads not yet delivered to the workspace's inbox app;
+  an entry is given up on 72 hours after it was made) and `incoming/` (the
+  drop box senders write to when the service is down). Undelivered sends exist
+  nowhere else, so it is not machine state. Written by the
   `notification_outbox` program; senders write only into `incoming/`.
 - `github_sync.toml` - Present only when the opt-in GitHub sync is enabled;
   holds the private sync repo's URL.

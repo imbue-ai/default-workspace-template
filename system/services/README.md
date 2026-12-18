@@ -14,9 +14,9 @@ needing to open them.
   owner's grants on every request, and keeps the outbound relay tunnel (frpc)
   up.
 - `notification_outbox/` - The notification outbox: holds the inbox copy of
-  every notification the workspace sends and delivers it to the owner's inbox
-  on the connector with the share's relay token, retrying for up to 72 hours;
-  with web access off it sends and keeps nothing.
+  every notification the workspace sends and delivers it to the workspace's
+  own inbox app, retrying for up to 72 hours; with no inbox app it sends and
+  keeps nothing, once a short grace after it starts is over.
 - `host_backup/` - Continuous restic backup of the whole host directory to a
   remote repository.
 - `env_converge/` - One-shot environment convergence on boot (deferred
