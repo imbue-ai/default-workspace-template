@@ -80,7 +80,9 @@ kind of line it gets:
   it fixed: a check that failed and not the app, a cause found before it
   showed.
 
-With more than five lines, fold the least noticeable into the shared line.
+With more than five lines, fold the least noticeable into the shared line,
+but never a change they did not ask for or a choice you made for them: each
+keeps its own line.
 
 ## What stays out
 
