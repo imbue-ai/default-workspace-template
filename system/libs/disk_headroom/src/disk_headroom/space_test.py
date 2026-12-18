@@ -1,4 +1,5 @@
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,9 @@ from disk_headroom.space import (
 
 _NOW = 1_793_250_000.0
 _GIB = 1024**3
+# A filesystem beside the disk whose size no disk can share: procfs reports none, and macOS, which has
+# no /proc, keeps its devfs to a few hundred KiB. The test's tmp_path can be a RAM disk the size of /dev's.
+_OTHER_FILESYSTEM = Path("/proc") if sys.platform == "linux" else Path("/dev")
 
 
 def _write_diskinfo(path: Path, limit: int, used: int, published_at: float) -> None:
@@ -114,12 +118,11 @@ def test_a_stale_file_reads_as_no_room_left(
 
 
 def test_a_path_on_another_filesystem_is_not_held_to_the_quota(tmp_path: Path) -> None:
-    # /tmp in a workspace is a RAM disk the machine's quota does not cover; /dev
-    # stands in for it here as a filesystem every test machine has beside its disk.
+    # /tmp in a workspace is a RAM disk the machine's quota does not cover.
     diskinfo = tmp_path / ".host-diskinfo"
     _write_diskinfo(diskinfo, limit=_GIB, used=_GIB, published_at=_NOW)
 
-    space = read_disk_space(Path("/dev"), host_diskinfo=diskinfo, clock=lambda: _NOW)
+    space = read_disk_space(_OTHER_FILESYSTEM, host_diskinfo=diskinfo, clock=lambda: _NOW)
 
     assert space.quota_free is None
     assert space.free == space.filesystem_free
