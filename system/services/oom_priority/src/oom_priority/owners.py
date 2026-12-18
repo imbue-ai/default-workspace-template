@@ -34,6 +34,8 @@ STOPPED_STATE: Final[str] = "STOPPED"
 ENDED_STATE: Final[str] = "DONE"
 # The lifecycle states in which an agent runs no process.
 NOT_RUNNING_STATES: Final[frozenset[str]] = frozenset({STOPPED_STATE, ENDED_STATE})
+# The lifecycle state of an agent a ``mngr create`` is still bringing up.
+STARTING_STATE: Final[str] = "STARTING"
 _AGENT_CONTROLLER: Final[str] = "agent"
 
 FetchJson = Callable[[str, float], Any]
@@ -74,6 +76,10 @@ class AgentFacts(NamedTuple):
     def has_ended(self) -> bool:
         """Whether its process ended without a stop (a crash, or the memory guard)."""
         return self.state == ENDED_STATE
+
+    @property
+    def is_being_created(self) -> bool:
+        return self.state == STARTING_STATE
 
 
 class ScreenControl(NamedTuple):
