@@ -621,12 +621,21 @@ worker's checkout leaves a user package's venv empty, and that fills it from
 the package's own lock without ever rewriting the lock. An app's pages
 import the shell's built modules (`_static/app_contract.js` and
 `_static/context_menu.js`, in the shell's gitignored `static/`) and load its
-page kit built beside them, so when the tree lacks any of them, as a fresh
-worktree does, the full root suite, every
-root-collected run of an app and every run of a user-built app (a user package
-under `system/apps`, whose browser tests get them from
-`testing.serving_built_shell_modules`) come after the build too. A tree that
-has them, like the live workspace, gets no build for those runs: the modules
+page kit built beside them. A package whose tests drive those real files
+(through `testing.serving_built_shell_modules`) declares it in its
+`pyproject.toml`:
+
+```toml
+[tool.app-manifest]
+tests-need-shell-build = true
+```
+
+When the tree lacks any of the built files, as a fresh worktree does, every
+run of a declaring package (a member or a user package; a skill's suite counts
+when its `python/` package declares it) and the full root suite come after the
+build too; `system/test_apps_get_shell_files_from_the_shell.py` fails a package
+that uses `serving_built_shell_modules` without declaring it. A tree that has
+them, like the live workspace, gets no build for those runs: the modules
 change only when a frontend does, which selects the build itself, and a build
 in the live workspace rewrites the bundles the running shell serves.
 

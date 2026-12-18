@@ -30,6 +30,8 @@ from app_manifest.records import write_record
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
 from app_manifest.registry import SHELL_STATIC_FILE_PATHS
 from app_manifest.selection import ALWAYS_RUN_GUARDS
+from app_manifest.workspace_graph import APP_MANIFEST_TOOL_TABLE
+from app_manifest.workspace_graph import SHELL_BUILD_DECLARATION_KEY
 
 APP_ICON_MARKUP: Final[str] = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>'
@@ -369,8 +371,9 @@ def _read_built_shell_files() -> dict[str, bytes]:
     if missing:
         pytest.fail(
             f"the shell's frontend is not built in this checkout: no {', '.join(missing)}. Build it from "
-            f"{checkout_root} with `uv run --no-sync app-manifest ensure-frontends`, which the test gate's "
-            "select-tests runs before an app's suite in a checkout that lacks it."
+            f"{checkout_root} with `uv run --no-sync app-manifest ensure-frontends`. The test gate's select-tests "
+            "runs it in a checkout that lacks the build before the suite of a package that declares its tests need "
+            f"it: `{SHELL_BUILD_DECLARATION_KEY} = true` under `[tool.{APP_MANIFEST_TOOL_TABLE}]` in its pyproject.toml."
         )
     return {route: (checkout_root / path).read_bytes() for route, path in _SHELL_FILE_PATH_BY_ROUTE.items()}
 
@@ -498,6 +501,16 @@ def declare_root_dependency(repo_root: Path, name: str) -> None:
     root_pyproject.write_text(
         root_pyproject.read_text().replace('version = "0.1.0"\n', f'version = "0.1.0"\ndependencies = ["{name}"]\n', 1)
     )
+
+
+def declare_shell_build(repo_root: Path, package_directory: str) -> None:
+    """Declare in the selection workspace's package at ``package_directory`` that its tests need the shell's
+    build, and commit it."""
+    pyproject = repo_root / package_directory / "pyproject.toml"
+    pyproject.write_text(
+        pyproject.read_text() + f"\n[tool.{APP_MANIFEST_TOOL_TABLE}]\n{SHELL_BUILD_DECLARATION_KEY} = true\n"
+    )
+    commit_everything(repo_root, f"{package_directory}'s tests need the shell's build")
 
 
 def remove_shell_modules(repo_root: Path) -> None:

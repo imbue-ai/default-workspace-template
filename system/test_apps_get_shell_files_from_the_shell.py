@@ -19,7 +19,11 @@ from pathlib import Path, PurePosixPath
 
 from agents_shared.validate_skill import third_party_skills
 from app_manifest.records import AppOrigin, app_directory_prefix, load_all_records
-from app_manifest.selection import read_projectless_user_apps
+from app_manifest.selection import load_repo_layout, read_projectless_user_apps
+from app_manifest.workspace_graph import (
+    APP_MANIFEST_TOOL_TABLE,
+    SHELL_BUILD_DECLARATION_KEY,
+)
 from imbue.app_sdk.shell_modules import SHELL_STATIC_CONTENT_TYPE_BY_NAME
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +53,14 @@ _SHELL_STAND_IN = re.compile(
     r"\b(fetch_from_shell|SHELL_URL_ENVIRONMENT_VARIABLE|MINDS_WORKSPACE_SERVER_URL)\b"
 )
 _CODE_REFERENCE = ".agents/shared/references/apps/code.md"
+# A use of the stand-in that serves this checkout's build, whose package must declare that its
+# tests need that build, so the test gate builds it first in a tree that lacks it. app_manifest
+# defines it.
+_SHELL_BUILD_USE = re.compile(r"\bserving_built_shell_modules\b")
+_SHELL_BUILD_USE_EXEMPT_PREFIXES = (
+    "system/libs/app_manifest/",
+    "system/test_apps_get_shell_files_from_the_shell.py",
+)
 
 
 def _exempt_directories() -> set[tuple[str, ...]]:
@@ -70,8 +82,11 @@ def _exempt_directories() -> set[tuple[str, ...]]:
     return installed_apps | skills | wrapped_servers
 
 
-def _scanned_files() -> list[str]:
-    """The repo-relative source files to scan: tracked, or new and not ignored."""
+def _listed_files(
+    suffixes: frozenset[str], exempt_prefixes: tuple[str, ...]
+) -> list[str]:
+    """The repo-relative files with one of ``suffixes``, tracked or new and not ignored, outside
+    ``exempt_prefixes`` and the exempt directories."""
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=_REPO_ROOT,
@@ -83,11 +98,16 @@ def _scanned_files() -> list[str]:
     return sorted(
         relative
         for relative in set(listed)
-        if PurePosixPath(relative).suffix in _SCANNED_SUFFIXES
-        and not relative.startswith(_EXEMPT_PREFIXES)
+        if PurePosixPath(relative).suffix in suffixes
+        and not relative.startswith(exempt_prefixes)
         and PurePosixPath(relative).parts[:3] not in exempt
         and (_REPO_ROOT / relative).is_file()
     )
+
+
+def _scanned_files() -> list[str]:
+    """The source files to scan for reads of the shell's build."""
+    return _listed_files(_SCANNED_SUFFIXES, _EXEMPT_PREFIXES)
 
 
 def _is_test_code(relative: str) -> bool:
@@ -204,4 +224,71 @@ def test_nothing_but_the_shell_reads_its_build() -> None:
         "(`imbue.app_sdk.shell_client`); an unused port stands in for no shell.\n"
         "- Browser tests of the real files: take `url` from `app_manifest.testing.serving_built_shell_modules()`.\n"
         f'Setup and rules: {_CODE_REFERENCE} ("The shell page script").'
+    )
+
+
+def _undeclared_shell_build_uses(
+    source_by_path: dict[str, str], packages: list[str], declaring: frozenset[str]
+) -> list[str]:
+    """Each use of ``serving_built_shell_modules`` (``path:line: text``) in a package that does not
+    declare its tests need the shell's build. A file in no package is the root suite's, which
+    always gets the build in a tree that lacks it."""
+    uses: list[str] = []
+    for path, source in source_by_path.items():
+        owners = [package for package in packages if path.startswith(f"{package}/")]
+        if not owners or max(owners, key=len) in declaring:
+            continue
+        uses.extend(
+            f"{path}:{number}: {line.strip()}"
+            for number, line in enumerate(source.splitlines(), start=1)
+            if _SHELL_BUILD_USE.search(line)
+        )
+    return uses
+
+
+def test_the_declaration_scan_flags_only_an_undeclared_packages_use() -> None:
+    use = "with serving_built_shell_modules() as url:"
+    source_by_path = {
+        "system/apps/notes/test_menu.py": use,
+        "system/apps/notes/nested/pkg/test_page.py": use,
+        "system/apps/digest/test_menu.py": use,
+        "system/test_root.py": use,
+        "system/apps/notes/test_other.py": "assert True",
+    }
+    packages = [
+        "system/apps/notes",
+        "system/apps/notes/nested/pkg",
+        "system/apps/digest",
+    ]
+
+    flagged = _undeclared_shell_build_uses(
+        source_by_path, packages, frozenset({"system/apps/notes", "system/apps/digest"})
+    )
+
+    assert flagged == ["system/apps/notes/nested/pkg/test_page.py:1: " + use]
+
+
+def test_every_package_whose_tests_use_the_shells_build_declares_it() -> None:
+    layout = load_repo_layout(_REPO_ROOT)
+    packages = [
+        str(package.directory)
+        for package in (*layout.python_members, *layout.user_package_members)
+    ]
+    source_by_path = {
+        relative: (_REPO_ROOT / relative).read_text(encoding="utf-8")
+        for relative in _listed_files(
+            frozenset({".py"}), _SHELL_BUILD_USE_EXEMPT_PREFIXES
+        )
+    }
+
+    uses = _undeclared_shell_build_uses(
+        source_by_path, packages, layout.shell_build_packages
+    )
+
+    assert not uses, (
+        "These use the shell's build (serving_built_shell_modules) in a package that does not declare its "
+        "tests need it, so the test gate would not build it first in a tree that lacks it:\n"
+        + "\n".join(uses)
+        + f"\nAdd to that package's pyproject.toml:\n[tool.{APP_MANIFEST_TOOL_TABLE}]\n"
+        f"{SHELL_BUILD_DECLARATION_KEY} = true"
     )

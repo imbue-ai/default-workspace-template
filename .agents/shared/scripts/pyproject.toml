@@ -29,3 +29,8 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-root = ""
+
+# Its tests run the shell's real browser-side files (app_manifest.testing.serving_built_shell_modules), so the test
+# gate builds the frontends before its suite in a tree that lacks them.
+[tool.app-manifest]
+tests-need-shell-build = true

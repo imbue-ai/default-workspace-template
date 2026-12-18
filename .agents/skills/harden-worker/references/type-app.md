@@ -129,11 +129,12 @@ and rendered-page rules. App specifics:
   pages load without the shell's features. Its tests stand in for the shell,
   and a browser test of the real files, such as the right-click menu, gets
   this checkout's build of them from the stand-in
-  `app_manifest.testing.serving_built_shell_modules`. That build is gitignored
-  and a fresh worktree lacks it: build it once before you run those tests
-  yourself (`uv run --no-sync app-manifest ensure-frontends`), as the gate
-  does before a built-in app's browser tests and before any run of a
-  user-built app's suite.
+  `app_manifest.testing.serving_built_shell_modules`; an app whose tests use it
+  declares `tests-need-shell-build = true` under `[tool.app-manifest]` in its
+  `pyproject.toml` (`apps/code.md`, "The shell page script"). That build is
+  gitignored and a fresh worktree lacks it: build it once before you run those
+  tests yourself (`uv run --no-sync app-manifest ensure-frontends`), as the
+  gate does before the suite of every package that declares it.
 
   The gate is `harden-creation.md`'s "The test gate": `select-tests` turns the
   app's references into the suites that exercise them (a referenced

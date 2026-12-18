@@ -135,11 +135,15 @@ The rules that follow from it:
   shell, and the modules answer 404). A browser test of the real modules, such
   as the right-click menu, takes `url` from
   `with serving_built_shell_modules() as url:` in `app_manifest.testing`, a
-  stand-in that serves this checkout's build of the shell; the test gate
-  builds it before the app's suite. That helper needs `app-manifest[testing]`
-  in the dev group, installed editable from the checkout under
-  `[tool.uv.sources]`:
-  `app-manifest = { path = "../../libs/app_manifest", editable = true }`.
+  stand-in that serves this checkout's build of the shell. That helper needs
+  `app-manifest[testing]` in the dev group, installed editable from the
+  checkout under `[tool.uv.sources]`:
+  `app-manifest = { path = "../../libs/app_manifest", editable = true }`. The
+  app then declares in its `pyproject.toml` that its tests need that build, so
+  the test gate builds it before the app's suite in a tree that lacks it
+  (`system/test_apps_get_shell_files_from_the_shell.py` fails an app that uses
+  the helper without it):
+  `[tool.app-manifest]` with `tests-need-shell-build = true`.
   Never read the modules or the page kit from the shell's `static/` directory
   by path: `system/test_apps_get_shell_files_from_the_shell.py` fails on it.
 - **Write plain `<a href>` links** and no link handling of your own. A
