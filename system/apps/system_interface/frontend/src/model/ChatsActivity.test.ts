@@ -1,7 +1,3 @@
-/**
- * What the chats ask of the user, for the phone bar's chat control: a chat waiting on the user outranks one that
- * stopped on an error, and nothing else is marked.
- */
 import { afterEach, describe, expect, it } from "vitest";
 import { applyChatsActivity, chatAlert, resetChatsActivityForTesting } from "./ChatsActivity";
 import type { ChatActivityStatus } from "./records";
