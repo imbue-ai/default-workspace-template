@@ -36,17 +36,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from update_self_skill.update_retired_names import (
-    SKILLS_DIR,
-    EntryPoint,
-    RemovedEntryPoint,
-    RenamedSkill,
-    UnreadablePyprojectError,
-    entry_points,
-    is_pyproject,
-    removed_entry_points,
-    retired_skills,
-)
+from update_self_skill.update_retired_names import RetiredNames, retired_names_between
 
 from agents_shared.skill_checks import SkillTree, shared_references, skill_dirs
 from agents_shared.template_snapshots import base_under_snapshots
@@ -173,49 +163,11 @@ def listed_references(
     return sorted(found), "a crawl of the template's skills"
 
 
-def _entry_points_at(repo: Path, ref: str) -> tuple[list[EntryPoint], list[str]]:
-    found: list[EntryPoint] = []
-    unreadable: list[str] = []
-    for path in _git(
-        repo, "ls-tree", "-r", "--full-tree", "--name-only", ref
-    ).splitlines():
-        if not is_pyproject(path):
-            continue
-        try:
-            found.extend(entry_points(path, _git(repo, "show", f"{ref}:{path}")))
-        except UnreadablePyprojectError:
-            unreadable.append(path)
-    return found, unreadable
-
-
-def _skills_at(repo: Path, ref: str) -> list[str]:
-    listed = _git(
-        repo, "ls-tree", "-d", "--full-tree", "--name-only", ref, f"{SKILLS_DIR}/"
-    )
-    return [Path(path).name for path in listed.splitlines() if path]
-
-
-def retired_names(
-    repo: Path, base: str, here: str
-) -> tuple[list[RemovedEntryPoint], list[str], list[RenamedSkill], list[str]]:
-    base_entries, base_unreadable = _entry_points_at(repo, base)
-    here_entries, here_unreadable = _entry_points_at(repo, here)
-    renames = _git(
-        repo, "diff", "--name-status", "-M", "-l0", "--diff-filter=R", base, here,
-        "--", f":(top){SKILLS_DIR}",
-    ).splitlines()  # fmt: skip
-    renamed_files = [
-        (old, new) for _, old, new in (line.split("\t") for line in renames if line)
-    ]
-    removed_skills, renamed_skills = retired_skills(
-        _skills_at(repo, base), _skills_at(repo, here), renamed_files
-    )
-    return (
-        removed_entry_points(base_entries, here_entries),
-        removed_skills,
-        renamed_skills,
-        sorted({*base_unreadable, *here_unreadable}),
-    )
+def retired_names(repo: Path, base: str, here: str) -> RetiredNames:
+    try:
+        return retired_names_between(repo, base, here)
+    except subprocess.CalledProcessError as e:
+        raise ReviewError(f"{' '.join(e.cmd)} failed: {e.stderr.strip()}") from e
 
 
 def search_template(
@@ -226,7 +178,13 @@ def search_template(
     own = [
         path
         for path in _git(
-            repo, "diff", "--name-only", "--no-renames", "--diff-filter=AM", base, fetched
+            repo,
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "--diff-filter=AM",
+            base,
+            fetched,
         ).splitlines()
         if path
     ]
@@ -321,9 +279,11 @@ def render_report(
                 ).rstrip(),
                 "```",
             ]
-    removed, removed_skills, renamed_skills, unreadable = retired_names(
-        repo, base.commit, merged
-    )
+    retired = retired_names(repo, base.commit, merged)
+    removed = retired["removed_entry_points"]
+    removed_skills = retired["removed_skills"]
+    renamed_skills = retired["renamed_skills"]
+    unreadable = retired["unreadable_pyprojects"]
     lines += ["", "## Names the template's base has that this workspace does not", ""]
     for entry in removed:
         replacement = (
