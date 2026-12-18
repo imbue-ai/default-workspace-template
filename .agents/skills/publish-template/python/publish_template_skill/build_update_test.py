@@ -285,3 +285,28 @@ def test_a_skill_the_update_adds_beyond_the_recipe_is_crawled_too(
 
     assert completed.returncode == 8, completed.stdout + completed.stderr
     assert ".agents/shared/references/only-here.md (named by weekly)" in completed.stderr
+
+
+@needs_scanners
+@pytest.mark.timeout(REAL_ASSEMBLY_TIMEOUT_SECONDS)
+def test_an_older_format_update_still_refuses_a_skill_that_follows_a_missing_shared_file(
+    tmp_path: Path,
+) -> None:
+    """The tip has no `template.toml` to record `[base]` into; the check runs all the same."""
+    source, published_tip, bundle = _publish_and_move_on(tmp_path)
+    weekly = source / ".agents/skills/weekly/SKILL.md"
+    weekly.parent.mkdir(parents=True)
+    weekly.write_text(
+        "---\nname: weekly\ndescription: Builds the weekly digest.\n---\n\n"
+        "Read `.agents/shared/references/only-here.md`.\n"
+    )
+    git_at("add", "-A", cwd=source)
+    git_at("commit", "-qm", "a skill", cwd=source)
+    worktree = linked_worktree(source, tmp_path)
+
+    completed = _update(
+        worktree, published_tip, bundle, "A\t.agents/skills/weekly/SKILL.md\n"
+    )
+
+    assert completed.returncode == 8, completed.stdout + completed.stderr
+    assert ".agents/shared/references/only-here.md (named by weekly)" in completed.stderr

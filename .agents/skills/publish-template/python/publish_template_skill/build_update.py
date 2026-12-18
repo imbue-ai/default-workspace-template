@@ -218,12 +218,14 @@ def refresh_base_record(
     skill an approved scope change adds is not in the recipe until the worker records
     it there afterwards, and it ships all the same. An update can change or add a
     published skill that follows a shared file the published base does not hold, which
-    the crawl refuses exactly as at first publish. A tip with no
-    `template.toml` (the older format) has nothing to record into; the worker writes
-    the manifest when it migrates it.
+    the crawl refuses exactly as at first publish. A tip with no `template.toml` (the
+    older format) has its recipe in prose and nothing to record into: the skills the
+    update brings in are still checked, and the worker writes the manifest when it
+    migrates it.
     """
     manifest_path = repo / MANIFEST_TOML
     if not manifest_path.is_file():
+        crawl_shared_references(repo, published_skill_dirs(repo, brought_in))
         return
     try:
         manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
