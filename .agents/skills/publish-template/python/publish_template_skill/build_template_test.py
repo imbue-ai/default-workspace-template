@@ -1,28 +1,37 @@
 """What `build_template.py` actually writes into a published snapshot.
 
 These run the real assembly over a real repo and assert on the files a publisher
-ships, because every one of them is read by someone who is not the publisher: a
-human browsing GitHub reads the generated README.
+ships.
 """
 
 import subprocess
 import sys
 import tomllib
+from html.parser import HTMLParser
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 from update_self_skill.update_ledger import VERSION_HISTORY_STARTER
 
-from publish_template_skill.build_template import reset_to
+from publish_template_skill.build_template import (
+    AssemblyRequest,
+    render_manifest_markdown,
+    render_placeholder_thumbnail,
+    render_readme,
+    reset_to,
+)
 from publish_template_skill.publish_testing import (
     REAL_ASSEMBLY_TIMEOUT_SECONDS,
     REPO_ROOT,
-    git_at,
+    git,
     linked_worktree,
     make_source_repo,
     needs_scanners,
     run_assembly,
 )
+from publish_template_skill.validate_template import load_schema_module
+from publish_template_skill.write_template_manifest import render_manifest
 
 _RESOLVE_TEMPLATE_BASE = (
     REPO_ROOT / ".agents/shared/scripts/agents_shared/resolve_template_base.py"
@@ -39,8 +48,8 @@ def _declare_secret(source: Path) -> None:
         'name = "demo"\ndisplay_name = "Demo"\nicon = "icon.svg"\n\n'
         '[[secrets]]\nfile = "demo"\nvariables = ["DEMO_TOKEN"]\nnote = "a Demo API token"\n'
     )
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "Declare the demo app's secret", cwd=source)
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "Declare the demo app's secret")
     (source / "data/.secrets").mkdir(parents=True)
     (source / "data/.secrets/demo.env").write_text("DEMO_TOKEN='x'\n")
 
@@ -53,25 +62,25 @@ def _update_self(source: Path, base_ref: str) -> None:
     """
     (source / "system/apps/music_scout").mkdir(parents=True)
     (source / "system/apps/music_scout/main.py").write_text("scout = 1\n")
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "Build music scout", cwd=source)
-    git_at("checkout", "-q", "-b", "upstream", f"{base_ref}^", cwd=source)
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "Build music scout")
+    git(source, "checkout", "-q", "-b", "upstream", f"{base_ref}^")
     (source / "system/release_two.md").write_text("two\n")
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "Template release two", cwd=source)
-    git_at("checkout", "-q", "-", cwd=source)
-    git_at(
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "Template release two")
+    git(source, "checkout", "-q", "-")
+    git(
+        source,
         "merge",
         "-q",
         "--no-ff",
         "upstream",
         "-m",
         "update-self: merge upstream template (minds-v0.0.2)",
-        cwd=source,
     )
     (source / "system/apps/demo/main.py").write_text("x = 20\n")
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "Improve the app being published", cwd=source)
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "Improve the app being published")
 
 
 def _resolve_base(source: Path) -> str:
@@ -209,7 +218,7 @@ def test_snapshot_commits_only_the_empty_version_history(built_snapshot: Path) -
 def test_assembly_reports_a_version_history_failure(tmp_path: Path) -> None:
     source, base_ref = make_source_repo(tmp_path, has_base_ledger=False)
     worktree = linked_worktree(source, tmp_path)
-    original_head = git_at("rev-parse", "HEAD", cwd=worktree)
+    original_head = git(worktree, "rev-parse", "HEAD")
     ledger = worktree / "docs/VERSION_HISTORY.md"
     ledger.unlink()
     ledger.mkdir()
@@ -223,7 +232,7 @@ def test_assembly_reports_a_version_history_failure(tmp_path: Path) -> None:
 
     assert completed.returncode == 7, completed.stdout + completed.stderr
     assert "could not prepare and stage the empty version history" in completed.stderr
-    assert git_at("rev-parse", "HEAD", cwd=worktree) == original_head
+    assert git(worktree, "rev-parse", "HEAD") == original_head
 
 
 @needs_scanners
@@ -231,13 +240,13 @@ def test_assembly_reports_a_version_history_failure(tmp_path: Path) -> None:
 def test_private_history_alone_is_nothing_to_publish(tmp_path: Path) -> None:
     source, base_ref = make_source_repo(tmp_path)
     worktree = linked_worktree(source, tmp_path)
-    original_head = git_at("rev-parse", "HEAD", cwd=worktree)
+    original_head = git(worktree, "rev-parse", "HEAD")
 
     completed = _assemble(worktree, base_ref, includes=("docs/VERSION_HISTORY.md",))
 
     assert completed.returncode == 3, completed.stdout + completed.stderr
     assert "nothing to publish" in completed.stderr
-    assert git_at("rev-parse", "HEAD", cwd=worktree) == original_head
+    assert git(worktree, "rev-parse", "HEAD") == original_head
 
 
 def test_assembly_refuses_an_update_self_merge_as_the_base(tmp_path: Path) -> None:
@@ -247,7 +256,7 @@ def test_assembly_refuses_an_update_self_merge_as_the_base(tmp_path: Path) -> No
     """
     source, base_ref = make_source_repo(tmp_path)
     _update_self(source, base_ref)
-    merge = git_at("rev-parse", "HEAD^", cwd=source)
+    merge = git(source, "rev-parse", "HEAD^")
     worktree = linked_worktree(source, tmp_path)
 
     completed = _assemble(worktree, merge)
@@ -262,7 +271,7 @@ def test_assembly_refuses_an_update_self_merge_as_the_base(tmp_path: Path) -> No
 def test_an_updated_workspace_publishes_only_the_selected_app(tmp_path: Path) -> None:
     source, base_ref = make_source_repo(tmp_path)
     _update_self(source, base_ref)
-    music_scout_commit = git_at("rev-parse", "HEAD~2", cwd=source)
+    music_scout_commit = git(source, "rev-parse", "HEAD~2")
     resolved = _resolve_base(source)
     worktree = linked_worktree(source, tmp_path)
 
@@ -275,7 +284,7 @@ def test_an_updated_workspace_publishes_only_the_selected_app(tmp_path: Path) ->
         VERSION_HISTORY_STARTER.encode("utf-8")
     )
     assert not (worktree / "system/apps/music_scout").exists()
-    history = git_at("rev-list", "HEAD", cwd=worktree).splitlines()
+    history = git(worktree, "rev-list", "HEAD").splitlines()
     assert music_scout_commit not in history
 
 
@@ -289,22 +298,14 @@ def test_an_agent_created_from_a_published_template_can_publish(tmp_path: Path) 
     decide whether a base carries workspace work.
     """
     source, source_base = make_source_repo(tmp_path)
-    snapshot = git_at(
-        "commit-tree",
-        "HEAD^{tree}",
-        "-p",
-        source_base,
-        "-m",
-        "template: demo",
-        cwd=source,
+    snapshot = git(
+        source, "commit-tree", "HEAD^{tree}", "-p", source_base, "-m", "template: demo"
     )
-    git_at("reset", "-q", "--hard", snapshot, cwd=source)
-    git_at(
-        "commit", "-q", "--allow-empty", "-m", "Initial workspace commit", cwd=source
-    )
+    git(source, "reset", "-q", "--hard", snapshot)
+    git(source, "commit", "-q", "--allow-empty", "-m", "Initial workspace commit")
     (source / "system/apps/demo/main.py").write_text("x = 30\n")
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "Remix the adopted app", cwd=source)
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "Remix the adopted app")
     resolved = _resolve_base(source)
     worktree = linked_worktree(source, tmp_path)
 
@@ -337,7 +338,7 @@ def test_an_opted_in_data_path_ships_from_the_live_workspace(tmp_path: Path) -> 
     )
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    shipped = git_at("ls-tree", "-r", "--name-only", "HEAD", cwd=worktree).splitlines()
+    shipped = git(worktree, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
     assert "data/demo/seed.json" in shipped
 
 
@@ -349,8 +350,8 @@ def _publishable_skill(source: Path, linked: str) -> None:
         "---\nname: digest\ndescription: Builds the digest.\n---\n\n"
         f"Read `.agents/shared/references/core.md`, then `{linked}`.\n"
     )
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "the digest skill", cwd=source)
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "the digest skill")
 
 
 def _with_base_reference(root: Path) -> tuple[Path, str]:
@@ -395,7 +396,7 @@ def test_the_manifest_records_the_base_and_the_shared_files_the_skills_follow(
     assert completed.returncode == 0, completed.stdout + completed.stderr
     base = tomllib.loads((worktree / "template.toml").read_text())["base"]
     assert base == {
-        "commit": git_at("rev-parse", base_ref, cwd=source),
+        "commit": git(source, "rev-parse", base_ref),
         "shared_references": [
             ".agents/shared/references/core.md",
             ".agents/shared/references/mine.md",
@@ -414,3 +415,71 @@ def test_a_failing_git_step_reports_what_git_said(
         reset_to(source, "no-such-ref")
 
     assert "no-such-ref" in capfd.readouterr().err
+
+
+def test_a_title_outside_ascii_reads_the_same_in_both_halves_of_the_manifest(
+    tmp_path: Path,
+) -> None:
+    """The validator holds template.md's front matter to template.toml, so the user's
+    own words, accents and emoji included, have to survive both encodings."""
+    title = "Café Digest 🚀"
+    description = "Résumé of the week's mail, “quoted” and all."
+    (tmp_path / "template.toml").write_text(
+        render_manifest(
+            slug="demo",
+            title=title,
+            description=description,
+            version="v1",
+            manifest_format="v2",
+            thumbnail="template.svg",
+            include=["system/apps/demo"],
+            data_include=[],
+            lineage=[],
+            secret_declarations={},
+        ),
+        encoding="utf-8",
+    )
+    markdown = render_manifest_markdown(
+        AssemblyRequest(
+            base_ref="HEAD",
+            slug="demo",
+            title=title,
+            description=description,
+            include_paths=("system/apps/demo",),
+            data_include_paths=(),
+        ),
+        description,
+        "",
+    )
+    schema = load_schema_module(
+        REPO_ROOT
+        / ".agents/skills/publish-template/python/publish_template_skill/validate_template.py"
+    )
+
+    manifest = schema.load_template_manifest(tmp_path / "template.toml")
+
+    assert manifest.template.title == title
+    assert schema.check_markdown_agreement(manifest, markdown) == ()
+
+
+class _HeroAlt(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.alts: list[str | None] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "img":
+            self.alts.append(dict(attrs).get("alt"))
+
+
+def test_a_title_with_quotes_reads_back_from_the_thumbnail_and_the_readme() -> None:
+    """The title lands in an SVG and an HTML attribute, so a quote or an ampersand in
+    the user's words must not end the attribute or break the SVG."""
+    title = 'The "Daily" Digest & <More>'
+
+    svg = ElementTree.fromstring(render_placeholder_thumbnail(title))
+    hero = _HeroAlt()
+    hero.feed(render_readme(title, "A digest."))
+
+    assert svg.get("aria-label") == title
+    assert hero.alts[0] == title

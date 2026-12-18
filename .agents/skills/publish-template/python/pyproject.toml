@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Builds and validates a publishable template"
 requires-python = ">=3.12"
 dependencies = [
-    # The assembly checks the tree boots with the check adopting a template also runs.
+    # The assembly shares the boot check, the skill crawl and the published-history rule with template adoption.
     "agents-shared",
     # github_repo.py creates and closes the repo through the library GitHub sync and app-install use.
     "github-sync",

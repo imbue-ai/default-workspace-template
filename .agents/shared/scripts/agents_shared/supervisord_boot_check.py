@@ -1,9 +1,7 @@
 """Check that a tree's supervisord config would boot, without starting supervisord.
 
-Shared by the flows that bring a whole tree in and must not land one that runs nothing:
-publishing a template (`publish-template`'s assembly) and adopting or updating one
-(`merge_template.py`). Never `supervisord -t`: in supervisord, `-t` means
-`--strip_ansi`, and it launches the daemon.
+For flows that bring a whole tree in and must not land one that runs nothing. Never
+`supervisord -t`: in supervisord, `-t` means `--strip_ansi`, and it launches the daemon.
 """
 
 import os
@@ -13,29 +11,28 @@ from pathlib import Path
 
 SUPERVISORD_CONF = "system/supervisord.conf"
 
-# Run with the interpreter behind the installed supervisord, which ships the supervisor
-# library: realize() and process_config() check the config without starting the daemon.
-# Every program lives in a supervisord.conf.d drop-in, so a config that realizes cleanly
-# but yields nothing means the [include] matched no files: a valid config that runs no
-# services at all.
+# realize() and process_config() check the config without starting the daemon. Every
+# program lives in a supervisord.conf.d drop-in, so zero programs means the [include]
+# matched no files.
 _CHECK_SCRIPT = """\
 import sys
+
+config = sys.argv[1]
 
 try:
     from supervisor.options import ServerOptions
 except Exception:
-    # supervisor lib unavailable in this interpreter -- skip the check.
     sys.exit(0)
 
 options = ServerOptions()
-options.configfile = "system/supervisord.conf"
+options.configfile = config
 options.realize(args=[])
 options.process_config(do_usage=False)
 
 groups = options.configroot.supervisord.process_group_configs
 if not groups:
     sys.stderr.write(
-        "system/supervisord.conf realized zero programs -- "
+        config + " realized zero programs -- "
         "the [include] glob matched no drop-ins\\n"
     )
     sys.exit(1)
@@ -73,6 +70,9 @@ def realizes_programs(tree: Path) -> bool:
     if not (tree / SUPERVISORD_CONF).is_file():
         return True
     completed = subprocess.run(
-        [boot_check_interpreter(), "-"], input=_CHECK_SCRIPT, text=True, cwd=tree
+        [boot_check_interpreter(), "-", SUPERVISORD_CONF],
+        input=_CHECK_SCRIPT,
+        text=True,
+        cwd=tree,
     )
     return completed.returncode == 0

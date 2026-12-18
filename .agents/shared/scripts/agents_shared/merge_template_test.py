@@ -1,19 +1,17 @@
 """What ``merge_template.py`` lands, and what it refuses to land.
 
 Each test builds a real workspace repo and a real template repo and runs the script the
-way an adopting agent does, from the workspace's root, because the point of the script
-is what reaches the live tree and what never does.
+way an adopting agent does, from the workspace's root.
 """
 
 import json
-import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 from agents_shared.supervisord_boot_check import boot_check_interpreter
+from agents_shared.testing import commit_files, git, run_script_module
 
 _BOOTABLE_FILES = {
     "pyproject.toml": '[project]\nname = "workspace"\n',
@@ -30,42 +28,10 @@ _can_check_boot = pytest.mark.skipif(
 )
 
 
-def _env() -> dict[str, str]:
-    return {
-        **os.environ,
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_CONFIG_SYSTEM": os.devnull,
-        "GIT_AUTHOR_NAME": "Test",
-        "GIT_AUTHOR_EMAIL": "t@example.invalid",
-        "GIT_COMMITTER_NAME": "Test",
-        "GIT_COMMITTER_EMAIL": "t@example.invalid",
-    }
-
-
-def _git(repo: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", "-C", str(repo), *args],
-        check=True,
-        capture_output=True,
-        text=True,
-        env=_env(),
-    ).stdout.strip()
-
-
-def _commit(repo: Path, files: dict[str, str], message: str) -> str:
-    for relative, text in files.items():
-        path = repo / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-qm", message)
-    return _git(repo, "rev-parse", "HEAD")
-
-
 def _new_repo(path: Path, files: dict[str, str], message: str) -> Path:
     path.mkdir()
-    _git(path, "init", "-q", "-b", "main")
-    _commit(path, files, message)
+    git(path, "init", "-q", "-b", "main")
+    commit_files(path, files, message)
     return path
 
 
@@ -97,24 +63,20 @@ def _template(root: Path, extra: dict[str, str] | None = None) -> Path:
 
 
 def _fetch(workspace: Path, template: Path) -> str:
-    _git(workspace, "fetch", "-q", str(template), "main")
-    return _git(workspace, "rev-parse", "FETCH_HEAD")
+    git(workspace, "fetch", "-q", str(template), "main")
+    return git(workspace, "rev-parse", "FETCH_HEAD")
 
 
 def _run(workspace: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "agents_shared.merge_template", *args],
-        cwd=workspace,
-        capture_output=True,
-        text=True,
-        env=_env(),
+    return run_script_module(
+        workspace, workspace.parent, "agents_shared.merge_template", *args
     )
 
 
 def _worktrees(workspace: Path) -> list[str]:
     return [
         line
-        for line in _git(workspace, "worktree", "list", "--porcelain").splitlines()
+        for line in git(workspace, "worktree", "list", "--porcelain").splitlines()
         if line.startswith("worktree ")
     ]
 
@@ -124,7 +86,7 @@ def test_an_adopted_template_lands_after_its_trial_and_keeps_the_workspace_ledge
 ) -> None:
     workspace = _workspace(tmp_path)
     fetched = _fetch(workspace, _template(tmp_path))
-    before = _git(workspace, "rev-parse", "HEAD")
+    before = git(workspace, "rev-parse", "HEAD")
 
     trial = _run(
         workspace, "trial", "--fetched", fetched, "--allow-unrelated-histories"
@@ -135,7 +97,7 @@ def test_an_adopted_template_lands_after_its_trial_and_keeps_the_workspace_ledge
     assert trial_result["fetched"] == fetched
     trial_worktree = Path(trial_result["worktree"])
     assert (trial_worktree / "system/apps/demo/main.py").is_file()
-    assert _git(workspace, "rev-parse", "HEAD") == before
+    assert git(workspace, "rev-parse", "HEAD") == before
     assert not (workspace / "system/apps/demo").exists()
 
     landed = _run(workspace, "land", "--worktree", str(trial_worktree))
@@ -146,15 +108,15 @@ def test_an_adopted_template_lands_after_its_trial_and_keeps_the_workspace_ledge
         "this workspace's own line"
         in (workspace / "docs/VERSION_HISTORY.md").read_text()
     )
-    assert _git(workspace, "merge-base", "--is-ancestor", fetched, "HEAD") == ""
+    assert git(workspace, "merge-base", "--is-ancestor", fetched, "HEAD") == ""
     assert len(_worktrees(workspace)) == 1
-    assert not _git(workspace, "status", "--porcelain")
+    assert not git(workspace, "status", "--porcelain")
 
 
 def test_a_conflict_leaves_the_live_tree_and_no_worktree_behind(tmp_path: Path) -> None:
     workspace = _workspace(tmp_path)
     fetched = _fetch(workspace, _template(tmp_path, {"README.md": "# Demo template\n"}))
-    before = _git(workspace, "rev-parse", "HEAD")
+    before = git(workspace, "rev-parse", "HEAD")
 
     trial = _run(
         workspace, "trial", "--fetched", fetched, "--allow-unrelated-histories"
@@ -163,7 +125,7 @@ def test_a_conflict_leaves_the_live_tree_and_no_worktree_behind(tmp_path: Path) 
     assert trial.returncode == 3, trial.stderr
     assert "README.md" in trial.stderr
     assert "VERSION_HISTORY" not in trial.stderr
-    assert _git(workspace, "rev-parse", "HEAD") == before
+    assert git(workspace, "rev-parse", "HEAD") == before
     assert len(_worktrees(workspace)) == 1
 
 
@@ -183,11 +145,13 @@ def test_an_update_of_an_adopted_template_merges_the_new_version_over_the_adapta
 ) -> None:
     template = _template(tmp_path)
     workspace = tmp_path / "workspace"
-    _git(tmp_path, "clone", "-q", str(template), str(workspace))
-    _commit(
+    git(tmp_path, "clone", "-q", str(template), str(workspace))
+    commit_files(
         workspace, {"system/apps/demo/settings.py": "channel = 'ours'\n"}, "adapt it"
     )
-    _commit(template, {"system/apps/demo/main.py": "demo = 2\n"}, "template: demo v2")
+    commit_files(
+        template, {"system/apps/demo/main.py": "demo = 2\n"}, "template: demo v2"
+    )
     fetched = _fetch(workspace, template)
 
     trial = _run(workspace, "trial", "--fetched", fetched)
@@ -208,12 +172,12 @@ def test_land_keeps_the_trial_when_the_live_tree_moved_since(tmp_path: Path) -> 
         workspace, "trial", "--fetched", fetched, "--allow-unrelated-histories"
     )
     trial_worktree = json.loads(trial.stdout)["worktree"]
-    moved = _commit(workspace, {"notes.md": "written meanwhile\n"}, "meanwhile")
+    moved = commit_files(workspace, {"notes.md": "written meanwhile\n"}, "meanwhile")
 
     landed = _run(workspace, "land", "--worktree", trial_worktree)
 
     assert landed.returncode == 6, landed.stderr
-    assert _git(workspace, "rev-parse", "HEAD") == moved
+    assert git(workspace, "rev-parse", "HEAD") == moved
     assert Path(trial_worktree).is_dir()
 
 
@@ -223,15 +187,68 @@ def test_a_template_that_leaves_no_program_never_reaches_the_live_tree(
 ) -> None:
     template = _template(tmp_path)
     workspace = tmp_path / "workspace"
-    _git(tmp_path, "clone", "-q", str(template), str(workspace))
-    _git(template, "rm", "-q", "system/supervisord.conf.d/shell.conf")
-    _git(template, "commit", "-qm", "template: demo v2")
+    git(tmp_path, "clone", "-q", str(template), str(workspace))
+    git(template, "rm", "-q", "system/supervisord.conf.d/shell.conf")
+    git(template, "commit", "-qm", "template: demo v2")
     fetched = _fetch(workspace, template)
-    before = _git(workspace, "rev-parse", "HEAD")
+    before = git(workspace, "rev-parse", "HEAD")
 
     trial = _run(workspace, "trial", "--fetched", fetched)
 
     assert trial.returncode == 5, trial.stderr
-    assert _git(workspace, "rev-parse", "HEAD") == before
+    assert git(workspace, "rev-parse", "HEAD") == before
     assert (workspace / "system/supervisord.conf.d/shell.conf").is_file()
     assert len(_worktrees(workspace)) == 1
+
+
+def test_land_and_discard_refuse_a_worktree_the_trial_did_not_make(
+    tmp_path: Path,
+) -> None:
+    """Another flow's worktree (a background worker's, say) is never landed or removed."""
+    workspace = _workspace(tmp_path)
+    other = tmp_path / "worker-checkout"
+    git(workspace, "worktree", "add", "-q", "--detach", str(other), "HEAD")
+    commit_files(other, {"notes.md": "a worker's own work\n"}, "worker work")
+    before = git(workspace, "rev-parse", "HEAD")
+
+    landed = _run(workspace, "land", "--worktree", str(other))
+    discarded = _run(workspace, "discard", "--worktree", str(other))
+
+    assert landed.returncode == 2, landed.stderr
+    assert discarded.returncode == 2, discarded.stderr
+    assert git(workspace, "rev-parse", "HEAD") == before
+    assert (other / "notes.md").is_file()
+
+
+def test_a_discard_git_cannot_carry_out_says_so(tmp_path: Path) -> None:
+    workspace = _workspace(tmp_path)
+    fetched = _fetch(workspace, _template(tmp_path))
+    trial = _run(
+        workspace, "trial", "--fetched", fetched, "--allow-unrelated-histories"
+    )
+    trial_worktree = json.loads(trial.stdout)["worktree"]
+    git(workspace, "worktree", "lock", trial_worktree)
+
+    discarded = _run(workspace, "discard", "--worktree", trial_worktree)
+
+    assert discarded.returncode == 1, discarded.stderr
+    assert "worktree remove" in discarded.stderr
+    assert Path(trial_worktree).is_dir()
+
+
+def test_a_run_outside_a_checkout_says_why_in_one_line(tmp_path: Path) -> None:
+    elsewhere = tmp_path / "not-a-checkout"
+    elsewhere.mkdir()
+
+    landed = run_script_module(
+        elsewhere,
+        tmp_path,
+        "agents_shared.merge_template",
+        "land",
+        "--worktree",
+        str(elsewhere),
+    )
+
+    assert landed.returncode == 1
+    assert landed.stderr.startswith("merge_template: git rev-parse")
+    assert "Traceback" not in landed.stderr

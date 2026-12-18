@@ -1,8 +1,7 @@
 """Merge a fetched template into this workspace off the live tree, check it boots, then land it.
 
-Shared by `use-template` (adopting a template) and `update-installed-template` (pulling a
-newer version of one). A template is unverified third-party code, so it is never merged
-straight into the live tree: the merge runs in a throwaway worktree, is checked there,
+Used to adopt a template or pull a newer version of one. A template is unverified
+third-party code, so it is never merged straight into the live tree: the merge runs in a throwaway worktree, is checked there,
 and only then is the live tree fast-forwarded onto the exact commit that was checked.
 
 Run from the repo root, after the template's branch is fetched:
@@ -45,10 +44,13 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
+from agents_shared.scratch import scratch_parent
 from agents_shared.supervisord_boot_check import realizes_programs
 from agents_shared.validate_skill import stamp_exemptions
 
 LEDGER = "docs/VERSION_HISTORY.md"
+# `trial` names its worktree with this, so `land` and `discard` act on no other worktree.
+TRIAL_PREFIX = "merge-template-"
 
 
 class MergeTemplateError(Exception):
@@ -75,7 +77,20 @@ def _repo_root() -> Path:
 
 
 def _remove_worktree(repo: Path, worktree: Path) -> None:
-    _git(repo, "worktree", "remove", "--force", str(worktree))
+    _git_out(repo, "worktree", "remove", "--force", str(worktree))
+
+
+def _remove_worktree_after(repo: Path, worktree: Path) -> None:
+    """Remove the worktree once the outcome is settled: a failure here is reported
+    without replacing that outcome."""
+    try:
+        _remove_worktree(repo, worktree)
+    except MergeTemplateError as e:
+        print(
+            f"merge_template: warning: {worktree} was left behind ({e}); remove it with "
+            "`git worktree remove --force`",
+            file=sys.stderr,
+        )
 
 
 def _conflicted_paths(worktree: Path) -> list[str]:
@@ -94,8 +109,12 @@ def _keep_own_ledger(worktree: Path, conflicted: list[str]) -> list[str]:
 
 def trial(repo: Path, fetched: str, is_unrelated_allowed: bool) -> dict[str, str]:
     commit = _git_out(repo, "rev-parse", "--verify", f"{fetched}^{{commit}}")
-    worktree = Path(tempfile.mkdtemp(prefix="merge-template-"))
-    _git_out(repo, "worktree", "add", "-q", "--detach", str(worktree), "HEAD")
+    worktree = Path(tempfile.mkdtemp(prefix=TRIAL_PREFIX, dir=scratch_parent()))
+    try:
+        _git_out(repo, "worktree", "add", "-q", "--detach", str(worktree), "HEAD")
+    except MergeTemplateError:
+        worktree.rmdir()
+        raise
     try:
         if (
             not is_unrelated_allowed
@@ -135,7 +154,7 @@ def trial(repo: Path, fetched: str, is_unrelated_allowed: bool) -> dict[str, str
                 "program (see the reason above)",
             )
     except MergeTemplateError:
-        _remove_worktree(repo, worktree)
+        _remove_worktree_after(repo, worktree)
         raise
     return {
         "worktree": str(worktree),
@@ -151,7 +170,12 @@ def _require_trial_worktree(repo: Path, worktree: Path) -> None:
         for line in listed
         if line.startswith("worktree ")
     }
-    if worktree.resolve() not in worktrees or worktree.resolve() == repo:
+    resolved = worktree.resolve()
+    if (
+        resolved not in worktrees
+        or resolved == repo
+        or not resolved.name.startswith(TRIAL_PREFIX)
+    ):
         raise MergeTemplateError(2, f"{worktree} is not a trial worktree of {repo}")
 
 
@@ -163,7 +187,7 @@ def land(repo: Path, worktree: Path) -> list[str]:
             f"{worktree} has uncommitted changes; commit them there, or discard the trial",
         )
     if not realizes_programs(worktree):
-        _remove_worktree(repo, worktree)
+        _remove_worktree_after(repo, worktree)
         raise MergeTemplateError(
             5,
             "the merged tree does not boot: system/supervisord.conf realizes no program "
@@ -178,7 +202,7 @@ def land(repo: Path, worktree: Path) -> list[str]:
             "trial, or holds uncommitted changes the merge would overwrite. The trial "
             f"worktree is kept. git said: {landed.stderr.strip()}",
         )
-    _remove_worktree(repo, worktree)
+    _remove_worktree_after(repo, worktree)
     return stamp_exemptions(repo)
 
 
@@ -206,8 +230,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         sub.add_argument("--worktree", required=True, type=Path)
     args = parser.parse_args(argv)
 
-    repo = _repo_root()
     try:
+        repo = _repo_root()
         if args.command == "trial":
             print(json.dumps(trial(repo, args.fetched, args.allow_unrelated_histories)))
         elif args.command == "land":

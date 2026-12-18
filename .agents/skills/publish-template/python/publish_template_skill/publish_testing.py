@@ -21,11 +21,9 @@ needs_scanners = pytest.mark.skipif(
     reason=f"needs the workspace image's secret scanners ({', '.join(_SCANNERS)})",
 )
 
-# A test that assembles for real runs both scanners and a boot smoke-check in one
-# subprocess. A fixture's assembly is unclocked (`timeout_func_only`), but a test
-# that assembles from its own body is clocked against the suite's 10s unit-test
-# budget, which a loaded box does overrun. Only the tests that reach the scanners
-# get this; the refusal tests keep the tight budget, where a hang is a real defect.
+# A test that assembles from its own body runs both scanners and a boot check, which
+# overruns the 10s unit-test budget on a loaded box. Refusal tests keep the tight
+# budget, where a hang is a real defect.
 REAL_ASSEMBLY_TIMEOUT_SECONDS = 180
 
 FINISHED_TEMPLATE_TOML = """format = "v2"
@@ -75,10 +73,6 @@ def write_finished_template(root: Path, readme: str) -> None:
     (root / "README.md").write_text(readme)
 
 
-def git_at(*args: str, cwd: Path) -> str:
-    return git(cwd, *args)
-
-
 def make_source_repo(
     root: Path,
     *,
@@ -97,9 +91,7 @@ def make_source_repo(
     for relative in ("system", "system/supervisord.conf.d", "docs"):
         (source / relative).mkdir(parents=True, exist_ok=True)
     (source / "pyproject.toml").write_text('[project]\nname="x"\n')
-    # A base the assembly accepts as bootable: it must name the drop-in
-    # directory, and the config it ships has to realize at least one program.
-    # Programs live one per drop-in, so the main config only pulls them in.
+    # Bootable: the main config pulls in drop-ins, and one drop-in declares a program.
     (source / "system/supervisord.conf").write_text(
         "[supervisord]\n\n[include]\nfiles = supervisord.conf.d/*.conf\n"
     )

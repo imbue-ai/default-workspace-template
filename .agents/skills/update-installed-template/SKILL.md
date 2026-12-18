@@ -27,7 +27,10 @@ current one is v2); they are unrelated.
    version can introduce mistakes or malicious code the one already trusted did
    not have, so Step 2's gate comes before any fetch or merge.
 2. **The update never merges straight into the live tree.** It is merged and
-   checked in a throwaway worktree, and only the checked commit lands.
+   checked in a throwaway worktree, and only the checked commit lands. The one
+   exception is a merge that conflicts: it is redone in the live tree to resolve
+   it with the user, as `.agents/shared/references/merging-a-template.md`'s
+   "Trying the merge" says.
 3. **The user's adaptations survive.** A conflict between the newer version and
    an adaptation is settled with the user, never by taking a side
    mechanically.
@@ -96,8 +99,7 @@ says, under "A user app, service or lib".
 A newer version can declare packages the one before did not. Diff
 `[environment]` in `template.toml` against what you had, and install the
 additions as the shared file's "Installing what the template declares" says.
-Never remove a package the newer version dropped. A manifest in the older
-format declares no environment, so this step does nothing for one.
+Never remove a package the newer version dropped.
 
 ## Step 5: Resolve requirements interactively
 

@@ -142,8 +142,8 @@ done
 the newest `update-self:` merge, or else the `Initial workspace commit`. Never
 the merge itself, and do not look for an older "cleaner" commit. Only if the
 script exits 1 (no marker at all) use the first-parent root,
-`git rev-list --first-parent HEAD | tail -1`, never a bare `--max-parents=0`
-lookup, which can land on a subtree's root. Anything `MISSING`: walk forward
+`git rev-list --first-parent --max-parents=0 HEAD`, never `--max-parents=0`
+without `--first-parent`, which can land on a subtree's root. Anything `MISSING`: walk forward
 along the first-parent chain to the first commit that passes, or ask, rather
 than launching. `SOURCE_SHA` is what Step 10 records as the commit this
 version was cut from; capture it now.

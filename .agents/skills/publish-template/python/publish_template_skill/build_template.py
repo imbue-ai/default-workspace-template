@@ -38,12 +38,14 @@ Exit codes: 0 = success; 1 = secret scan hit, or a required scanner or tool was 
 or failed; 2 = usage error, or refused to run outside a throwaway linked worktree;
 3 = nothing to publish beyond the base; 4 = boot smoke-check failed; 5 = --base-ref does
 not resolve to a bootable template tree, or carries the workspace's own history; 6 = the
-generated manifest failed validation, or the secrets check failed; 7 = the snapshot's
+generated manifest failed validation, the secrets check failed, or the workspace's own
+`template.toml` (the manifest this publish overrides) does not parse; 7 = the snapshot's
 empty version history could not be prepared or staged; 8 = a published skill follows a
 shared file under .agents/shared/ that the snapshot would not carry.
 """
 
 import argparse
+import html
 import json
 import os
 import re
@@ -56,6 +58,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from agents_shared.scratch import scratch_parent
 from agents_shared.skill_checks import SkillTree, shared_references, skill_dirs
 from agents_shared.supervisord_boot_check import realizes_programs
 
@@ -69,13 +72,10 @@ from publish_template_skill.write_template_manifest import (
     main as write_template_manifest,
 )
 
-# The templates flow's version, which is also the manifest format written into the
-# generated manifest's `format:`. v1 (slug-named inspiration-<slug>.md, a YAML recipe
-# and no TOML) is still read by adopters, but nothing writes it.
+# The templates flow's version, also written as the manifest's `format:`.
 TEMPLATE_FLOW_VERSION = "v2"
 
-# The published version of THIS template. A first publish is always v1; an update
-# publishes v2, v3, ..., and the source workspace's docs/VERSION_HISTORY.md counts them.
+# A first publish is always v1; each update bumps it.
 TEMPLATE_VERSION = "v1"
 
 # One template per repo: the manifest files carry no slug, and a new publish overrides
@@ -92,8 +92,7 @@ LIVE_WORKSPACE_DEFAULT = "/home/user/workspace"
 
 INITIAL_WORKSPACE_COMMIT = "Initial workspace commit"
 
-# Any bootable template tree has these, the drop-in directory every program is declared in
-# among them.
+# Paths every bootable template tree has.
 BOOTABLE_PATHS = (
     "pyproject.toml",
     "system/supervisord.conf",
@@ -151,8 +150,7 @@ def require_throwaway_worktree(repo: Path, live: Path | None) -> None:
     """Refuse the live workspace and any main worktree.
 
     The reset runs `git clean -fdxq`, which deletes untracked AND gitignored files: in a
-    live agent that is data/, .mngr/ and the secrets. An instruction to run in a
-    throwaway worktree cannot stop that on the run where it is not followed; this can.
+    live agent that is data/, .mngr/ and the secrets.
     """
     if live is not None and repo == live:
         raise AssemblyError(
@@ -229,10 +227,7 @@ def require_bootable_base(repo: Path, base_ref: str) -> None:
 
 
 def snapshot_scan_tools(destination: Path) -> Path:
-    """Copy the secret scan and its config out of the tree, before the reset can remove them.
-
-    There is no fallback scanner, so both files are required.
-    """
+    """Copy the secret scan and its config out of the tree, before the reset can remove them."""
     for name in _SCAN_FILES:
         source = _SCRIPTS_DIR / name
         if not source.is_file():
@@ -250,9 +245,7 @@ def stage_path(relative: str, root: Path, stage: Path) -> None:
     if os.path.lexists(root / relative):
         subprocess.run(["rsync", "-aR", relative, f"{stage}/"], cwd=root, check=True)
     else:
-        # Name the root: there are two, so "not found" alone cannot tell a path the
-        # workspace does not have from one looked for in the wrong place, and this is
-        # the only sign the manifest will declare something the snapshot does not carry.
+        # Name the root: include and data paths are read from different trees.
         print(
             f"build_template: warning: include path not found under {root}, skipping: {relative}",
             file=sys.stderr,
@@ -267,9 +260,8 @@ def reset_to(repo: Path, ref: str) -> None:
 
 def overlay(stage: Path, repo: Path) -> None:
     # The trailing slash merges the stage's CONTENTS into the repo, so apps/foo lands at
-    # apps/foo even when apps/ already exists on the base. --ignore-times copies every
-    # file: rsync's quick check would skip a staged file whose size and modification
-    # time match the one the reset just wrote, and an update's base holds the same paths.
+    # apps/foo even when apps/ exists on the base. --ignore-times: rsync's quick check
+    # would skip a staged file whose size and mtime match the one the reset just wrote.
     subprocess.run(
         ["rsync", "-a", "--ignore-times", f"{stage}/", f"{repo}/"], check=True
     )
@@ -278,9 +270,8 @@ def overlay(stage: Path, repo: Path) -> None:
 def scan_for_secrets(scan_script: Path, stage: Path) -> None:
     """The authoritative, hard-failing secret gate, over exactly the overlaid content.
 
-    The base is the public template: its own fixtures hold placeholder tokens that would
-    block every publish, and it cannot hold the user's secrets. rsync staged every file
-    at its repo-relative path, so a finding's path is repo-root-relative.
+    Not the base: it is the public template, and its fixtures hold placeholder tokens
+    that would block every publish.
     """
     scan = subprocess.run(["bash", str(scan_script), str(stage)], check=False)
     if scan.returncode != 0:
@@ -296,7 +287,7 @@ def stage_snapshot(repo: Path, data_include_paths: Sequence[str]) -> None:
 
     `git add -A` honours .gitignore and the template ignores all of data/, so without
     the force a data path would be overlaid, named in the manifest, and left out of the
-    commit. The secret scan already covered these paths.
+    commit.
     """
     _git(repo, "add", "-A")
     for relative in data_include_paths:
@@ -334,19 +325,24 @@ def published_skill_dirs(repo: Path, include_paths: Sequence[str]) -> list[Path]
     for skill_dir in skill_dirs(repo):
         entry = skill_dir.relative_to(repo).as_posix()
         real = skill_dir.resolve().relative_to(repo).as_posix()
-        if any(_covers(include, path) for include in include_paths for path in (entry, real)):
+        if any(
+            _covers(include, path)
+            for include in include_paths
+            for path in (entry, real)
+        ):
             published.append(skill_dir)
     return published
 
 
-def crawl_shared_references(repo: Path, skill_dirs_published: Sequence[Path]) -> list[str]:
+def crawl_shared_references(
+    repo: Path, skill_dirs_published: Sequence[Path]
+) -> list[str]:
     """The shared references the published skills follow, which the snapshot must carry.
 
-    A skill reaches into `.agents/shared/`, and a workspace created from the template
-    holds only what the snapshot holds there: the base's built-ins and what the publish
-    includes. A shared file the skills name that the assembled tree lacks would work for
-    the publisher and break for everyone else, so the build refuses it. The markdown the
-    skills follow is listed for the adopting agent, which diffs each file against its own.
+    A workspace created from the template holds only the snapshot's `.agents/shared/`, so
+    a shared file the skills name that the assembled tree lacks would work for the
+    publisher and break for everyone else. The markdown the skills follow is listed for
+    the adopting agent, which diffs each file against its own.
     """
     tree = SkillTree(repo)
     reached: set[str] = set()
@@ -371,8 +367,9 @@ def crawl_shared_references(repo: Path, skill_dirs_published: Sequence[Path]) ->
 
 
 def _yaml_scalar(value: str) -> str:
-    # JSON string syntax is a valid subset of YAML's double-quoted style.
-    return json.dumps(value)
+    # JSON string syntax is a valid subset of YAML's double-quoted style. Non-ASCII
+    # characters are written as they are: the front-matter reader undoes no \u escape.
+    return json.dumps(value, ensure_ascii=False)
 
 
 def render_manifest_markdown(
@@ -572,7 +569,7 @@ entries are never rewritten.
 def render_placeholder_thumbnail(title: str) -> str:
     """A neutral placeholder with MOCK data only. Its marker comment is what the
     pre-push gate looks for: the worker replaces the whole file before reporting done."""
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" role="img" aria-label="{title}">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" role="img" aria-label="{html.escape(title)}">
   <!-- minds-placeholder-thumbnail: replace with a bespoke SVG before publishing -->
   <rect width="240" height="160" rx="12" fill="#1f2933"/>
   <rect x="20" y="24" width="200" height="20" rx="6" fill="#3e4c59"/>
@@ -593,7 +590,7 @@ def render_readme(title: str, description: str) -> str:
     the repo-URL placeholder until the repo exists.
     """
     return f"""<p align="center">
-  <img alt="{title}" src="{THUMBNAIL}" width="480">
+  <img alt="{html.escape(title)}" src="{THUMBNAIL}" width="480">
 </p>
 
 # {title}
@@ -683,6 +680,68 @@ def commit_snapshot(repo: Path, parent: str, message: str) -> str:
     return snapshot
 
 
+def write_manifest_files(
+    request: AssemblyRequest,
+    repo: Path,
+    tools: Path,
+    previous_manifest: Path | None,
+    data_source: Path,
+    shared: Sequence[str],
+) -> None:
+    """Generate the manifest's two halves, the placeholder thumbnail and the README."""
+    description = request.description or f"A shareable snapshot of {request.title}."
+    requires_secret_lines = tools / "requires-secret-lines.md"
+    manifest_args = [
+        "--slug",
+        request.slug,
+        "--title",
+        request.title,
+        "--version",
+        TEMPLATE_VERSION,
+        "--format",
+        TEMPLATE_FLOW_VERSION,
+        "--thumbnail",
+        THUMBNAIL,
+        "--output",
+        str(repo / MANIFEST_TOML),
+        *(arg for relative in request.include_paths for arg in ("--include", relative)),
+        *(
+            arg
+            for relative in request.data_include_paths
+            for arg in ("--data-include", relative)
+        ),
+        *(["--previous-manifest", str(previous_manifest)] if previous_manifest else []),
+        "--description",
+        description,
+        "--repo-root",
+        str(repo),
+        "--workspace-dir",
+        str(data_source),
+        "--secret-lines-output",
+        str(requires_secret_lines),
+        "--base-commit",
+        _git(repo, "rev-parse", f"{request.base_ref}^{{commit}}"),
+        *(arg for path in shared for arg in ("--shared-reference", path)),
+    ]
+    if write_template_manifest(manifest_args) != 0:
+        raise AssemblyError(6, f"build_template: could not generate {MANIFEST_TOML}")
+
+    (repo / MANIFEST).write_text(
+        render_manifest_markdown(
+            request,
+            description,
+            requires_secret_lines.read_text(encoding="utf-8").rstrip("\n"),
+        ),
+        encoding="utf-8",
+    )
+    (repo / THUMBNAIL).write_text(
+        render_placeholder_thumbnail(request.title), encoding="utf-8"
+    )
+    (repo / "README.md").write_text(
+        render_readme(request.title, description), encoding="utf-8"
+    )
+
+
 def assemble(request: AssemblyRequest, repo: Path, live: Path | None) -> None:
     require_throwaway_worktree(repo, live)
     require_bootable_base(repo, request.base_ref)
@@ -725,72 +784,13 @@ def assemble(request: AssemblyRequest, repo: Path, live: Path | None) -> None:
         shared = crawl_shared_references(
             repo, published_skill_dirs(repo, request.include_paths)
         )
-        description = request.description or f"A shareable snapshot of {request.title}."
-        requires_secret_lines = tools / "requires-secret-lines.md"
-        manifest_args = [
-            "--slug",
-            request.slug,
-            "--title",
-            request.title,
-            "--version",
-            TEMPLATE_VERSION,
-            "--format",
-            TEMPLATE_FLOW_VERSION,
-            "--thumbnail",
-            THUMBNAIL,
-            "--output",
-            str(repo / MANIFEST_TOML),
-            *(
-                arg
-                for relative in request.include_paths
-                for arg in ("--include", relative)
-            ),
-            *(
-                arg
-                for relative in request.data_include_paths
-                for arg in ("--data-include", relative)
-            ),
-            *(
-                ["--previous-manifest", str(previous_manifest)]
-                if previous_manifest
-                else []
-            ),
-            "--description",
-            description,
-            "--repo-root",
-            str(repo),
-            "--workspace-dir",
-            str(data_source),
-            "--secret-lines-output",
-            str(requires_secret_lines),
-            "--base-commit",
-            _git(repo, "rev-parse", f"{request.base_ref}^{{commit}}"),
-            *(arg for path in shared for arg in ("--shared-reference", path)),
-        ]
-        if write_template_manifest(manifest_args) != 0:
-            raise AssemblyError(
-                6, f"build_template: could not generate {MANIFEST_TOML}"
-            )
-
-        (repo / MANIFEST).write_text(
-            render_manifest_markdown(
-                request,
-                description,
-                requires_secret_lines.read_text(encoding="utf-8").rstrip("\n"),
-            ),
-            encoding="utf-8",
-        )
-        (repo / THUMBNAIL).write_text(
-            render_placeholder_thumbnail(request.title), encoding="utf-8"
-        )
-        (repo / "README.md").write_text(
-            render_readme(request.title, description), encoding="utf-8"
+        write_manifest_files(
+            request, repo, tools, previous_manifest, data_source, shared
         )
         write_empty_ledger(repo)
         boot_check(repo)
-        # The apt half is skipped here and only here: the skeleton's [environment] is
-        # still empty. The worker re-runs the validator without these flags once it has
-        # filled the declarations in, and the lead runs it again before the push.
+        # The skeleton's [environment] and FILL-IN blocks are still empty; the worker's
+        # and the lead's later runs check them.
         if (
             validate_template([str(repo), "--skip-apt-check", "--allow-unfinished"])
             != 0
@@ -812,7 +812,12 @@ def assemble(request: AssemblyRequest, repo: Path, live: Path | None) -> None:
 
 @contextmanager
 def scratch_directories() -> Generator[tuple[Path, Path]]:
-    with tempfile.TemporaryDirectory() as stage, tempfile.TemporaryDirectory() as tools:
+    """The stage, which holds a copy of every included path, and a directory for tools."""
+    parent = scratch_parent()
+    with (
+        tempfile.TemporaryDirectory(dir=parent) as stage,
+        tempfile.TemporaryDirectory(dir=parent) as tools,
+    ):
         yield Path(stage), Path(tools)
 
 

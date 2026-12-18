@@ -27,15 +27,17 @@ over it:
 
 The delta file holds `git diff --name-status --no-renames` lines (`A`, `M` or `T`, then a
 tab and the path, for a path to bring in; `D` for one to remove), scoped to what the user
-approved. The recipe's modification rules and the manifest's version bump are the
+approved. A path git quoted (one holding a non-ASCII character, say) is read as git
+quoted it. The recipe's modification rules and the manifest's version bump are the
 worker's to apply afterwards: they need judgement, and the validator checks the result.
 
 Exit codes: 0 = success; 1 = secret scan hit, or a required scanner was missing or
-failed; 2 = usage error, or refused to run outside a throwaway linked worktree;
+failed; 2 = usage error (the delta bringing in a path this checkout does not hold among
+them), or refused to run outside a throwaway linked worktree;
 3 = the delta changes nothing in the published tree; 4 = boot smoke-check failed;
 5 = the published tip could not be loaded from the bundle, or is not a bootable template
 tree; 6 = the published `template.toml` cannot be read; 7 = the snapshot's empty version
-history could not be prepared or staged; 8 = an updated skill follows a shared file under
+history could not be prepared or staged; 8 = a published skill follows a shared file under
 .agents/shared/ that the snapshot would not carry.
 """
 
@@ -48,6 +50,8 @@ import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+from agents_shared.template_snapshots import base_under_snapshots
 
 from publish_template_skill.build_template import (
     BOOTABLE_PATHS,
@@ -71,11 +75,23 @@ from publish_template_skill.build_template import (
 )
 from publish_template_skill.write_template_manifest import replace_base_table
 
-# The subject every published snapshot commit starts with.
-_SNAPSHOT_SUBJECT_PREFIX = "template:"
-
 _BRINGS_IN = frozenset({"A", "M", "T"})
 _REMOVES = frozenset({"D"})
+# The single-character escapes git's path quoting writes, by the byte after the backslash.
+_C_ESCAPES = {
+    ord(escape): byte
+    for escape, byte in (
+        ("a", 0x07),
+        ("b", 0x08),
+        ("t", 0x09),
+        ("n", 0x0A),
+        ("v", 0x0B),
+        ("f", 0x0C),
+        ("r", 0x0D),
+        ('"', 0x22),
+        ("\\", 0x5C),
+    )
+}
 # Where the bundle's refs land: outside refs/heads and refs/tags, so nothing a later
 # fetch or push names picks them up.
 _BUNDLE_REFS = "refs/published-tip"
@@ -90,6 +106,36 @@ class UpdateRequest:
     deleted_paths: tuple[str, ...]
 
 
+def unquote_git_path(path: str) -> str:
+    """A path as git prints it, decoded.
+
+    Git wraps a path holding a quote, a backslash, a control character or (under the
+    default `core.quotePath`) any non-ASCII byte in double quotes, writing those as C
+    escapes and three-digit octal bytes of its UTF-8 encoding.
+    """
+    if len(path) < 2 or not (path.startswith('"') and path.endswith('"')):
+        return path
+    body = path[1:-1].encode("utf-8")
+    decoded = bytearray()
+    index = 0
+    while index < len(body):
+        if body[index] != ord("\\"):
+            decoded.append(body[index])
+            index += 1
+            continue
+        octal = body[index + 1 : index + 4]
+        escape = body[index + 1 : index + 2]
+        if len(octal) == 3 and all(ord("0") <= byte <= ord("7") for byte in octal):
+            decoded.append(int(octal, 8))
+            index += 4
+        elif escape and escape[0] in _C_ESCAPES:
+            decoded.append(_C_ESCAPES[escape[0]])
+            index += 2
+        else:
+            raise ValueError(f"the quoted path {path} holds an escape git never writes")
+    return decoded.decode("utf-8")
+
+
 def read_delta(text: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The paths to bring in and the paths to remove, from `--name-status` lines."""
     changed: list[str] = []
@@ -97,7 +143,11 @@ def read_delta(text: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     for number, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
             continue
-        status, separator, path = line.partition("\t")
+        status, separator, quoted = line.partition("\t")
+        try:
+            path = unquote_git_path(quoted)
+        except ValueError as e:
+            raise ValueError(f"line {number}: {e}") from e
         if (
             not separator
             or not path
@@ -199,10 +249,9 @@ def published_base(repo: Path, published_tip: str) -> str:
         text=True,
         check=True,
     ).stdout
-    for line in log.splitlines():
-        sha, _, subject = line.partition(" ")
-        if not subject.startswith(_SNAPSHOT_SUBJECT_PREFIX):
-            return sha
+    base = base_under_snapshots(log)
+    if base is not None:
+        return base
     raise AssemblyError(
         5,
         f"build_update: the published tip {published_tip} is snapshot commits all the "
@@ -210,17 +259,20 @@ def published_base(repo: Path, published_tip: str) -> str:
     )
 
 
-def refresh_base_record(repo: Path, published_tip: str) -> None:
+def refresh_base_record(
+    repo: Path, published_tip: str, brought_in: Sequence[str]
+) -> None:
     """Re-run the publish's shared-reference crawl over the updated tree and rewrite
     `template.toml`'s `[base]` table with it.
 
-    An update can change a published skill to follow a shared file the published base
-    does not hold, which the crawl refuses exactly as at first publish. A tip with no
-    `template.toml` (the older format) has nothing to record into; the worker writes
-    the manifest when it migrates it.
+    The crawl also covers the paths the update brings in: a skill an approved scope
+    change adds is not in the recipe until the worker records it there afterwards. A tip
+    with no `template.toml` (the older format) has nothing to record into, but the skills
+    the update brings in are still checked.
     """
     manifest_path = repo / MANIFEST_TOML
     if not manifest_path.is_file():
+        crawl_shared_references(repo, published_skill_dirs(repo, brought_in))
         return
     try:
         manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
@@ -229,7 +281,11 @@ def refresh_base_record(repo: Path, published_tip: str) -> None:
             6, f"build_update: the published {MANIFEST_TOML} cannot be read: {e}"
         ) from e
     recipe = manifest.get("recipe", {})
-    includes = [*recipe.get("include", []), *recipe.get("data_include", [])]
+    includes = [
+        *recipe.get("include", []),
+        *recipe.get("data_include", []),
+        *brought_in,
+    ]
     shared = crawl_shared_references(repo, published_skill_dirs(repo, includes))
     recorded = manifest.get("base", {}).get("commit")
     commit = recorded if recorded else published_base(repo, published_tip)
@@ -246,6 +302,19 @@ def refresh_base_record(repo: Path, published_tip: str) -> None:
 
 def assemble_update(request: UpdateRequest, repo: Path, live: Path | None) -> None:
     require_throwaway_worktree(repo, live)
+    # An approved path this checkout lacks would be skipped by the staging, and the
+    # update would ship without a change the user approved.
+    absent = [
+        relative
+        for relative in request.changed_paths
+        if not os.path.lexists(repo / relative)
+    ]
+    if absent:
+        raise AssemblyError(
+            2,
+            "build_update: the delta brings in paths this checkout does not hold:",
+            *(f"  {relative}" for relative in absent),
+        )
     load_published_tip(repo, request.bundle, request.published_tip)
     with scratch_directories() as (stage, tools):
         scan_script = snapshot_scan_tools(tools)
@@ -265,7 +334,7 @@ def assemble_update(request: UpdateRequest, repo: Path, live: Path | None) -> No
                 "build_update: nothing to update -- the approved changes leave the published "
                 "tree as it is",
             )
-        refresh_base_record(repo, request.published_tip)
+        refresh_base_record(repo, request.published_tip, request.changed_paths)
         write_empty_ledger(repo)
         boot_check(repo)
         stage_snapshot(repo, ())

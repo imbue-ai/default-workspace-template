@@ -9,10 +9,12 @@ declares: ``[project.scripts]`` entry points and the directories under ``.agents
 
 from __future__ import annotations
 
+import subprocess
 import tomllib
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TypedDict
 
 SKILLS_DIR = ".agents/skills"
@@ -101,9 +103,8 @@ def retired_skills(
     """The skills the target dropped, and the ones it renamed with their new names.
 
     ``renamed_files`` holds each file git's own rename detection pairs up, as
-    ``(old path, new path)`` (``git diff -M --diff-filter=R``, run by ``update_self``). Git
-    reports a rename per file and never for a directory, so this only goes from the files
-    to the skill: a skill is renamed when its directory is gone and most of the files git
+    ``(old path, new path)`` (``git diff -M --diff-filter=R``). Git reports a rename per
+    file and never for a directory, so this only goes from the files to the skill: a skill is renamed when its directory is gone and most of the files git
     traced went to one directory the base did not have.
     """
     gone = sorted(set(base_skills) - set(target_skills))
@@ -124,3 +125,79 @@ def retired_skills(
         else:
             removed.append(name)
     return removed, renamed
+
+
+class RetiredNames(TypedDict):
+    removed_entry_points: list[RemovedEntryPoint]
+    removed_skills: list[str]
+    renamed_skills: list[RenamedSkill]
+    unreadable_pyprojects: list[str]
+
+
+def _git_lines(repo_root: Path, *args: str) -> list[str]:
+    completed = subprocess.run(
+        ["git", *args], cwd=repo_root, check=True, capture_output=True, text=True
+    )
+    return [line for line in completed.stdout.splitlines() if line]
+
+
+def _entry_points_at(repo_root: Path, ref: str) -> tuple[list[EntryPoint], list[str]]:
+    """Every entry point the tree at ``ref`` declares, and the manifests that do not parse."""
+    found: list[EntryPoint] = []
+    unreadable: list[str] = []
+    tracked = _git_lines(repo_root, "ls-tree", "-r", "--full-tree", "--name-only", ref)
+    for path in filter(is_pyproject, tracked):
+        text = subprocess.run(
+            ["git", "show", f"{ref}:{path}"],
+            cwd=repo_root,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        try:
+            found.extend(entry_points(path, text))
+        except UnreadablePyprojectError:
+            unreadable.append(path)
+    return found, unreadable
+
+
+def _skills_at(repo_root: Path, ref: str) -> list[str]:
+    listed = _git_lines(
+        repo_root, "ls-tree", "-d", "--full-tree", "--name-only", ref, f"{SKILLS_DIR}/"
+    )
+    return [Path(path).name for path in listed]
+
+
+def retired_names_between(repo_root: Path, base: str, target: str) -> RetiredNames:
+    """The commands and skills the tree at ``base`` has that the tree at ``target`` does
+    not, with the skills it renamed. Raises ``subprocess.CalledProcessError`` when git
+    fails."""
+    base_entries, base_unreadable = _entry_points_at(repo_root, base)
+    target_entries, target_unreadable = _entry_points_at(repo_root, target)
+    # ``-l0`` lifts the rename limit, so a release that moves many skill files at once
+    # is still traced; ``top`` anchors the pathspec at the repository root.
+    renames = _git_lines(
+        repo_root,
+        "diff",
+        "--name-status",
+        "-M",
+        "-l0",
+        "--diff-filter=R",
+        base,
+        target,
+        "--",
+        f":(top){SKILLS_DIR}",
+    )
+    renamed_files = [
+        (old_path, new_path)
+        for _, old_path, new_path in (line.split("\t") for line in renames)
+    ]
+    removed_skills, renamed_skills = retired_skills(
+        _skills_at(repo_root, base), _skills_at(repo_root, target), renamed_files
+    )
+    return {
+        "removed_entry_points": removed_entry_points(base_entries, target_entries),
+        "removed_skills": removed_skills,
+        "renamed_skills": renamed_skills,
+        "unreadable_pyprojects": sorted({*base_unreadable, *target_unreadable}),
+    }

@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Hard-failing secret scan over explicit paths, shared by the
-# publish-template flow: build_template.py runs it over the
-# staged overlay, and the assembly worker re-runs it over any
-# published-version-modified files.
+# Hard-failing secret scan over explicit paths: the publish-template flow's gate.
 #
 # The scan runs TWO independent scanners over the same targets, BOTH of which
 # must pass -- a finding from EITHER of them fails the scan:
@@ -37,8 +34,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# --- argument parsing --------------------------------------------------------
-
 CONFIG="$SCRIPT_DIR/betterleaks.toml"
 TARGETS=()
 
@@ -67,8 +62,6 @@ if [ "${#TARGETS[@]}" -eq 0 ]; then
     echo "scan_secrets.sh: at least one target path is required" >&2
     usage
 fi
-
-# --- preconditions: every target, every scanner, the config -------------------
 
 # All hard requirements are checked up front and reported together, so one
 # message names everything that is broken. A missing target would otherwise
@@ -166,8 +159,6 @@ _scanner_error() {
     cat "$errlog" >&2 || true
 }
 
-# --- scanner 1: betterleaks ---------------------------------------------------
-
 # Exit codes: 0 = clean; 99 = leaks (--exit-code overrides the default 1,
 # which betterleaks also uses for fatal errors like a bad config); anything
 # else = error. --redact keeps secret values out of the JSON report.
@@ -191,8 +182,6 @@ run_betterleaks() {
     fi
     rm -f "$report" "$errlog"
 }
-
-# --- scanner 2: kingfisher ----------------------------------------------------
 
 # Exit codes: 0 = clean; 200 = findings; 205 = validated findings (cannot
 # happen with --no-validate, but treated as findings for safety); anything

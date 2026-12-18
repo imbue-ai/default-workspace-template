@@ -25,24 +25,24 @@ gitignored, your task file included. So first, from your worktree root:
 
 ```bash
 eval "$(uv run --no-sync .agents/shared/scripts/agents_shared/parse_task_frontmatter.py data/.tasks/launch-task/<slug>/task.md)"
-LEAD_ROOT="${LEAD_WORK_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")}"
-PT="$LEAD_ROOT/.agents/skills/publish-template/scripts"
-PTM="$LEAD_ROOT/.agents/skills/publish-template/python/publish_template_skill"
-echo "PT=$PT PTM=$PTM LEAD_ROOT=$LEAD_ROOT FINISH_REPORT_PATH=$FINISH_REPORT_PATH"
+LEAD_WORKTREE="${LEAD_WORK_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")}"
+PT="$LEAD_WORKTREE/.agents/skills/publish-template/scripts"
+PTM="$LEAD_WORKTREE/.agents/skills/publish-template/python/publish_template_skill"
+echo "PT=$PT PTM=$PTM LEAD_WORKTREE=$LEAD_WORKTREE FINISH_REPORT_PATH=$FINISH_REPORT_PATH"
 ```
 
 `$PT` and `$PTM` are the publishing workspace's copy of the publish tools; use
 them for every tool. Note the four values: every command runs in a fresh shell,
 and after Step 1 the task file is gone, so set the ones a command uses at its
 start. After Step 1, re-read this guide at
-`$LEAD_ROOT/.agents/skills/update-published-template/references/update-worker.md`.
+`$LEAD_WORKTREE/.agents/skills/update-published-template/references/update-worker.md`.
 
 ## Step 1: Assemble the update
 
 From your worktree root, in the publishing workspace's environment:
 
 ```bash
-uv run --no-sync --project "$LEAD_ROOT" "$PTM/build_update.py" \
+uv run --no-sync --project "$LEAD_WORKTREE" "$PTM/build_update.py" \
     --slug <slug> --published-tip <PUBLISHED_TIP> \
     --bundle data/.tasks/launch-task/<slug>/published-tip.bundle \
     --delta data/.tasks/launch-task/<slug>/delta.txt
@@ -50,10 +50,9 @@ uv run --no-sync --project "$LEAD_ROOT" "$PTM/build_update.py" \
 
 It loads the tip from the bundle (no network), stages the approved paths,
 resets your checkout to the tip, lays the changes over it, runs the hard secret
-scan over them, and on a tip with a `template.toml` checks every shared
-reference an updated skill follows ships and rewrites its `[base]`. It
-restores the empty version history,
-checks the tree boots, and commits on the tip. Every hand-made file is then as
+scan over them, checks every shared reference a published skill follows
+ships, and on a tip with a `template.toml` rewrites its `[base]`. It restores
+the empty version history, checks the tree boots, and commits on the tip. Every hand-made file is then as
 published. On any non-zero exit, report `stuck` with the exit code and stderr
 verbatim; never retry with different arguments or do any of it by hand.
 
@@ -76,11 +75,11 @@ commit around it.
 When the task file says `older format: migrate it`, first read
 `update-worker/v1-to-v2-migration.md` beside this guide, in the publishing
 workspace's copy
-(`$LEAD_ROOT/.agents/skills/update-published-template/references/`), and
+(`$LEAD_WORKTREE/.agents/skills/update-published-template/references/`), and
 migrate the manifest as it says.
 
 Before you edit the manifest, read
-`$LEAD_ROOT/.agents/shared/references/publishing-a-template.md`, "Editing the
+`$LEAD_WORKTREE/.agents/shared/references/publishing-a-template.md`, "Editing the
 manifest". Then, appending and never regenerating:
 
 - bump the version to `v<n+1>` in BOTH `template.md`'s front matter and
@@ -116,9 +115,9 @@ launcher is not the publishing workspace's.
 ```bash
 mkdir -p data/.tasks/launch-task/<slug>/reports
 # write the report (frontmatter + body, shapes in
-# $LEAD_ROOT/.agents/shared/references/worker-reporting.md) to
+# $LEAD_WORKTREE/.agents/shared/references/worker-reporting.md) to
 # data/.tasks/launch-task/<slug>/reports/report.md, then:
-cp data/.tasks/launch-task/<slug>/reports/report.md "$LEAD_ROOT/$FINISH_REPORT_PATH"
+cp data/.tasks/launch-task/<slug>/reports/report.md "$LEAD_WORKTREE/$FINISH_REPORT_PATH"
 ```
 
 Valid `name:` values: `question`, `done`, `stuck`. A `done` body names your

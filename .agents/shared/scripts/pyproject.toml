@@ -19,7 +19,8 @@ dependencies = [
     "flask>=3.0",
     "werkzeug>=3.0",
     "workspace-themes",
-    # record_adoption writes the version history in update-self's ledger format.
+    # record_adoption writes the version history in update-self's ledger format, and
+    # review_template finds retired names the way update-self does.
     "update-self-skill",
 ]
 

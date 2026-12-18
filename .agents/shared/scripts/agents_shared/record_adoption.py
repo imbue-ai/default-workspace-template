@@ -3,7 +3,7 @@
     uv run --no-sync .agents/shared/scripts/agents_shared/record_adoption.py \\
         --slug <slug> --repo-url github.com/<owner>/<repo> --version <n> --note "<one line>"
 
-Run by `update-installed-template` after a newer version of an adopted template landed.
+Run after a newer version of an adopted template landed.
 Writes one line under `## Adopted templates` in `docs/VERSION_HISTORY.md`:
 
     ## Adopted templates
@@ -12,11 +12,8 @@ Writes one line under `## Adopted templates` in `docs/VERSION_HISTORY.md`:
     - v3  2026-12-18  pulled the reminders column; kept our own channel
 
 The version is the one the template published (an adopter can skip versions), not a
-count. A line for the same version under the slug's heading already records it, so a
-retried update changes nothing. The line carries no commit: it says which published
-version this workspace is on, not where a cut was made. A deleted ledger is recreated
-from the template's starter first, with `update-self`'s own starter, so the format lives
-in one place. Existing lines are copied through as they are.
+count. A version already recorded under the slug's heading changes nothing, so a retried
+update is safe. A missing ledger is first recreated from `update-self`'s starter.
 
 The file is written, not committed: the update commits it with the rest of its work,
 staging it by name.
@@ -48,11 +45,14 @@ def add_adoption_entry(
     lines: list[str], slug: str, repo_url: str, version: int, date: str, note: str
 ) -> bool:
     """Add the line in place; False when the slug's heading already records `version`."""
-    if _SECTION not in lines:
+    section = next(
+        (index for index, line in enumerate(lines) if line.rstrip() == _SECTION), None
+    )
+    if section is None:
         while lines and not lines[-1].strip():
             lines.pop()
         lines.extend(["", _SECTION])
-    section = lines.index(_SECTION)
+        section = len(lines) - 1
     section_end = _next_heading(lines, section + 1, ("## ",))
     title = f"### {slug}  --  {repo_url}"
     heading = next(
