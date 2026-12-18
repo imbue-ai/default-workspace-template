@@ -49,9 +49,9 @@ from update_self_skill.update_retired_names import (
 )
 
 from agents_shared.skill_checks import SkillTree, shared_references, skill_dirs
+from agents_shared.template_snapshots import base_under_snapshots
 
 MANIFEST_TOML = "template.toml"
-_SNAPSHOT_SUBJECT_PREFIX = "template:"
 
 
 class ReviewError(Exception):
@@ -133,13 +133,12 @@ def find_base(repo: Path, fetched: str, record: BaseRecord) -> TemplateBase | No
     """The template's base: as its manifest records it, else from its published history."""
     if record.commit is not None and _has_commit(repo, record.commit):
         return TemplateBase(record.commit, "the template's manifest")
-    for line in _git(
-        repo, "log", "--first-parent", "--format=%H %s", fetched
-    ).splitlines():
-        sha, _, subject = line.partition(" ")
-        if not subject.startswith(_SNAPSHOT_SUBJECT_PREFIX):
-            return TemplateBase(sha, "the template's published history")
-    return None
+    base = base_under_snapshots(
+        _git(repo, "log", "--first-parent", "--format=%H %s", fetched)
+    )
+    return (
+        None if base is None else TemplateBase(base, "the template's published history")
+    )
 
 
 def template_skill_dirs(worktree: Path, base: str, fetched: str) -> list[Path]:

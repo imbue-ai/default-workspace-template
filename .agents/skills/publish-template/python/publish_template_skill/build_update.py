@@ -49,6 +49,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from agents_shared.template_snapshots import base_under_snapshots
+
 from publish_template_skill.build_template import (
     BOOTABLE_PATHS,
     MANIFEST_TOML,
@@ -70,9 +72,6 @@ from publish_template_skill.build_template import (
     write_empty_ledger,
 )
 from publish_template_skill.write_template_manifest import replace_base_table
-
-# The subject every published snapshot commit starts with.
-_SNAPSHOT_SUBJECT_PREFIX = "template:"
 
 _BRINGS_IN = frozenset({"A", "M", "T"})
 _REMOVES = frozenset({"D"})
@@ -199,10 +198,9 @@ def published_base(repo: Path, published_tip: str) -> str:
         text=True,
         check=True,
     ).stdout
-    for line in log.splitlines():
-        sha, _, subject = line.partition(" ")
-        if not subject.startswith(_SNAPSHOT_SUBJECT_PREFIX):
-            return sha
+    base = base_under_snapshots(log)
+    if base is not None:
+        return base
     raise AssemblyError(
         5,
         f"build_update: the published tip {published_tip} is snapshot commits all the "
