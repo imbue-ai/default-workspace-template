@@ -16,7 +16,7 @@ from update_self_skill.update_ledger import VERSION_HISTORY_STARTER
 
 from publish_template_skill.publish_testing import (
     REAL_ASSEMBLY_TIMEOUT_SECONDS,
-    git_at,
+    git,
     linked_worktree,
     make_source_repo,
     needs_scanners,
@@ -42,20 +42,20 @@ def _publish(
 
     Returns the published tip and a bundle holding it, as the lead hands it to the worker.
     """
-    workspace_head = git_at("rev-parse", "HEAD", cwd=source)
-    git_at("checkout", "-q", "-b", "published", base_ref, cwd=source)
+    workspace_head = git(source, "rev-parse", "HEAD")
+    git(source, "checkout", "-q", "-b", "published", base_ref)
     for relative in dropped:
-        git_at("rm", "-q", relative, cwd=source)
-    git_at("checkout", "-q", workspace_head, "--", *paths, cwd=source)
+        git(source, "rm", "-q", relative)
+    git(source, "checkout", "-q", workspace_head, "--", *paths)
     for relative, text in files.items():
         (source / relative).write_text(text)
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", f"template: {slug}", cwd=source)
-    published_tip = git_at("rev-parse", "HEAD", cwd=source)
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", f"template: {slug}")
+    published_tip = git(source, "rev-parse", "HEAD")
     bundle = root / "published-tip.bundle"
-    git_at("bundle", "create", "-q", str(bundle), "published", cwd=source)
-    git_at("checkout", "-q", "-", cwd=source)
-    git_at("branch", "-q", "-D", "published", cwd=source)
+    git(source, "bundle", "create", "-q", str(bundle), "published")
+    git(source, "checkout", "-q", "-")
+    git(source, "branch", "-q", "-D", "published")
     return published_tip, bundle
 
 
@@ -67,8 +67,8 @@ def _publish_and_move_on(root: Path) -> tuple[Path, str, Path]:
     """
     source, base_ref = make_source_repo(root)
     (source / "system/apps/demo/old.py").write_text("old = 1\n")
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "an old module", cwd=source)
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "an old module")
     published_tip, bundle = _publish(
         source,
         base_ref,
@@ -84,11 +84,11 @@ def _publish_and_move_on(root: Path) -> tuple[Path, str, Path]:
 
     (source / "system/apps/demo/main.py").write_text("x = 2\n")
     (source / "system/apps/demo/new.py").write_text("new = 1\n")
-    git_at("rm", "-q", "system/apps/demo/old.py", cwd=source)
+    git(source, "rm", "-q", "system/apps/demo/old.py")
     (source / "system/apps/unapproved").mkdir(parents=True)
     (source / "system/apps/unapproved/main.py").write_text("private = 1\n")
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "work since v1", cwd=source)
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "work since v1")
     return source, published_tip, bundle
 
 
@@ -114,9 +114,7 @@ def _update(
 
 
 def _changed_since(worktree: Path, published_tip: str) -> set[str]:
-    return set(
-        git_at("diff", "--name-only", published_tip, "HEAD", cwd=worktree).splitlines()
-    )
+    return set(git(worktree, "diff", "--name-only", published_tip, "HEAD").splitlines())
 
 
 @needs_scanners
@@ -136,7 +134,7 @@ def test_an_update_lays_only_the_approved_changes_over_the_published_tip(
     )
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert git_at("rev-parse", "HEAD^", cwd=worktree) == published_tip
+    assert git(worktree, "rev-parse", "HEAD^") == published_tip
     assert (worktree / "template.md").read_text() == _HAND_WRITTEN_MANIFEST
     assert (worktree / "template.svg").read_text() == _BESPOKE_THUMBNAIL
     assert (worktree / "system/apps/demo/main.py").read_text() == "x = 2\n"
@@ -160,7 +158,7 @@ def test_a_removal_alone_needs_no_scan_and_keeps_the_hand_made_files(
     completed = _update(worktree, published_tip, bundle, "D\tsystem/apps/demo/old.py\n")
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert git_at("rev-parse", "HEAD^", cwd=worktree) == published_tip
+    assert git(worktree, "rev-parse", "HEAD^") == published_tip
     assert not (worktree / "system/apps/demo/old.py").exists()
     assert (worktree / "template.md").read_text() == _HAND_WRITTEN_MANIFEST
     assert not (worktree / "system/apps/unapproved").exists()
@@ -169,13 +167,13 @@ def test_a_removal_alone_needs_no_scan_and_keeps_the_hand_made_files(
 def test_a_delta_that_changes_nothing_publishes_nothing(tmp_path: Path) -> None:
     source, published_tip, bundle = _publish_and_move_on(tmp_path)
     worktree = linked_worktree(source, tmp_path)
-    original_head = git_at("rev-parse", "HEAD", cwd=worktree)
+    original_head = git(worktree, "rev-parse", "HEAD")
 
     completed = _update(worktree, published_tip, bundle, "D\tsystem/apps/never-there\n")
 
     assert completed.returncode == 3, completed.stdout + completed.stderr
     assert "nothing to update" in completed.stderr
-    assert git_at("rev-parse", "HEAD", cwd=worktree) == original_head
+    assert git(worktree, "rev-parse", "HEAD") == original_head
 
 
 def test_a_bundle_without_the_named_tip_is_refused_before_the_reset(
@@ -228,8 +226,8 @@ def _published_skill_and_its_tip(root: Path, linked: str) -> tuple[Path, str, Pa
     skill.parent.mkdir(parents=True)
     front = "---\nname: digest\ndescription: Builds the digest.\n---\n\n"
     skill.write_text(front + "Read `.agents/shared/references/core.md`.\n")
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "the digest skill", cwd=source)
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "the digest skill")
     published_tip, bundle = _publish(
         source,
         base_ref,
@@ -242,8 +240,8 @@ def _published_skill_and_its_tip(root: Path, linked: str) -> tuple[Path, str, Pa
     skill.write_text(
         front + f"Read `.agents/shared/references/core.md` and `{linked}`.\n"
     )
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "the skill follows more", cwd=source)
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "the skill follows more")
     return source, published_tip, bundle
 
 
@@ -264,7 +262,7 @@ def test_an_update_records_the_base_and_the_shared_files_its_skills_follow(
     assert completed.returncode == 0, completed.stdout + completed.stderr
     manifest = tomllib.loads((worktree / "template.toml").read_text())
     assert manifest["base"] == {
-        "commit": git_at("rev-parse", f"{published_tip}^", cwd=worktree),
+        "commit": git(worktree, "rev-parse", f"{published_tip}^"),
         "shared_references": [".agents/shared/references/core.md"],
     }
     assert manifest["recipe"] == {"include": [".agents/skills/digest"]}
@@ -306,8 +304,8 @@ def test_a_skill_the_update_adds_beyond_the_recipe_is_crawled_too(
         "---\nname: weekly\ndescription: Builds the weekly digest.\n---\n\n"
         "Read `.agents/shared/references/only-here.md`.\n"
     )
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "a second skill", cwd=source)
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "a second skill")
     worktree = linked_worktree(source, tmp_path)
 
     completed = _update(
@@ -333,8 +331,8 @@ def test_an_older_format_update_still_refuses_a_skill_that_follows_a_missing_sha
         "---\nname: weekly\ndescription: Builds the weekly digest.\n---\n\n"
         "Read `.agents/shared/references/only-here.md`.\n"
     )
-    git_at("add", "-A", cwd=source)
-    git_at("commit", "-qm", "a skill", cwd=source)
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "a skill")
     worktree = linked_worktree(source, tmp_path)
 
     completed = _update(

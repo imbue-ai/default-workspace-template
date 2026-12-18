@@ -75,10 +75,6 @@ def write_finished_template(root: Path, readme: str) -> None:
     (root / "README.md").write_text(readme)
 
 
-def git_at(*args: str, cwd: Path) -> str:
-    return git(cwd, *args)
-
-
 def make_source_repo(
     root: Path,
     *,
