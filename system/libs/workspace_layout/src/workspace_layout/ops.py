@@ -346,11 +346,22 @@ class RefreshAppArgs(FrozenModel):
     app: AppName = Field(description="The app every page of which to reload")
 
 
-class ShortcutsArgs(OpTarget):
-    """``shortcuts``: answer the desktop's shortcuts."""
+class PersonTarget(FrozenModel):
+    """The key that picks a shortcut op's target: the client whose person's shortcuts it reads or edits. A person
+    holds one list of shortcuts whatever desktop they are on, so these ops name no desktop and switch nobody."""
+
+    client: ClientId | None = Field(
+        default=None,
+        description="The client whose person the op targets; None leaves it to the shell (the requester's, else the "
+        "one connected client)",
+    )
 
 
-class _ShortcutTarget(OpTarget):
+class ShortcutsArgs(PersonTarget):
+    """``shortcuts``: answer the person's shortcuts."""
+
+
+class _ShortcutTarget(PersonTarget):
     """What every shortcut write names: its target, and the shortcut's app and launch path."""
 
     app: AppName = Field(description="The shortcut's app")
@@ -358,11 +369,11 @@ class _ShortcutTarget(OpTarget):
 
 
 class ShortcutArgs(_ShortcutTarget):
-    """``shortcut_remove``: remove a shortcut from the desktop."""
+    """``shortcut_remove``: remove a shortcut from the person's list."""
 
 
 class ShortcutSetArgs(_ShortcutTarget):
-    """``shortcut_set``: add a shortcut to the desktop, or change its mode or cell."""
+    """``shortcut_set``: add a shortcut to the person's list, or change its mode or cell."""
 
     mode: ShortcutMode = Field(
         default=ShortcutMode.FOCUS, description="Focus the app's latest window, or open a new one"
@@ -452,7 +463,7 @@ class ReloadSystemInterfaceBody(_OpBodyBase):
 
 class ShortcutsBody(_OpBodyBase):
     op: Literal[LayoutOp.SHORTCUTS] = LayoutOp.SHORTCUTS
-    args: ShortcutsArgs = Field(default_factory=ShortcutsArgs, description="The desktop whose shortcuts to answer")
+    args: ShortcutsArgs = Field(default_factory=ShortcutsArgs, description="The person whose shortcuts to answer")
 
 
 class ShortcutSetBody(_OpBodyBase):
