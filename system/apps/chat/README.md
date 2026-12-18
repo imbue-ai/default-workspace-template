@@ -2169,12 +2169,13 @@ error text, which each one's parser reads in its own wording.
 
 A sign-in error only shows to someone looking at the chat, so the chat app also
 tells the Imbue Studio app's feed and the workspace's inbox app
-(`sign_in_notices.py`, `imbue_studio_notifications.py`). A chat's refusals form a run, from its first
-live reply flagged `is_auth_error` to its next reply that is not, and only the
-run's first refusal is posted: one notification as the chat's own agent, so a
-click opens the chat, carrying the chat's watchers as `watched_by`, so a reader
-already in the chat gets no toast and the inbox stores it already viewed. The
-backlog a watcher reads when it starts is history and is never announced.
+(`sign_in_notices.py`, `imbue_studio_notifications.py`). A chat's refusals form
+a run, from its first live reply flagged `is_auth_error` to its next reply that
+is not, and only the run's first refusal is posted: one notification as the
+chat's own agent, so a click opens the chat, carrying the chat's watchers as
+`watched_by`, so a reader already in the chat gets no toast and the inbox stores
+it already viewed. The backlog a watcher reads when it starts is history and is
+never announced.
 
 Everything the chat app tells the Imbue Studio app goes through the workspace's
 shared sender (`system/libs/notification_sender`), one call at a time on a worker
@@ -2517,11 +2518,12 @@ already viewed (a visitor's page still counts for reply drafts and for keeping i
 chat's agent from being shed first). `GET /api/chats/<chat-id>/watchers` (loopback
 only) lists the watching instances, and the notify-user skill's script sends that
 list on with its notification so the Imbue Studio app shows nothing to a user
-already reading the chat, and the inbox stores it already viewed. An owner's page in a browser on the share counts the same as one on the
-desktop. When a report turns a chat from unwatched to watched, the app is told the
-chat was read, and the inbox app when it was looked at, which views the chat's agent
-messages sent before then
-(`imbue_studio_notifications.py`, through the shared sender, off the request thread).
+already reading the chat, and the inbox stores it already viewed. An owner's page
+in a browser on the share counts the same as one on the desktop. When a report
+turns a chat from unwatched to watched, the app is told the chat was read, and the
+inbox app when it was looked at, which views the chat's agent messages sent before
+then (`imbue_studio_notifications.py`, through the shared sender, off the request
+thread).
 
 ## Who said what
 
