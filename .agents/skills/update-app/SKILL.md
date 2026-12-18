@@ -1,6 +1,6 @@
 ---
 name: update-app
-description: "Use immediately whenever the user asks to update, change, fix, restyle, extend, restart, or otherwise modify an existing app or background service, and before editing one's code or supervisord config for any reason. Covers its backend, its frontend and how it runs; apps (a window the user can open) and background services (windowless supervisord programs like host-backup and share-gateway); and the critical apps (the shell, the chat, the terminal) and every library they run. For a brand-new app, use build-app; for one that errored or gave a wrong result, use heal-creation."
+description: "Use immediately whenever the user asks to update, change, fix, restyle, extend, restart, or otherwise modify an existing app or background service (like host-backup or share-gateway) -- the critical apps (the shell, the chat, the terminal) and every library they run included -- and before editing one's code or supervisord config for any reason. For a brand-new app, use build-app; for one that errored or gave a wrong result, use heal-creation."
 metadata:
   author: imbue
 ---

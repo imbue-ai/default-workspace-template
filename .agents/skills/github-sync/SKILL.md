@@ -1,6 +1,6 @@
 ---
 name: github-sync
-description: Gives one app a private repository of its own holding the app and its history, or enables, checks, or disables GitHub sync for the whole workspace, which auto-pushes every commit to a dedicated private repo and keeps each app's repository current; one never turns on the other. Use when the user asks to push or put an app on GitHub, to give someone access to an app without publishing it, to back up or sync the workspace to GitHub, enable auto-push, or asks about GitHub sync status. Not for publishing an app as a version others can install (publish-app), nor for workspace data, which is not synced (the host backup covers it).
+description: "Gives one app a private GitHub repository of its own, or enables, checks, or disables GitHub sync for the whole workspace (every commit auto-pushed to a private repo). Use when the user asks to push or put an app on GitHub, to give someone access to an app without publishing it, to back up or sync the workspace to GitHub, enable auto-push, or asks about GitHub sync status. Not for publishing an app as a version others can install (publish-app), nor for workspace data (the host backup covers it)."
 compatibility: Requires latchkey and the user approving GitHub permissions in the Imbue Studio app.
 metadata:
   author: imbue

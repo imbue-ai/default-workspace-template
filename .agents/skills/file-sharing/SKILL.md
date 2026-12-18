@@ -18,7 +18,7 @@ directly with your normal tools and skip everything below. See "Folders the
 user keeps synced", including what happens to anything you write. The rest of
 this section is for a shared path that has no copy here.
 
-1. **Find out which device the files are on**: see the `devices` skill for details about listing devices. Use conversation context to narrow it down to a single device when needed.
+1. **Find out which device the files are on**: to list the user's devices, read `.agents/shared/references/devices.md`. Use conversation context to narrow it down to a single device when needed.
 2. **In all requests, set the `X-Latchkey-Device` header** to the desired device ID so that the request gets routed to the right device.
 3. **Use `latchkey curl`** calls to communicate with the remote WebDAV server. (They are the same as normal curl calls, just going through the Latchkey Gateway.)
 4. **Check existing access first.** Sometimes important context can be revealed simply by observing which directories or files the user already shared. See the "Check existing access" example below.
