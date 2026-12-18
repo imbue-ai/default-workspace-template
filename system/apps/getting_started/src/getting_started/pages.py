@@ -3,8 +3,8 @@
 The page is the frontend's built document (``static/index.html``); its bundle is served under ``/assets``. The
 catalog route answers the freshest copy the store holds, with each drawing and app icon resolved to a URL
 (``catalog`` is null when no catalog URL is configured, and a 503 says nothing could be loaded). The contract module
-the page speaks to the shell with is the shell's build output, served from this origin (desktop-interface
-contracts.md section 7).
+the page speaks to the shell with is fetched from the running shell by the app SDK and served from this origin
+(desktop-interface contracts.md section 7).
 """
 
 from pathlib import Path
