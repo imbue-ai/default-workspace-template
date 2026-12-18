@@ -357,23 +357,23 @@ def replace_base_table(
 ) -> str:
     """`manifest_text` with its `[base]` table rewritten, or added after `[template]`.
 
-    The table is the publish flow's own: from its header to the next table, every line
-    is replaced.
+    The table is the publish flow's own: from its header to the first blank line or the
+    next table, every line is replaced.
     """
     lines = manifest_text.splitlines()
     table = render_base_table(commit, shared_references)
     if BASE_TABLE_HEADER in lines:
+        # The table runs to the first blank line or the next table: what follows a blank
+        # line (the next table's own comments) belongs to that table.
         start = lines.index(BASE_TABLE_HEADER)
         end = next(
             (
                 index
                 for index in range(start + 1, len(lines))
-                if lines[index].startswith("[")
+                if not lines[index].strip() or lines[index].startswith("[")
             ),
             len(lines),
         )
-        while end - 1 > start and not lines[end - 1].strip():
-            end -= 1
         lines[start:end] = table
     else:
         template = lines.index("[template]")
