@@ -1117,6 +1117,9 @@ def test_the_runner_serves_the_shell_modules_and_nothing_else(
         "/",
         "/_csp-report",
         "/_static/{basename}",
+        "/_static/fonts/{name}",
+        "/_static/themes/{asset_path}",
+        "/_static/workspace_color.css",
         "/assets/{name}",
         "/health",
         "/icons/{name}",
@@ -1146,6 +1149,49 @@ def test_the_runner_serves_the_shell_modules_and_nothing_else(
     assert "; img-src 'self' data: blob:; " in policy
     assert policy.endswith("; report-uri /_csp-report")
     assert "Content-Security-Policy" not in client.get("/health").headers
+
+
+def test_the_page_loads_the_page_kit_before_its_own_stylesheet_and_wears_the_shells_theme(
+    tmp_path: Path, shell_stand_in: ShellStandIn
+) -> None:
+    """A new app's page is built on the design system: the kit's stylesheet and script come first in its head, and
+    the theme, the workspace colour and the fonts the kit loads are passed on from the shell."""
+    shell_stand_in.body_by_path["/_static/workspace_theme.css"] = b"/* the page kit 64219 */"
+    shell_stand_in.body_by_path["/_static/themes/classic-mac/theme.css"] = b"/* classic mac 64219 */"
+    shell_stand_in.body_by_path["/_static/workspace_color.css"] = b"/* colour keys 64219 */"
+    shell_stand_in.body_by_path["/_static/fonts/diatype-400.woff2"] = b"wOF2 64219"
+    client = _import_scaffolded_runner(tmp_path).app.test_client()
+
+    head = client.get("/").get_data(as_text=True).split("</head>")[0]
+
+    kit_stylesheet = head.index('<link rel="stylesheet" href="/_static/workspace_theme.css">')
+    kit_script = head.index('<script src="/_static/workspace_theme.js"></script>')
+    own_stylesheet = head.index('<link rel="stylesheet" href="/assets/page.css">')
+    assert kit_stylesheet < kit_script < own_stylesheet
+    assert client.get("/_static/workspace_theme.css").data == b"/* the page kit 64219 */"
+    assert client.get("/_static/themes/classic-mac/theme.css").data == b"/* classic mac 64219 */"
+    assert client.get("/_static/workspace_color.css").data == b"/* colour keys 64219 */"
+    assert client.get("/_static/fonts/diatype-400.woff2").data == b"wOF2 64219"
+
+
+def test_a_new_app_declares_it_takes_every_theme_through_the_tokens_and_starts_its_styles_in_the_app_layer(
+    tmp_path: Path,
+) -> None:
+    """The manifest says the app is built on the design system, so the shell gives it no Theming submenu, and the
+    page's stylesheet starts in the layer a theme's rules beat."""
+    manifest = tomllib.loads(
+        scaffold_flask_lib._lib_manifest(
+            name="inbox-status",
+            package="inbox_status",
+            description="inbox status dashboard",
+            display_name="Inbox status",
+            secrets_file=None,
+            secrets_variables=[],
+        )
+    )
+
+    assert manifest["theming"] == {"mode": "tokens"}
+    assert "@layer app {" in scaffold_flask_lib._PAGE_STYLESHEET
 
 
 def test_the_runner_serves_its_page_with_no_shell_to_fetch_the_modules_from(
