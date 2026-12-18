@@ -55,11 +55,12 @@ are best-effort and only logged.
 
 The desktop gets the notification as its per-agent route takes it (`message`, and `title`,
 `destination` and `watched_by` when given) plus `notification_id`, never trimmed. The inbox
-copy is the seven members of the inbox app's add (its README, "The contract, version 1"), fitted to its limits in
-`limits.py`, which count characters as code points: a title over 200 characters or a message
-over 2000 is cut to its first 199 or 1999 plus `…`; a destination over the limits is sent as
-null rather than cut; a chat id that breaks the id rule is sent as `""`. A title or destination
-the sender did not give is sent as `""` or null, since all seven members are required.
+copy is the seven members of the inbox app's add (its README, "The contract, version 1"),
+fitted to its limits in `limits.py`, which count characters as code points: a title over 200
+characters or a message over 2000 is cut to its first 199 or 1999 plus `…`; a destination
+over the limits is sent as null rather than cut; a chat id that breaks the id rule is sent as
+`""`. A title or destination the sender did not give is sent as `""` or null, since all seven
+members are required.
 `is_watched` is true when the sender named any watcher.
 
 ## The outbox
