@@ -149,6 +149,45 @@ def test_an_update_lays_only_the_approved_changes_over_the_published_tip(
     )
 
 
+@needs_scanners
+@pytest.mark.timeout(REAL_ASSEMBLY_TIMEOUT_SECONDS)
+def test_a_path_git_quoted_in_the_delta_is_brought_in(tmp_path: Path) -> None:
+    source, published_tip, bundle = _publish_and_move_on(tmp_path)
+    menu = 'system/apps/demo/café "menu".py'
+    (source / menu).write_text("menu = 1\n")
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "a menu")
+    delta = git(source, "diff", "--name-status", "--no-renames", "HEAD^", "HEAD")
+    assert delta.startswith('A\t"'), delta
+    worktree = linked_worktree(source, tmp_path)
+
+    completed = _update(worktree, published_tip, bundle, delta + "\n")
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert git(worktree, "show", f"HEAD:{menu}") == "menu = 1"
+    assert len(_changed_since(worktree, published_tip)) == 2
+
+
+def test_a_delta_path_the_checkout_lacks_is_refused_before_the_reset(
+    tmp_path: Path,
+) -> None:
+    source, published_tip, bundle = _publish_and_move_on(tmp_path)
+    worktree = linked_worktree(source, tmp_path)
+    original_head = git(worktree, "rev-parse", "HEAD")
+
+    completed = _update(
+        worktree,
+        published_tip,
+        bundle,
+        "M\tsystem/apps/demo/main.py\nA\tsystem/apps/demo/mian.py\n",
+    )
+
+    assert completed.returncode == 2, completed.stdout + completed.stderr
+    assert "system/apps/demo/mian.py" in completed.stderr
+    assert git(worktree, "rev-parse", "HEAD") == original_head
+    assert (worktree / "system/apps/unapproved/main.py").is_file()
+
+
 def test_a_removal_alone_needs_no_scan_and_keeps_the_hand_made_files(
     tmp_path: Path,
 ) -> None:
