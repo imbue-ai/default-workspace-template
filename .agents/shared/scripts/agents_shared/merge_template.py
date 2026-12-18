@@ -49,6 +49,8 @@ from agents_shared.supervisord_boot_check import realizes_programs
 from agents_shared.validate_skill import stamp_exemptions
 
 LEDGER = "docs/VERSION_HISTORY.md"
+# `trial` names its worktree with this, so `land` and `discard` act on no other worktree.
+TRIAL_PREFIX = "merge-template-"
 
 
 class MergeTemplateError(Exception):
@@ -94,7 +96,7 @@ def _keep_own_ledger(worktree: Path, conflicted: list[str]) -> list[str]:
 
 def trial(repo: Path, fetched: str, is_unrelated_allowed: bool) -> dict[str, str]:
     commit = _git_out(repo, "rev-parse", "--verify", f"{fetched}^{{commit}}")
-    worktree = Path(tempfile.mkdtemp(prefix="merge-template-"))
+    worktree = Path(tempfile.mkdtemp(prefix=TRIAL_PREFIX))
     _git_out(repo, "worktree", "add", "-q", "--detach", str(worktree), "HEAD")
     try:
         if (
@@ -151,7 +153,12 @@ def _require_trial_worktree(repo: Path, worktree: Path) -> None:
         for line in listed
         if line.startswith("worktree ")
     }
-    if worktree.resolve() not in worktrees or worktree.resolve() == repo:
+    resolved = worktree.resolve()
+    if (
+        resolved not in worktrees
+        or resolved == repo
+        or not resolved.name.startswith(TRIAL_PREFIX)
+    ):
         raise MergeTemplateError(2, f"{worktree} is not a trial worktree of {repo}")
 
 

@@ -235,3 +235,22 @@ def test_a_template_that_leaves_no_program_never_reaches_the_live_tree(
     assert _git(workspace, "rev-parse", "HEAD") == before
     assert (workspace / "system/supervisord.conf.d/shell.conf").is_file()
     assert len(_worktrees(workspace)) == 1
+
+
+def test_land_and_discard_refuse_a_worktree_the_trial_did_not_make(
+    tmp_path: Path,
+) -> None:
+    """Another flow's worktree (a background worker's, say) is never landed or removed."""
+    workspace = _workspace(tmp_path)
+    other = tmp_path / "worker-checkout"
+    _git(workspace, "worktree", "add", "-q", "--detach", str(other), "HEAD")
+    _commit(other, {"notes.md": "a worker's own work\n"}, "worker work")
+    before = _git(workspace, "rev-parse", "HEAD")
+
+    landed = _run(workspace, "land", "--worktree", str(other))
+    discarded = _run(workspace, "discard", "--worktree", str(other))
+
+    assert landed.returncode == 2, landed.stderr
+    assert discarded.returncode == 2, discarded.stderr
+    assert _git(workspace, "rev-parse", "HEAD") == before
+    assert (other / "notes.md").is_file()
