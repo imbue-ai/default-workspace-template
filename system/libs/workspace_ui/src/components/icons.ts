@@ -290,7 +290,7 @@ const PV_ICON_BASE = "inline-flex shrink-0 items-center justify-center";
 
 /** Completed step: a filled disc with a check cut out of it. */
 export function statusDoneIcon(): string {
-  return frame(STATUS_GLYPHS["status-done"], 16, `pv-icon pv-icon--done ${PV_ICON_BASE} text-step-done`);
+  return frame(STATUS_GLYPHS["status-done"], 16, `pv-icon pv-icon--done ${PV_ICON_BASE} text-content-success`);
 }
 
 /** Active-but-settled step: a static partial ring. */
@@ -300,5 +300,5 @@ export function statusRingIcon(): string {
 
 /** Pending step: a dashed circle outline. */
 export function statusPendingIcon(): string {
-  return frame(STATUS_GLYPHS["status-pending"], 16, `pv-icon pv-icon--pending ${PV_ICON_BASE} text-step-pending`);
+  return frame(STATUS_GLYPHS["status-pending"], 16, `pv-icon pv-icon--pending ${PV_ICON_BASE} text-border-strong`);
 }
