@@ -15,3 +15,5 @@ finishes.
 
 Stdlib-only, so the gateway (which imports nothing from mngr) and the shell
 share it.
+
+Throwaway line for a stacked-PR changelog check test. Do not merge.
