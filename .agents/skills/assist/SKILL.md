@@ -78,7 +78,7 @@ If the issue is **not fixable from here** (per B), do not fake a fix: explain wh
 If it **is fixable from here**, unblock the user fast, then harden in the background. *How* you apply the fix depends on the creation:
 
 - **A critical app** (the shell `system/apps/system_interface` -- the workspace UI: the desktop with its windows, taskbar, and launcher -- the chat, the terminal, or any app whose `app.toml` says `critical = true`): **never edit it directly here.** Because your checkout is the one being served, a hand-edit-and-rebuild can take the user's entire UI down with no surface left to show an error. Route the fix through **`update-app`**, which reads the manifest and follows its careful flow: a preview lets the user approve the change, and the go-live pre-flights on a throwaway port and auto-rolls-back on failure -- the only safe go-live for these apps. Since `/assist` shares the work dir and can spawn the worker, you drive that flow yourself.
-- **A skill, or an app whose code is broken:** make the quick fix live so the user is unblocked now, then at turn-end defer the hardening (tests, review gates, isolated verification) to the **`heal-creation`** skill rather than treating your inline edit as the finished article. Use **`update-app`** instead if the fix is to add, remove, or reconfigure a service rather than repair its code.
+- **A skill, or an app whose code is broken:** make the quick fix live so the user is unblocked now, then, once they confirm it works, defer the hardening (tests, review gates, isolated verification) to the **`update-creation`** skill rather than treating your inline edit as the finished article. Its worker hardens your fix without diagnosing the fault again. Use **`update-app`** instead if the fix is to add, remove, or reconfigure a service rather than repair its code.
 - **User-written code:** make the fix live and verify it actually resolves the problem (run it -- don't assume). This is the user's own code, so there is no lifecycle skill to defer to; just tell them what you changed.
 
 Whatever the path, verify that the symptom you reproduced in step 1 is actually gone before you call it fixed, and tell the user plainly what changed.
@@ -97,7 +97,7 @@ Always confirm the diagnosis and plan with the user (step 4) before applying any
 |-----------------------------------------------|-------------------------------------------------------------------------------|------------------|
 | User-created code                             | Fix live, verify it works                                                     | No               |
 | Template built-in: a critical app (the shell, the chat, the terminal) | Route through `update-app`'s careful flow (never edit the served tree directly) | Yes              |
-| Template built-in: a skill or app             | Quick live fix, then defer hardening to `heal-creation` (`update-app` for service config) | Yes |
+| Template built-in: a skill or app             | Quick live fix, then defer hardening to `update-creation` (`update-app` for service config) | Yes |
 | Other template built-in (scripts, etc.)       | Fix live, verify it works                                                     | Yes              |
 | mngr (installed from the pinned commit)       | Cannot -- report it; a change there is its own PR in mngr                      | Yes              |
 | Outer app (`apps/minds`, `mngr_forward`, `mngr_latchkey`) | Cannot -- needs a new app build                                    | Yes |

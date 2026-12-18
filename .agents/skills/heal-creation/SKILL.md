@@ -33,6 +33,9 @@ Standing instructions:
 
 - The creation worked fine; the request was genuinely out of its scope -- that
   is an `update-creation` situation, not a heal.
+- The user asked for the fix itself. That is a change: make it live and
+  ratify it with `update-creation`, whose worker hardens your fix instead of
+  diagnosing the fault again.
 - The failure was one-off and transient (network hiccup, rate limit).
 - You are unsure why it failed. Finish the user's request, gather evidence, then
   decide if heal applies.

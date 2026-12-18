@@ -1,6 +1,6 @@
 ---
 name: update-app
-description: "Use immediately whenever the user asks to update, change, fix, restyle, extend, restart, or otherwise modify an existing app or background service, and before editing one's code or supervisord config for any reason. Covers its backend, its frontend and how it runs; apps (a window the user can open) and background services (windowless supervisord programs like host-backup and share-gateway); and the critical apps (the shell, the chat, the terminal) and every library they run. For a brand-new app, use build-app; for one that errored or gave a wrong result, use heal-creation."
+description: "Use immediately whenever the user asks to update, change, fix, restyle, extend, restart, or otherwise modify an existing app or background service, and before editing one's code or supervisord config for any reason. Covers its backend, its frontend and how it runs; apps (a window the user can open) and background services (windowless supervisord programs like host-backup and share-gateway); and the critical apps (the shell, the chat, the terminal) and every library they run. For a brand-new app, use build-app."
 metadata:
   author: imbue
 ---
@@ -42,9 +42,10 @@ window keeps showing the old page until it is refreshed. The live change loop
   `.agents/shared/references/lead-proxy.md` to poll and answer the worker,
   and `.agents/shared/references/harden-contention.md` when its step 4 finds
   the pass stale.
-- **A repair, not a change** (it errored or gave a wrong result, whoever
-  noticed): get the user their result another way, then invoke
-  `heal-creation` in the same turn. Its worker makes the fix.
+- **A fault you hit doing something else** (it errored or gave a wrong
+  result): get the user their result another way, then invoke
+  `heal-creation` in the same turn. A fix the user asks for is a change,
+  below, unless a heal pass already has it.
 - **A new app**: the `build-app` skill.
 - **A newer version of an app installed from someone else's repository**: the
   `update-installed-app` skill. Changing such an app yourself is this skill,
@@ -110,9 +111,9 @@ window keeps showing the old page until it is refreshed. The live change loop
   `.agents/shared/references/after-a-sketch/a-preview-of-a-change.md`: only
   a yes changes the real app.
 - **Contained**: everything else, which for an ordinary app is most changes. A
-  copy tweak, a new field, a new capability, a change to backend logic, a
-  config or `command` change, a restart. No preview: a taste mismatch is cheap
-  to fix next round, so it goes live. Go straight to step 2.
+  bug fix, a copy tweak, a new field, a new capability, a change to backend
+  logic, a config or `command` change, a restart. No preview: a taste
+  mismatch is cheap to fix next round, so it goes live. Go straight to step 2.
 
 When in doubt, it is larger scope only if the user objecting would throw away
 a lot of work. Before you start your first progress step on a change, read
