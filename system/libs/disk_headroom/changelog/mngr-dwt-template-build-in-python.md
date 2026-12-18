@@ -1,0 +1,1 @@
+The test that a path on another filesystem is not held to the quota is marked flaky, so CI retries it: in some offload sandboxes `/dev` and the test's temp directory report the same size, and the quota is applied (MIND-1061).
