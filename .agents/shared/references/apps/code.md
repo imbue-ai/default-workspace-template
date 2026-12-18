@@ -123,7 +123,7 @@ The rules that follow from it:
 - **Keep the `/_static/` routes.** The runner serves the two modules the
   script imports from the app's own origin, at `/_static/app_contract.js` and
   `/_static/context_menu.js`, and the page kit beside them
-  (`themeable-apps.md`), through the SDK's
+  (`docs/system/themeable-apps.md`), through the SDK's
   `register_shell_module_routes(app)`, which fetches each from the running
   shell. Keep that call, and its `SHELL_MODULE_ROUTE_KEY` entry in
   `ROUTE_TABLE`. A module import is a fetch without cookies, which the
