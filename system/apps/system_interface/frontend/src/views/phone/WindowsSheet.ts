@@ -23,7 +23,7 @@ import { windowIcon } from "./windowIcon";
 
 const ROW_GLYPH_SIZE = 32;
 const ACTION_GLYPH_SIZE = 16;
-const OPEN_SOMETHING_GLYPH_SIZE = 14;
+const OPEN_SOMETHING_GLYPH_SIZE = 20;
 /** Past this many windows the sheet offers a field to find one. */
 export const WINDOW_SEARCH_THRESHOLD = 6;
 

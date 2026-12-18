@@ -39,9 +39,6 @@ const MARK_GLYPH_SIZE = 20;
 /** The same two in a sheet's taller row. */
 const SHEET_APP_GLYPH_SIZE = 32;
 const SHEET_MARK_GLYPH_SIZE = 20;
-/** The plus is drawn nearly edge to edge in its box, unlike the marks beside it, so it takes a smaller box to sit
- *  at their optical size. */
-const PLUS_MARK_SIZE = 14;
 const NO_MATCH_MESSAGE = "No apps or windows match";
 export const NOTHING_TO_OPEN_MESSAGE = "Nothing in this workspace can be opened yet.";
 /** How many words of the typed text a free-text row's caption repeats. */
@@ -211,7 +208,7 @@ function rowView(row: LauncherRow, index: number, attrs: LauncherSectionsAttrs):
           ...hoverTooltipAttrs(row.disabledReason),
         },
         [
-          glyphCell(glyph("plus", PLUS_MARK_SIZE), attrs.isSheet),
+          glyphCell(glyph("plus", markSize), attrs.isSheet),
           m("span", { class: "min-w-0 flex-1 truncate" }, row.label),
           textRowCaption(row),
           keys,
