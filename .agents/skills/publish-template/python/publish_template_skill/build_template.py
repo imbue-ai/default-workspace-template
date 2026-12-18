@@ -335,12 +335,18 @@ def published_skill_dirs(repo: Path, include_paths: Sequence[str]) -> list[Path]
     for skill_dir in skill_dirs(repo):
         entry = skill_dir.relative_to(repo).as_posix()
         real = skill_dir.resolve().relative_to(repo).as_posix()
-        if any(_covers(include, path) for include in include_paths for path in (entry, real)):
+        if any(
+            _covers(include, path)
+            for include in include_paths
+            for path in (entry, real)
+        ):
             published.append(skill_dir)
     return published
 
 
-def crawl_shared_references(repo: Path, skill_dirs_published: Sequence[Path]) -> list[str]:
+def crawl_shared_references(
+    repo: Path, skill_dirs_published: Sequence[Path]
+) -> list[str]:
     """The shared references the published skills follow, which the snapshot must carry.
 
     A skill reaches into `.agents/shared/`, and a workspace created from the template
@@ -685,6 +691,68 @@ def commit_snapshot(repo: Path, parent: str, message: str) -> str:
     return snapshot
 
 
+def write_manifest_files(
+    request: AssemblyRequest,
+    repo: Path,
+    tools: Path,
+    previous_manifest: Path | None,
+    data_source: Path,
+    shared: Sequence[str],
+) -> None:
+    """Generate the manifest's two halves, the placeholder thumbnail and the README."""
+    description = request.description or f"A shareable snapshot of {request.title}."
+    requires_secret_lines = tools / "requires-secret-lines.md"
+    manifest_args = [
+        "--slug",
+        request.slug,
+        "--title",
+        request.title,
+        "--version",
+        TEMPLATE_VERSION,
+        "--format",
+        TEMPLATE_FLOW_VERSION,
+        "--thumbnail",
+        THUMBNAIL,
+        "--output",
+        str(repo / MANIFEST_TOML),
+        *(arg for relative in request.include_paths for arg in ("--include", relative)),
+        *(
+            arg
+            for relative in request.data_include_paths
+            for arg in ("--data-include", relative)
+        ),
+        *(["--previous-manifest", str(previous_manifest)] if previous_manifest else []),
+        "--description",
+        description,
+        "--repo-root",
+        str(repo),
+        "--workspace-dir",
+        str(data_source),
+        "--secret-lines-output",
+        str(requires_secret_lines),
+        "--base-commit",
+        _git(repo, "rev-parse", f"{request.base_ref}^{{commit}}"),
+        *(arg for path in shared for arg in ("--shared-reference", path)),
+    ]
+    if write_template_manifest(manifest_args) != 0:
+        raise AssemblyError(6, f"build_template: could not generate {MANIFEST_TOML}")
+
+    (repo / MANIFEST).write_text(
+        render_manifest_markdown(
+            request,
+            description,
+            requires_secret_lines.read_text(encoding="utf-8").rstrip("\n"),
+        ),
+        encoding="utf-8",
+    )
+    (repo / THUMBNAIL).write_text(
+        render_placeholder_thumbnail(request.title), encoding="utf-8"
+    )
+    (repo / "README.md").write_text(
+        render_readme(request.title, description), encoding="utf-8"
+    )
+
+
 def assemble(request: AssemblyRequest, repo: Path, live: Path | None) -> None:
     require_throwaway_worktree(repo, live)
     require_bootable_base(repo, request.base_ref)
@@ -727,66 +795,8 @@ def assemble(request: AssemblyRequest, repo: Path, live: Path | None) -> None:
         shared = crawl_shared_references(
             repo, published_skill_dirs(repo, request.include_paths)
         )
-        description = request.description or f"A shareable snapshot of {request.title}."
-        requires_secret_lines = tools / "requires-secret-lines.md"
-        manifest_args = [
-            "--slug",
-            request.slug,
-            "--title",
-            request.title,
-            "--version",
-            TEMPLATE_VERSION,
-            "--format",
-            TEMPLATE_FLOW_VERSION,
-            "--thumbnail",
-            THUMBNAIL,
-            "--output",
-            str(repo / MANIFEST_TOML),
-            *(
-                arg
-                for relative in request.include_paths
-                for arg in ("--include", relative)
-            ),
-            *(
-                arg
-                for relative in request.data_include_paths
-                for arg in ("--data-include", relative)
-            ),
-            *(
-                ["--previous-manifest", str(previous_manifest)]
-                if previous_manifest
-                else []
-            ),
-            "--description",
-            description,
-            "--repo-root",
-            str(repo),
-            "--workspace-dir",
-            str(data_source),
-            "--secret-lines-output",
-            str(requires_secret_lines),
-            "--base-commit",
-            _git(repo, "rev-parse", f"{request.base_ref}^{{commit}}"),
-            *(arg for path in shared for arg in ("--shared-reference", path)),
-        ]
-        if write_template_manifest(manifest_args) != 0:
-            raise AssemblyError(
-                6, f"build_template: could not generate {MANIFEST_TOML}"
-            )
-
-        (repo / MANIFEST).write_text(
-            render_manifest_markdown(
-                request,
-                description,
-                requires_secret_lines.read_text(encoding="utf-8").rstrip("\n"),
-            ),
-            encoding="utf-8",
-        )
-        (repo / THUMBNAIL).write_text(
-            render_placeholder_thumbnail(request.title), encoding="utf-8"
-        )
-        (repo / "README.md").write_text(
-            render_readme(request.title, description), encoding="utf-8"
+        write_manifest_files(
+            request, repo, tools, previous_manifest, data_source, shared
         )
         write_empty_ledger(repo)
         boot_check(repo)
