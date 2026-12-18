@@ -309,7 +309,7 @@ def build_selection_workspace(repo_root: Path) -> None:
                     "build": "tsc --noEmit && vite build",
                     "test": "vitest run",
                     "lint": "eslint src/",
-                    "format:check": "../../scripts/format_files.sh check .",
+                    "format:check": "../../../scripts/format_files.sh check .",
                     "typecheck": "tsc --noEmit",
                 },
             }
