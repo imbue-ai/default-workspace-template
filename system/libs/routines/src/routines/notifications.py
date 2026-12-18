@@ -34,9 +34,9 @@ def post_agent_notification(
     outbox: OutboxClientInterface | None = None,
 ) -> bool:
     """Send one notification as ``agent_id``, which may be any agent on this host, to the Imbue Studio feed and the
-    workspace's inbox app. A chat agent's entry is filed under its chat (``chat_id``, empty when the sender is not a chat), and
-    with no destination opening it shows that chat. Answers whether the desktop or the inbox took it; every failure is
-    logged and swallowed, since a notification is never worth failing a run over."""
+    workspace's inbox app. A chat agent's entry is filed under its chat (``chat_id``, empty when the sender is not a
+    chat), and with no destination opening it shows that chat. Answers whether the desktop or the inbox took it; every
+    failure is logged and swallowed, since a notification is never worth failing a run over."""
     try:
         notification = new_agent_message(chat_id=chat_id, title=title, message=message, destination=destination)
     except InvalidNotificationError as e:
