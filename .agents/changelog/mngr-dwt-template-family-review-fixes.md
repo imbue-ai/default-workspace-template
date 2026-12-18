@@ -8,4 +8,4 @@ Fixes from reviewing the template-family stack:
 
 - Adopting a template: the trial merge lives under `/var/tmp`, and `land` and `discard` act only on a worktree a trial made. The review reports renamed files, files whose type changed, and shared files present in neither tree. It compares retired names against the merged tree, and says when the template's manifest does not parse.
 
-- The publish assembly stages its copy under `/var/tmp`, lets a failing git step's own message through, and rewrites `[base]` in a hand-edited `template.toml` without disturbing the rest.
+- The publish assembly stages its copy under `/var/tmp`, and rewrites `[base]` in a hand-edited `template.toml` without disturbing the rest.
