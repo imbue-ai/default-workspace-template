@@ -35,8 +35,9 @@ If you want: <one optional offer>.
   "Nothing needs you this morning."
 - Leave out a part with nothing in it.
 - The closing line offers to tell them more about any of it, and to put any
-  of it back when "Overnight" holds a change they would notice: "I can put
-  any of this back, or tell you more about any of it."
+  of it back when "Overnight" holds a change a pass made that they would
+  notice: "I can put any of this back, or tell you more about any of it." A
+  repair is not offered back.
 
 ## Needs you
 
@@ -130,5 +131,5 @@ Good morning. Three things need you.
 
 If you want: I can clear 737 identical copies of your TODO list that piled up (110 MB).
 
-I can put any of this back, or tell you more about any of it.
+I can tell you more about any of it.
 ```
