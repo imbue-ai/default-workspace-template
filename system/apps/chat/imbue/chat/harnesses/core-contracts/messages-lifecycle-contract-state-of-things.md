@@ -48,8 +48,9 @@ than no entry, because the next person plans around it.
   at once, behind anything still held, and its request fails with mngr's reason and kind when
   mngr did not deliver it; the outbox's worker types the held block once mngr reports grok
   alive with no turn running (WAITING, or RUNNING_BACKGROUND). delivered = mngr confirmed the
-  send, which sends once more when it cannot confirm. A send to a grok that is down, or that
-  the chat reads as UNKNOWN, goes straight to mngr, which starts it. stop = one Ctrl+C through
+  send, which sends once more when it cannot confirm. A send to a grok that is down, still being
+  created (STARTING), or that the chat reads as UNKNOWN, goes straight to mngr, which starts it or
+  waits for its create. stop = one Ctrl+C through
   mngr, which returns once the turn has ended by its own records, then the held messages go
   back to the composer. tap = that Ctrl+C, then the held block is typed. A model-bar pick is
   held as `/model` or `/effort` and typed by the same typist, each alone and ahead of the held
