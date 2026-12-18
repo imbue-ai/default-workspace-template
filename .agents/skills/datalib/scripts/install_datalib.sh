@@ -24,9 +24,10 @@
 # it is and says so; the next run switches once the syncs are over.
 #
 # The persistent home is the workspace's parent, /home/user, and not $HOME: an
-# agent's shell has HOME=/root, while the Datalib app under supervisord looks
-# for datalib-http under /home/user, so an install that followed $HOME would
-# land where the app cannot find it.
+# agent's shell can have another HOME (an Antigravity chat's own folder, /root
+# on some Lima and Modal workspaces), while the Datalib app looks for
+# datalib-http under /home/user, so an install that followed $HOME would land
+# where the app cannot find it.
 set -euo pipefail
 
 # The skill (../SKILL.md) names the same version;
