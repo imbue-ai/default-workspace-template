@@ -12,8 +12,9 @@ work around it.
 ## The tip is the version this workspace last pushed
 
 The published tree should still be the clean `v<n>` snapshot this workspace
-pushed. Read the manifest at the tip and confirm its front matter's `version:`
-is `v<n>`, the ledger's current version, and that the tip is a single template
+pushed. Read the manifest at the tip (`template.md`, or an older-format tip's
+`inspiration-<slug>.md`) and confirm its front matter's `version:` is `v<n>`,
+the ledger's current version, and that the tip is a single template
 snapshot on a template base: `git rev-list --count "$PUBLISHED_TIP"` is more
 than 1, and the tip's subject starts `template:`.
 
