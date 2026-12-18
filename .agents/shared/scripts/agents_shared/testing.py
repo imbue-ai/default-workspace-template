@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import os
 import subprocess
+import sys
 import threading
 from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
@@ -61,6 +62,25 @@ def commit_files(repo: Path, files: dict[str, str], message: str) -> str:
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", message)
     return git(repo, "rev-parse", "HEAD")
+
+
+def run_script_module(
+    cwd: Path, temp_dir: Path, module: str, *args: str
+) -> subprocess.CompletedProcess[str]:
+    """Run ``python -m <module>`` from ``cwd`` under :func:`hermetic_git_env`, the way an
+    agent runs the script from the repo root.
+
+    The script's temporary directories (a merge trial's worktree, say) go under
+    ``temp_dir``, so a run that leaves one behind leaves it in the test's own tmp_path
+    rather than in the machine's temp directory.
+    """
+    return subprocess.run(
+        [sys.executable, "-m", module, *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        env={**hermetic_git_env(), "TMPDIR": str(temp_dir)},
+    )
 
 
 def add_linked_worktree(live: Path, worktree: Path) -> None:

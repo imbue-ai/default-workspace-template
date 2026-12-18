@@ -7,13 +7,12 @@ is what reaches the live tree and what never does.
 
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 from agents_shared.supervisord_boot_check import boot_check_interpreter
-from agents_shared.testing import commit_files, git, hermetic_git_env
+from agents_shared.testing import commit_files, git, run_script_module
 
 _BOOTABLE_FILES = {
     "pyproject.toml": '[project]\nname = "workspace"\n',
@@ -70,12 +69,8 @@ def _fetch(workspace: Path, template: Path) -> str:
 
 
 def _run(workspace: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "agents_shared.merge_template", *args],
-        cwd=workspace,
-        capture_output=True,
-        text=True,
-        env=hermetic_git_env(),
+    return run_script_module(
+        workspace, workspace.parent, "agents_shared.merge_template", *args
     )
 
 

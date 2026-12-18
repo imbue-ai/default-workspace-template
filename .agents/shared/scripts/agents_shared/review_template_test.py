@@ -7,10 +7,9 @@ template's skill follows, renamed a command it runs and renamed a skill it invok
 
 import json
 import subprocess
-import sys
 from pathlib import Path
 
-from agents_shared.testing import commit_files, git, hermetic_git_env
+from agents_shared.testing import commit_files, git, run_script_module
 
 _SKILL = ".agents/skills/digest/SKILL.md"
 _CORE = ".agents/shared/references/core.md"
@@ -87,18 +86,18 @@ def _review_run(workspace: Path, template: Path) -> subprocess.CompletedProcess[
     git(workspace, "fetch", "-q", str(template), "main")
     fetched = git(workspace, "rev-parse", "FETCH_HEAD")
 
-    def run(module: str, *args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [sys.executable, "-m", module, *args],
-            cwd=workspace,
-            capture_output=True,
-            text=True,
-            env=hermetic_git_env(),
-        )
-
-    trial = run("agents_shared.merge_template", "trial", "--fetched", fetched)
+    trial = run_script_module(
+        workspace,
+        workspace.parent,
+        "agents_shared.merge_template",
+        "trial",
+        "--fetched",
+        fetched,
+    )
     assert trial.returncode == 0, trial.stderr
-    review = run(
+    review = run_script_module(
+        workspace,
+        workspace.parent,
         "agents_shared.review_template",
         "--fetched",
         fetched,
