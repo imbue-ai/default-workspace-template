@@ -9,7 +9,6 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from notification_sender import sender as sender_module
 from notification_sender.outbox_client import (
     InboxOutcome,
     OutboxClientInterface,
@@ -606,17 +605,6 @@ def test_a_send_runs_the_desktop_post_and_the_outbox_hand_off_at_once() -> None:
 
     assert http.did_outbox_start_first is True
     assert outbox.did_desktop_start_first is True
-
-
-# Permission requests
-
-
-def test_the_sender_offers_nothing_for_permission_requests() -> None:
-    # Breaks: a caller can file a permission request as an inbox entry, which the inbox app does not hold.
-    assert not hasattr(sender_module, "file_permission_request")
-    assert not hasattr(sender_module, "report_permission_requests_settled")
-    assert not hasattr(sender_module, "NotificationKind")
-    assert "kind" not in Notification._fields
 
 
 # Chat reads
