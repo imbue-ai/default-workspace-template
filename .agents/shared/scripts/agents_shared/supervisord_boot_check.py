@@ -17,9 +17,11 @@ SUPERVISORD_CONF = "system/supervisord.conf"
 # library: realize() and process_config() check the config without starting the daemon.
 # Every program lives in a supervisord.conf.d drop-in, so a config that realizes cleanly
 # but yields nothing means the [include] matched no files: a valid config that runs no
-# services at all.
+# services at all. The config's path is the script's one argument.
 _CHECK_SCRIPT = """\
 import sys
+
+config = sys.argv[1]
 
 try:
     from supervisor.options import ServerOptions
@@ -28,14 +30,14 @@ except Exception:
     sys.exit(0)
 
 options = ServerOptions()
-options.configfile = "system/supervisord.conf"
+options.configfile = config
 options.realize(args=[])
 options.process_config(do_usage=False)
 
 groups = options.configroot.supervisord.process_group_configs
 if not groups:
     sys.stderr.write(
-        "system/supervisord.conf realized zero programs -- "
+        config + " realized zero programs -- "
         "the [include] glob matched no drop-ins\\n"
     )
     sys.exit(1)
@@ -73,6 +75,9 @@ def realizes_programs(tree: Path) -> bool:
     if not (tree / SUPERVISORD_CONF).is_file():
         return True
     completed = subprocess.run(
-        [boot_check_interpreter(), "-"], input=_CHECK_SCRIPT, text=True, cwd=tree
+        [boot_check_interpreter(), "-", SUPERVISORD_CONF],
+        input=_CHECK_SCRIPT,
+        text=True,
+        cwd=tree,
     )
     return completed.returncode == 0
