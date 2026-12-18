@@ -1,7 +1,7 @@
 ---
 name: run-on-users-computer
 description: Use only when the user explicitly asks for something to run on their own physical computer, outside this workspace -- "on my laptop", "on my Mac", "on my local machine", "on my desktop computer", "not in the workspace" -- or when a plan would have them run a command there. Everything else runs in this workspace, so a bare "my computer", "my machine", or "here" means the workspace, as do "the desktop" (the workspace's windowed desktop) and "the screen" (the workspace's Linux desktop). Covers the alternatives to try first and the one sanctioned way to run a command on their computer.
-compatibility: Requires the latchkey gateway env mngr injects into every agent (LATCHKEY_GATEWAY, LATCHKEY_GATEWAY_PASSWORD) and the devices skill.
+compatibility: Requires the latchkey gateway env mngr injects into every agent (LATCHKEY_GATEWAY, LATCHKEY_GATEWAY_PASSWORD).
 metadata:
   author: imbue
 ---
@@ -64,8 +64,9 @@ such a thing behind is not a one-off script.
 
 ## 4. How to ask
 
-Pick the computer with the `devices` skill; every call below names it in both
-the path and the `X-Latchkey-Device` header. Then try the command (section 5).
+Before you pick the computer, read `.agents/shared/references/devices.md`.
+Every call below names that computer in both the path and the
+`X-Latchkey-Device` header. Then try the command (section 5).
 Two refusals mean two different things:
 
 - A `403` whose JSON body carries `"code": "remote_execution_disabled"` means

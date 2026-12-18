@@ -7,7 +7,10 @@ The budgets, at the versions the workspace pins (``.mngr/settings.toml``):
 
 - Claude Code gives it 30,000 characters on every model the workspace offers: 1% of the window
   it budgets against, a share ``skillListingBudgetFraction`` in ``.claude/settings.json`` sets.
-  Past that, skills lose their whole description, the least used first.
+  Past that, skills lose their whole description, the least used first. The same file's
+  ``skillOverrides`` lists the skills only a caller's slash command or another agent's task runs:
+  Claude Code lists a ``name-only`` one by its name alone and leaves out a ``user-invocable-only``
+  or ``off`` one, which a message starting with its ``/name`` still runs.
 - Codex gives it 10,000 tokens of 4 bytes: 2% of gpt-6.1-sol's 500,000-token window, and the
   most its ``skills.max_context_tokens`` can set. Past that, every description is shortened.
 - Antigravity, Pi and OpenCode state no budget.
@@ -21,6 +24,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import yaml
 from agents_shared.skill_checks import GUIDE_PATH, skill_dirs
@@ -32,6 +36,7 @@ _CLAUDE_CODE_BUDGETED_WINDOW_CHARS = 3_000_000
 _CLAUDE_CODE_DEFAULT_LISTING_FRACTION = 0.01
 _CLAUDE_CODE_MAX_DESCRIPTION_CHARS = 1_536
 _CLAUDE_CODE_OTHER_SKILLS_CHARS = 10_000
+_CLAUDE_CODE_UNLISTED_OVERRIDES = frozenset({"user-invocable-only", "off"})
 
 _CODEX_LISTING_TOKENS = 10_000
 _CODEX_BYTES_PER_TOKEN = 4
@@ -50,15 +55,28 @@ def _listed_skills() -> list[tuple[str, str]]:
     return skills
 
 
+def _claude_settings() -> dict[str, Any]:
+    return json.loads(_CLAUDE_SETTINGS_PATH.read_text(encoding="utf-8"))
+
+
+def _claude_code_listing_line(name: str, description: str, override: str) -> str:
+    if override == "name-only":
+        return f"- {name}\n"
+    if override in _CLAUDE_CODE_UNLISTED_OVERRIDES:
+        return ""
+    return f"- {name}: {description[:_CLAUDE_CODE_MAX_DESCRIPTION_CHARS]}\n"
+
+
 def _claude_code_listing_chars(skills: list[tuple[str, str]]) -> int:
+    overrides = _claude_settings().get("skillOverrides", {})
     return sum(
-        len(f"- {name}: {description[:_CLAUDE_CODE_MAX_DESCRIPTION_CHARS]}\n")
+        len(_claude_code_listing_line(name, description, overrides.get(name, "on")))
         for name, description in skills
     )
 
 
 def _claude_code_budget_chars() -> int:
-    settings = json.loads(_CLAUDE_SETTINGS_PATH.read_text(encoding="utf-8"))
+    settings = _claude_settings()
     fraction = settings.get(
         "skillListingBudgetFraction", _CLAUDE_CODE_DEFAULT_LISTING_FRACTION
     )
@@ -106,4 +124,15 @@ def test_skill_listing_fits_every_harness() -> None:
             f"{name} ({len(description)} characters)" for name, description in longest
         )
         + f". See {GUIDE_PATH}."
+    )
+
+
+def test_every_skill_override_names_a_skill() -> None:
+    """Claude Code matches ``skillOverrides`` by skill name and ignores a name it does not know,
+    so an entry left behind by a rename would silently list that skill in full again."""
+    names = {name for name, _description in _listed_skills()}
+    unknown = sorted(set(_claude_settings().get("skillOverrides", {})) - names)
+    assert not unknown, (
+        f"skillOverrides in {_CLAUDE_SETTINGS_PATH.relative_to(_REPO_ROOT)} names skills that are not "
+        f"under .agents/skills/: {', '.join(unknown)}"
     )

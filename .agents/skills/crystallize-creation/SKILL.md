@@ -1,6 +1,6 @@
 ---
 name: crystallize-creation
-description: "Turn work just done by hand into a new, reusable, committed, tested skill. When the finished work is something the user will do again -- they said it recurs, or the same steps would run on new inputs -- offer this in the reply that delivers the result, saying what the reusable version would do, and invoke it on a yes. A step that is the user's own choice each time does not rule this out. Also use when the user asks for a reusable or rerunnable version, or says 'crystallize this'."
+description: "Turn work just done by hand into a new, reusable, tested skill. When the finished work is something the user will do again -- they said it recurs, or the same steps would run on new inputs, even with a choice of theirs each time -- offer this in the reply that delivers the result, and invoke it on a yes. Also use when the user asks for a reusable or rerunnable version, or says 'crystallize this'."
 metadata:
   author: imbue
 ---

@@ -1,6 +1,6 @@
 ---
 name: migrate-workspace
-description: "Bring everything from another (older, broken, or replaced) workspace of the user's into this one -- their apps, skills, documents, data, scheduled automations, and every past chat. Use when the user says anything like 'move my stuff over from my old workspace', 'I made a new agent, bring everything across', 'my old workspace is broken, start me fresh', 'import my other agent', or -- asked from the OLD side -- 'I'd like to move to a new workspace'. Requires the other workspace to be startable, since the transfer runs over a live connection to it. To move this workspace to a newer release in place, use update-self instead."
+description: "Bring everything from another (older, broken, or replaced) workspace of the user's into this one -- apps, skills, documents, data, scheduled automations, and every past chat. Use when the user says anything like 'move my stuff over from my old workspace', 'I made a new agent, bring everything across', 'my old workspace is broken, start me fresh', 'import my other agent', or -- asked from the OLD side -- 'I'd like to move to a new workspace'. The other workspace must be startable. To move this workspace to a newer release in place, use update-self."
 compatibility: Requires latchkey (the Imbue Studio API gateway) plus ssh/ssh-keygen for the live session, and mngr for recreating the old chats.
 metadata:
   author: imbue

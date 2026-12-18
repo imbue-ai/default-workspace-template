@@ -1,6 +1,6 @@
 ---
 name: manage-desktop
-description: Opens, arranges and closes windows on the user's desktop (open an app or a page, show a page, focus, place, minimize, maximize, close, navigate, refresh), switches or reads desktops, edits a person's shortcuts or a desktop's wallpaper, and works out which screen a request came from. Use whenever something should appear on, move on, or leave the user's screen. Not for building a new app (build-app) or driving the programs on the Screen (use-screen).
+description: "Opens, arranges and closes windows on the user's desktop (open, show, focus, place, minimize, maximize, close, navigate, refresh), switches desktops, edits shortcuts and wallpaper, and works out which screen a request came from. Use whenever something should appear on, move on, or leave the user's screen. Not for building a new app (build-app) or driving the programs on the Screen (use-screen)."
 metadata:
   author: imbue
   crystallized: true
