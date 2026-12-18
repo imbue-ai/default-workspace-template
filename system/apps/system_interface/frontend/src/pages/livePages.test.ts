@@ -5,16 +5,20 @@
  * stacking order, interactive (inert unless focused on a touch client), hidden when minimized,
  * parked while the windows in front cover them, destroyed when closed; they are greeted after
  * every load, told shown and hidden, and follow their windows' stored paths in place or by
- * reload; their own ``shell:location``, ``shell:focused``, ``shell:open``, and
- * ``shell:start-with-text`` reach the store; they are asked where a control the tour points at is,
- * and their answers are placed on the shell's viewport; and the window whose page the document's
- * focus lands in is raised.
+ * reload; their own ``shell:location``, ``shell:focused``, ``shell:open``,
+ * ``shell:start-with-text``, and ``shell:report-bug`` reach the store; they are asked where a control
+ * the tour points at is, and their answers are placed on the shell's viewport; and the window whose
+ * page the document's focus lands in is raised.
  */
 import "../testing/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  SHELL_ASK_AGENT,
+  SHELL_ASK_AGENT_RESULT,
   SHELL_CAPABILITIES,
+  SHELL_ATTACH_FILES,
   SHELL_CLOSE_REQUEST,
+  SHELL_FILES_ATTACHED,
   SHELL_DRAFT_TEXT,
   SHELL_FOCUSED,
   SHELL_HANDSHAKE,
@@ -25,18 +29,26 @@ import {
   SHELL_MESSAGE,
   SHELL_OPEN,
   SHELL_OPEN_LINK,
+  SHELL_REPORT_BUG,
   SHELL_SHOWN,
   SHELL_SHOW_COACH_CARD,
   SHELL_AGENT_WORKING,
+  SHELL_AVATAR_FLIGHT,
+  SHELL_AVATAR_FLIGHT_TAKEN,
+  SHELL_AVATAR_HOLD,
   SHELL_FIRST_CONVERSATION_STEP,
   SHELL_CONTENT_HEIGHT,
+  SHELL_ONBOARDING_ACTIVITY,
   SHELL_START_TOUR,
   SHELL_LOCATE_TOUR_TARGET,
   SHELL_TOUR_TARGET,
   SHELL_THEME,
   SHELL_START_WITH_TEXT,
+  SHELL_START_WITH_TEXT_RESULT,
 } from "@imbue/workspace-ui/src/app_contract";
-import type { ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
+import type { PageBox, ReportedFailure, ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
+import { readFailure } from "@imbue/workspace-ui/src/models/failure";
+import { HttpError } from "@imbue/workspace-ui/src/models/http";
 import { BOTTOM_RIGHT_QUARTER_FRAME } from "../geometry/frames";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { pendingInputReportsForTesting, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
@@ -47,6 +59,7 @@ import { activeFocusedWindowId, activePlacements } from "../reducers/desktopStat
 import { DesktopStore } from "../store/DesktopStore";
 import { FakeDesktopApi, FakeDesktopSocket, offerApps, settle } from "../testing/fakeShell";
 import {
+  appChatLaunchPathRecord,
   appRecord,
   desktopRecord,
   launchPathRecord,
@@ -60,6 +73,7 @@ import {
   LivePagesLayer,
   DESKTOP_ROOT_ATTRIBUTE,
   FOCUS_WATCH_INTERVAL_MS,
+  OWN_SHOW_SETTLE_TICKS,
   PAGE_FRAME_ALLOW,
   SHELL_PROMPT_SETTLE_TICKS,
   WATCHER_RAISE_HOLD_TICKS,
@@ -70,7 +84,8 @@ import type { LivePagesOptions } from "./livePages";
 const METRICS = themeMetricsRecord();
 const CLIENT = "client-1";
 const NO_LINK = { desktopId: null, open: null, launch: null };
-const docs = appRecord("docs", { url: "http://127.0.0.1:7001" });
+// Docs is built in; Notes is a user's own app, whose pages never offer Report a bug.
+const docs = appRecord("docs", { url: "http://127.0.0.1:7001", system: true });
 const notes = appRecord("notes", { url: "http://127.0.0.1:7002" });
 
 let api: FakeDesktopApi;
@@ -81,6 +96,7 @@ let host: HTMLElement;
 let windows: HTMLElement;
 let overviewTiles: HTMLElement;
 let layer: LivePagesLayer;
+let bugReportsOpened: (ReportedFailure | null)[];
 /** The coach cards the pages asked the layer for, as a text and the place each names. */
 let coachCards: [string, ShellCoachCardPlace][] = [];
 /** What the layers said, each time they said it, of whether any page has an agent working in it. */
@@ -91,6 +107,11 @@ let pagesAgentWorking: boolean[] = [];
 let pagesFirstConversation: { isPending: boolean; isSaidByPage: boolean; isTourAsked: boolean }[] = [];
 /** How many times a page asked the layer to start the tour. */
 let tourStarts = 0;
+/** What the layers said, each time they said it, of whether any page holds the avatar out of sight. */
+let pagesAvatarHeld: boolean[] = [];
+/** The flights the pages asked the layer for, from boxes in the shell's viewport; and whether the layer takes them. */
+let avatarFlights: PageBox[] = [];
+let isAvatarFlightTaken = true;
 /** What the pages said of where their controls for the tour are: the window, the control, and its box or null. */
 let tourTargets: [string, string, unknown][] = [];
 const PAGE_OPTIONS: LivePagesOptions = {
@@ -98,6 +119,11 @@ const PAGE_OPTIONS: LivePagesOptions = {
   protocol: "http:",
   showCoachCard: (text, place) => coachCards.push([text, place]),
   notePagesAgentWorking: (isWorking) => pagesAgentWorking.push(isWorking),
+  notePagesAvatarHeld: (isHeld) => pagesAvatarHeld.push(isHeld),
+  flyAvatar: (from) => {
+    avatarFlights.push(from);
+    return isAvatarFlightTaken;
+  },
   notePagesFirstConversationPending: (isPending, isSaidByPage, isTourAsked) =>
     pagesFirstConversation.push({ isPending, isSaidByPage, isTourAsked }),
   startTour: () => {
@@ -143,8 +169,8 @@ function wrapperOf(windowId: string): HTMLElement {
   return frameOf(windowId).parentElement as HTMLElement;
 }
 
-/** Draw ``windowId``'s frame at ``rect`` on the viewport, laid out ``layoutWidth`` wide (wider than ``rect`` when the
- *  frame is drawn scaled down, as in an overview tile). */
+/** Draw ``windowId``'s frame at ``rect`` on the viewport, laid out ``layoutWidth`` wide and as tall in proportion
+ *  (larger than ``rect`` when the frame is drawn scaled down, as in an overview tile). */
 function drawFrameAt(
   windowId: string,
   rect: { left: number; top: number; width: number; height: number },
@@ -153,6 +179,8 @@ function drawFrameAt(
   const frame = frameOf(windowId);
   frame.getBoundingClientRect = () => rect as DOMRect;
   Object.defineProperty(frame, "offsetWidth", { configurable: true, get: () => layoutWidth });
+  const layoutHeight = rect.width > 0 ? (rect.height * layoutWidth) / rect.width : 0;
+  Object.defineProperty(frame, "offsetHeight", { configurable: true, get: () => layoutHeight });
 }
 
 /** Whether a page is parked out of the browser's rendering: moved out of the viewport and invisible. */
@@ -180,9 +208,30 @@ function grantsSeen(spy: ReturnType<typeof vi.fn>): number {
   return spy.mock.calls.filter(([message]) => (message as { type?: string }).type === "ttyd-focus").length;
 }
 
+/** Let the watcher tick until ``spy`` (from ``spyOnFrame``) has seen its page's second ``ttyd-focus``, a later one
+ *  of the schedule the shell posts a raised window's page. */
+function tickUntilTheSecondGrant(spy: ReturnType<typeof vi.fn>): void {
+  const scheduleTicks = FOCUS_GRANT_SCHEDULE_MS / FOCUS_WATCH_INTERVAL_MS;
+  for (let count = 0; grantsSeen(spy) < 2 && count < scheduleTicks; count += 1) tick();
+  expect(grantsSeen(spy)).toBe(2);
+}
+
 /** What the layers last said of whether any page has an agent working in it. */
 function lastToldOfPages(): boolean | undefined {
   return pagesAgentWorking[pagesAgentWorking.length - 1];
+}
+
+/** What the layers last said of whether any page holds the avatar out of sight. */
+function lastToldOfAvatarHeld(): boolean | undefined {
+  return pagesAvatarHeld[pagesAvatarHeld.length - 1];
+}
+
+/** The answers to ``shell:avatar-flight`` that ``spy`` (from ``spyOnFrame``) has seen. */
+function flightAnswersSeen(spy: ReturnType<typeof vi.fn>): unknown[] {
+  return spy.mock.calls
+    .map(([message]) => message as { type?: string; isTaken?: unknown })
+    .filter((message) => message.type === SHELL_AVATAR_FLIGHT_TAKEN)
+    .map((message) => message.isTaken);
 }
 
 function lastToldOfFirstConversation():
@@ -285,7 +334,9 @@ beforeEach(async () => {
     modes: { isPhone: false, isTouch: false },
     redraw: () => undefined,
     reloadInterface: () => undefined,
+    reportBug: (failure) => void bugReportsOpened.push(failure),
   });
+  bugReportsOpened = [];
   store.setBackdropSize({ width: 1000, height: 800 });
   backdrop = document.createElement("div");
   backdrop.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800 }) as DOMRect;
@@ -307,6 +358,9 @@ beforeEach(async () => {
   pagesAgentWorking = [];
   pagesFirstConversation = [];
   tourStarts = 0;
+  pagesAvatarHeld = [];
+  avatarFlights = [];
+  isAvatarFlightTaken = true;
   tourTargets = [];
   layer = new LivePagesLayer(host, store, PAGE_OPTIONS);
   layer.start();
@@ -700,6 +754,17 @@ describe("covered pages", () => {
     expect(spy.mock.calls.map((call) => call[0].type)).not.toContain(SHELL_HIDDEN);
   });
 
+  it("tells the page the window in front covers no when it asks to fly the avatar", () => {
+    drawChromeAt("win-2", CASCADE_RECT);
+    layer.reconcile();
+    const spy = spyOnFrame("win-1");
+
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
+
+    expect(avatarFlights).toEqual([]);
+    expect(flightAnswersSeen(spy)).toEqual([false]);
+  });
+
   it("counts the stopped placeholder in front as covering, but not a window with neither page nor placeholder", () => {
     drawChromeAt("win-2", CASCADE_RECT);
     socket.deliver().onAppsUpdated([docs, { ...notes, is_running: false, program: "" }]);
@@ -910,11 +975,14 @@ describe("the contract", () => {
         desktopId: "home",
         app: "docs",
         path: "/?doc=1",
+        canReportBug: false,
         opensLocalFiles: false,
         opensWorkspaceSettings: false,
         showsCoachMarks: false,
         declinesProviderRelay: false,
+        grantsMicrophoneOnRequest: false,
         isViewing: false,
+        shellId: expect.any(String),
       },
       // The theme the page wears follows every handshake (workspace-themes plan section 5.3).
       { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
@@ -933,11 +1001,14 @@ describe("the contract", () => {
         desktopId: "home",
         app: "docs",
         path: "/?doc=1",
+        canReportBug: false,
         opensLocalFiles: false,
         opensWorkspaceSettings: false,
         showsCoachMarks: false,
         declinesProviderRelay: false,
+        grantsMicrophoneOnRequest: false,
         isViewing: false,
+        shellId: expect.any(String),
       },
       { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
       { type: SHELL_HIDDEN },
@@ -973,6 +1044,101 @@ describe("the contract", () => {
     expect(spy.mock.calls.map((call) => call[0].type)).toEqual([SHELL_HANDSHAKE, SHELL_THEME, SHELL_HIDDEN]);
   });
 
+  it("hands every loaded page a fresh handshake when the embedder's word on the microphone changes", () => {
+    socket
+      .deliver()
+      .onAppsUpdated([docs, appRecord("notes", { url: "http://127.0.0.1:7002", uses_microphone: true })]);
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    const listening = spyOnFrame("win-2");
+    const other = spyOnFrame("win-1");
+    load("win-2");
+    load("win-1");
+    listening.mockClear();
+    other.mockClear();
+
+    store.setGrantsMicrophoneOnRequest(true);
+    expect(listening.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, grantsMicrophoneOnRequest: true });
+    expect(other.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, grantsMicrophoneOnRequest: false });
+    const handshakesSent = listening.mock.calls.length;
+    store.setGrantsMicrophoneOnRequest(true);
+    expect(listening.mock.calls).toHaveLength(handshakesSent);
+  });
+
+  it("hands every loaded page a fresh handshake when the embedder's word on Report a bug changes", () => {
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    const { shellId } = spy.mock.calls[0][0] as { shellId: string };
+    expect(shellId).toMatch(/^[0-9a-f]{8,}$/);
+    spy.mockClear();
+
+    store.setCanReportBug(true);
+    expect(spy.mock.calls.map((call) => call[0])).toEqual([
+      {
+        type: SHELL_HANDSHAKE,
+        clientId: CLIENT,
+        windowId: "win-1",
+        desktopId: "home",
+        app: "docs",
+        path: "/?doc=1",
+        canReportBug: true,
+        opensLocalFiles: false,
+        opensWorkspaceSettings: false,
+        showsCoachMarks: false,
+        declinesProviderRelay: false,
+        grantsMicrophoneOnRequest: false,
+        isViewing: false,
+        shellId,
+      },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
+    ]);
+    store.setCanReportBug(true);
+    expect(spy).toHaveBeenCalledTimes(2);
+    store.setCanReportBug(false);
+    expect(spy.mock.calls[2][0]).toMatchObject({ type: SHELL_HANDSHAKE, windowId: "win-1", canReportBug: false });
+  });
+
+  it("greets a page that loads after the embedder spoke with its word on Report a bug, and none before it loads", () => {
+    const spy = spyOnFrame("win-1");
+    store.setCanReportBug(true);
+    expect(spy).not.toHaveBeenCalled();
+    load("win-1");
+    expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, windowId: "win-1", canReportBug: true });
+  });
+
+  it("opens the bug report about a page's shell:report-bug failure only while the embedder opens one", () => {
+    const failure = { message: "Docs couldn't save. Try again.", details: "HTTP 500" };
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG, ...failure });
+    expect(bugReportsOpened).toEqual([]);
+    store.setCanReportBug(true);
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG, ...failure });
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG, message: "Docs couldn't save.", details: null });
+    expect(bugReportsOpened).toEqual([failure, { message: "Docs couldn't save.", details: null }]);
+  });
+
+  it("tells a user's own app's page it cannot report a bug, and drops a shell:report-bug it sends anyway", () => {
+    store.setCanReportBug(true);
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    const spy = spyOnFrame("win-2");
+    load("win-2");
+    expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, app: "notes", canReportBug: false });
+    messageFromPage("win-2", { type: SHELL_REPORT_BUG, message: "Notes couldn't save.", details: "HTTP 500" });
+    expect(bugReportsOpened).toEqual([]);
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG, message: "Docs couldn't save.", details: "HTTP 500" });
+    expect(bugReportsOpened).toEqual([{ message: "Docs couldn't save.", details: "HTTP 500" }]);
+  });
+
+  it("opens the bug report with nothing attached for a shell:report-bug whose payload holds no failure", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    store.setCanReportBug(true);
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG });
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG, message: "Docs couldn't save.", details: 42 });
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG, message: "  ", details: "HTTP 500" });
+    expect(bugReportsOpened).toEqual([null, null, null]);
+    warn.mockRestore();
+  });
+
   it("tells a page in its handshake whether the embedder opens its settings for the files shared from the computer", () => {
     store.setOpensLocalFiles(true);
     const spy = spyOnFrame("win-1");
@@ -999,6 +1165,25 @@ describe("the contract", () => {
     const spy = spyOnFrame("win-1");
     load("win-1");
     expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, declinesProviderRelay: true });
+  });
+
+  it("tells a page whose frame it hands the microphone whether the embedder said it grants it on request", () => {
+    store.setGrantsMicrophoneOnRequest(true);
+    socket
+      .deliver()
+      .onAppsUpdated([docs, appRecord("notes", { url: "http://127.0.0.1:7002", uses_microphone: true })]);
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    const listening = spyOnFrame("win-2");
+    const other = spyOnFrame("win-1");
+
+    load("win-2");
+    load("win-1");
+
+    expect(listening.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, grantsMicrophoneOnRequest: true });
+    // The shell keeps the microphone from a page of an app that does not listen, whatever the embedder allows, so
+    // that page asks the embedder for none.
+    expect(other.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, grantsMicrophoneOnRequest: false });
   });
 
   it("greets a page reloaded while hidden with its own desktop, not the active one", async () => {
@@ -1412,13 +1597,200 @@ describe("the contract", () => {
       notes,
     ];
     offerApps(api, socket, textApps);
-    messageFromPage("win-1", { type: SHELL_START_WITH_TEXT, text: "hello there" });
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", { type: SHELL_START_WITH_TEXT, text: "hello there", requestId: "req-0" });
     await settle();
     expect(api.calls).toContain(`launch:home:docs:new:{"message":"hello there"}:new`);
     expect(api.calls).toContain("openWindow:home:docs:/new?message=hello+there:new");
+    expect(spy).toHaveBeenCalledWith({ type: SHELL_START_WITH_TEXT_RESULT, requestId: "req-0", isOpened: true }, "*");
     messageFromPage("win-1", { type: SHELL_START_WITH_TEXT });
     await settle();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("shell:start-with-text ignored"));
+    warn.mockRestore();
+  });
+
+  /** The Docs app (``win-1`` is a window of it) beside a chat-like app that declares where an ask about an app
+   *  goes and where a typed text goes. */
+  function offerDocsAndAnAppThatTakesAsks(): void {
+    offerApps(api, socket, [
+      appRecord("docs", { url: "http://127.0.0.1:7001", display_name: "Docs" }),
+      appRecord("chat", {
+        url: "http://127.0.0.1:7003",
+        launch_paths: [
+          launchPathRecord({ id: "main", path: "/main", params: ["message"], text_param: "message" }),
+          appChatLaunchPathRecord(),
+          launchPathRecord({ id: "draft", path: "/draft", params: ["message"], draft_param: "message" }),
+        ],
+      }),
+      notes,
+    ]);
+    api.postLaunchAnswer = "/?chat=agent-docs";
+  }
+
+  it("runs a page's shell:ask-agent as an ask about its window's app, and answers the page once the chat is shown", async () => {
+    offerDocsAndAnAppThatTakesAsks();
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-1" });
+    await settle();
+    expect(api.calls.filter((call) => call.startsWith("launch"))).toEqual([
+      `launch:home:chat:app-chat:${JSON.stringify({
+        app: "docs",
+        app_display_name: "Docs",
+        message: "/assist This is about the Docs app (`docs`, window `win-1`).\n\nFix this.",
+      })}:show:beside:win-1`,
+    ]);
+    expect(spy).toHaveBeenCalledWith({ type: SHELL_ASK_AGENT_RESULT, requestId: "req-1", isOpened: true }, "*");
+    expect(store.toasts.current()).toEqual([]);
+
+    // A page that asks for the main chat gets the primary text action; a delivery the shell does not know is the
+    // default one.
+    const launches = (): string[] => api.calls.filter((call) => call.startsWith("launch"));
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-2", delivery: "main-chat" });
+    await settle();
+    expect(launches()[1]).toMatch(/^launch:home:chat:main:/);
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-3", delivery: "elsewhere" });
+    await settle();
+    expect(launches()[2]).toMatch(/^launch:home:chat:app-chat:/);
+  });
+
+  it("answers a refused ask with the failure and toasts it", async () => {
+    offerDocsAndAnAppThatTakesAsks();
+    api.refusal = "chat refused the launch: no account is signed in";
+    const failure = {
+      message: "Chat couldn't open that.",
+      details: "HTTP 400\nchat refused the launch: no account is signed in",
+      isHelpOwed: false,
+    };
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-2" });
+    await settle();
+    expect(spy).toHaveBeenCalledWith(
+      { type: SHELL_ASK_AGENT_RESULT, requestId: "req-2", isOpened: false, failure },
+      "*",
+    );
+    expect(store.toasts.current()).toMatchObject([
+      { message: failure.message, details: failure.details, isLasting: true, actions: [] },
+    ]);
+  });
+
+  it("toasts a refused ask that owes help with Draft it in a chat and Report a bug, filing what the agent was asked", async () => {
+    offerDocsAndAnAppThatTakesAsks();
+    api.refusal = new HttpError(
+      readFailure({
+        status: 502,
+        body: { detail: "chat answered the launch with 500 instead of a page path" },
+        rawText: null,
+        requestKind: "change",
+      }),
+    );
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-4" });
+    await settle();
+    const [toast] = store.toasts.current();
+    expect(toast).toMatchObject({
+      message: "Chat couldn't open that.",
+      details:
+        "HTTP 502\nchat answered the launch with 500 instead of a page path\n\nWhat the agent was asked:\nFix this.",
+      isLasting: true,
+      isAgentOffered: false,
+      isBugReportOffered: true,
+    });
+    expect(toast.actions.map((action) => action.label)).toEqual(["Draft it in a chat"]);
+
+    // Draft it in a chat leaves the same ask unsent in a chat's message box.
+    api.refusal = null;
+    toast.actions[0].run();
+    await settle();
+    expect(api.calls.filter((call) => call.startsWith("launch")).pop()).toBe(
+      `launch:home:chat:draft:${JSON.stringify({
+        message: "/assist This is about the Docs app (`docs`, window `win-1`).\n\nFix this.",
+      })}:new`,
+    );
+  });
+
+  it("toasts a page's refused start itself, as for Routines' add field", async () => {
+    offerApps(api, socket, [
+      appRecord("docs", {
+        url: "http://127.0.0.1:7001",
+        launch_paths: [launchPathRecord({ id: "new", path: "/new", params: ["message"], text_param: "message" })],
+      }),
+      notes,
+    ]);
+    api.refusal = "docs refused the launch: no account is signed in";
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", {
+      type: SHELL_START_WITH_TEXT,
+      text: "Add a routine: water the plants",
+      requestId: "r-1",
+    });
+    await settle();
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ requestId: "r-1", isOpened: false }), "*");
+    expect(store.toasts.current()).toMatchObject([
+      {
+        message: "Docs couldn't open that.",
+        details: "HTTP 400\ndocs refused the launch: no account is signed in",
+        isLasting: true,
+      },
+    ]);
+  });
+
+  it("toasts a page's start it has no app for as a plain note", async () => {
+    offerApps(api, socket, [notes]);
+    messageFromPage("win-1", { type: SHELL_START_WITH_TEXT, text: "Build me a page", requestId: "r-2" });
+    await settle();
+    expect(store.toasts.current()).toMatchObject([
+      { message: "No app in this workspace can start a chat.", details: null, isLasting: false },
+    ]);
+  });
+
+  it("answers a page's draft ask that has nowhere to go with the reason, and toasts it once", async () => {
+    offerApps(api, socket, [notes]);
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "d-1", delivery: "draft" });
+    await settle();
+    const failure = { message: "No app in this workspace can take a draft.", details: null, isHelpOwed: false };
+    expect(spy).toHaveBeenCalledWith(
+      { type: SHELL_ASK_AGENT_RESULT, requestId: "d-1", isOpened: false, failure },
+      "*",
+    );
+    expect(store.toasts.current()).toMatchObject([{ message: failure.message, isLasting: false }]);
+  });
+
+  it("answers a page's shell:ask-agent with the fallback failure when the launch throws", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(store, "askAgent").mockRejectedValue(new Error("layout state is gone"));
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-3" });
+    await settle();
+    expect(spy).toHaveBeenCalledWith(
+      {
+        type: SHELL_ASK_AGENT_RESULT,
+        requestId: "req-3",
+        isOpened: false,
+        failure: {
+          message: "The workspace couldn't do that.",
+          details: "layout state is gone",
+          isHelpOwed: true,
+        },
+      },
+      "*",
+    );
+    // The shell's own toast carries it, owing help (with Report a bug where it can open).
+    expect(store.toasts.current()).toMatchObject([
+      {
+        message: "The workspace couldn't do that.",
+        isLasting: true,
+        isHelpOwed: true,
+      },
+    ]);
+    error.mockRestore();
+  });
+
+  it("ignores a page's shell:ask-agent that carries no request id", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this." });
+    await settle();
+    expect(api.calls.some((call) => call.startsWith("launch"))).toBe(false);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("carried no request id"));
     warn.mockRestore();
   });
 
@@ -1575,6 +1947,86 @@ describe("the contract", () => {
     expect(pagesAgentWorking).toEqual([false]);
   });
 
+  it("takes a page's shell:avatar-hold as that page's last word, and holds the avatar while any page says so", () => {
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    // A layer starts from no page holding it.
+    expect(pagesAvatarHeld).toEqual([false]);
+
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: true });
+    // The same word again changes nothing, and is not passed on.
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: true });
+    messageFromPage("win-2", { type: SHELL_AVATAR_HOLD, isHeld: true });
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: false });
+    expect(lastToldOfAvatarHeld()).toBe(true);
+    messageFromPage("win-2", { type: SHELL_AVATAR_HOLD, isHeld: false });
+
+    expect(pagesAvatarHeld).toEqual([false, true, true, true, false]);
+  });
+
+  it("drops a shell:avatar-hold that carries no boolean", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD });
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: "true" });
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: 1 });
+
+    expect(pagesAvatarHeld).toEqual([false]);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("forgets a page's hold when its frame loads again, when its window closes, and when the layer stops", async () => {
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: true });
+    load("win-1");
+    expect(lastToldOfAvatarHeld()).toBe(false);
+
+    messageFromPage("win-1", { type: SHELL_AVATAR_HOLD, isHeld: true });
+    await store.closeWindow("win-1");
+    layer.reconcile();
+    expect(lastToldOfAvatarHeld()).toBe(false);
+
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    messageFromPage("win-2", { type: SHELL_AVATAR_HOLD, isHeld: true });
+    expect(lastToldOfAvatarHeld()).toBe(true);
+    layer.stop();
+    expect(lastToldOfAvatarHeld()).toBe(false);
+  });
+
+  it("flies the avatar from the box a shown page asks for, put in the shell's viewport by its frame's place", () => {
+    frameOf("win-1").getBoundingClientRect = () => ({ left: 100, top: 60, width: 500, height: 400 }) as DOMRect;
+    const spy = spyOnFrame("win-1");
+
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
+
+    expect(avatarFlights).toEqual([{ left: 120, top: 360, width: 48, height: 48 }]);
+    expect(flightAnswersSeen(spy)).toEqual([true]);
+  });
+
+  it("tells the page no when the shell has nowhere to fly the avatar to", () => {
+    isAvatarFlightTaken = false;
+    const spy = spyOnFrame("win-1");
+
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
+
+    expect(avatarFlights).toHaveLength(1);
+    expect(flightAnswersSeen(spy)).toEqual([false]);
+  });
+
+  it("tells the page no, flying nothing, for a box that is not one or a page that is not shown", () => {
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 0, height: 48 } });
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: "20", top: 300, width: 48, height: 48 } });
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT });
+
+    store.minimizeWindow("win-1");
+    layer.reconcile();
+    messageFromPage("win-1", { type: SHELL_AVATAR_FLIGHT, box: { left: 20, top: 300, width: 48, height: 48 } });
+
+    expect(avatarFlights).toEqual([]);
+    expect(flightAnswersSeen(spy)).toEqual([false, false, false, false]);
+  });
+
   it("takes a page's shell:first-conversation-step as that page's last word, and holds while any page says pending", () => {
     store.restoreWindow("win-2");
     layer.reconcile();
@@ -1673,6 +2125,29 @@ describe("the contract", () => {
     messageFromPage("win-1", { type: SHELL_START_TOUR });
 
     expect(tourStarts).toBe(1);
+  });
+
+  it("reports a page's shell:onboarding-activity under the app of the page's window, and drops what is no report", () => {
+    messageFromPage("win-1", {
+      type: SHELL_ONBOARDING_ACTIVITY,
+      kind: "checklist_item_clicked",
+      itemId: "connect_data",
+      isDone: false,
+      app: "somebody-else",
+    });
+    messageFromPage("win-1", {
+      type: SHELL_ONBOARDING_ACTIVITY,
+      kind: "getting_started_action",
+      actionKind: "app_added",
+      actionKey: "weather-desk",
+    });
+    messageFromPage("win-1", { type: SHELL_ONBOARDING_ACTIVITY, kind: "page_scrolled" });
+    messageFromPage("win-1", { type: SHELL_ONBOARDING_ACTIVITY, kind: "checklist_item_clicked", itemId: "tour" });
+
+    expect(api.onboardingActivities).toEqual([
+      { kind: "checklist_item_clicked", app: "docs", itemId: "connect_data", isDone: false },
+      { kind: "getting_started_action", app: "docs", actionKind: "app_added", actionKey: "weather-desk" },
+    ]);
   });
 
   it("asks a page where a control the tour points at is, and passes on what the page says", () => {
@@ -1838,6 +2313,57 @@ describe("the contract", () => {
     socket.deliver().onLayoutOp({ op: "refresh", args: { window: "win-1" }, requester: "" });
     socket.deliver().onLayoutOp({ op: "refresh", args: { app: "docs" }, requester: "" });
     expect(reloads).toEqual(["http://127.0.0.1:7001/?doc=2", "http://127.0.0.1:7001/?doc=2"]);
+  });
+
+  it("asks a window's page to take the keyboard when told to, though its window was not just raised", () => {
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    vi.advanceTimersByTime(2000);
+    spy.mockClear();
+
+    layer.focusPage("win-1");
+    vi.advanceTimersByTime(2000);
+
+    expect(grantsSeen(spy)).toBe(3);
+    // A window with no page is ignored.
+    layer.focusPage("win-none");
+  });
+
+  it("hands files to a window's page until the page says it took them", async () => {
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    spy.mockClear();
+    const picture = new File(["png"], "harbour.png", { type: "image/png" });
+    const attached = layer.attachFiles("win-1", [picture]);
+    vi.advanceTimersByTime(1000);
+    const sent = spy.mock.calls
+      .map(([message]) => message as { type: string; id: string; files: File[] })
+      .filter((message) => message.type === SHELL_ATTACH_FILES);
+    expect(sent).toHaveLength(3);
+    expect(sent[0].files).toEqual([picture]);
+    expect(new Set(sent.map((message) => message.id)).size).toBe(1);
+
+    // An answer naming another hand-over changes nothing: this one is still sent.
+    messageFromPage("win-1", { type: SHELL_FILES_ATTACHED, id: "another" });
+    vi.advanceTimersByTime(500);
+    expect(
+      spy.mock.calls.filter(([message]) => (message as { type: string }).type === SHELL_ATTACH_FILES),
+    ).toHaveLength(4);
+    messageFromPage("win-1", { type: SHELL_FILES_ATTACHED, id: sent[0].id });
+    await expect(attached).resolves.toBe(true);
+    spy.mockClear();
+    vi.advanceTimersByTime(2000);
+    expect(spy.mock.calls.filter(([message]) => (message as { type: string }).type === SHELL_ATTACH_FILES)).toEqual(
+      [],
+    );
+  });
+
+  it("gives up on a hand-over of files no page answers, and on a window with no page", async () => {
+    load("win-1");
+    const unanswered = layer.attachFiles("win-1", [new File(["png"], "harbour.png")]);
+    vi.advanceTimersByTime(11_000);
+    await expect(unanswered).resolves.toBe(false);
+    await expect(layer.attachFiles("win-none", [new File(["png"], "harbour.png")])).resolves.toBe(false);
   });
 
   it("tells the focused page about the close chord before closing its window", async () => {
@@ -2091,9 +2617,7 @@ describe("raising the window the document's focus lands in", () => {
   it("takes a landing that answers the latest ttyd-focus posted to the page for no press, however late the post", () => {
     const grants = spyOnFrame("win-2");
     // A later grant to win-2 goes out just before the user chooses win-1.
-    const scheduleTicks = FOCUS_GRANT_SCHEDULE_MS / FOCUS_WATCH_INTERVAL_MS;
-    for (let count = 0; grantsSeen(grants) < 2 && count < scheduleTicks; count += 1) tick();
-    expect(grantsSeen(grants)).toBe(2);
+    tickUntilTheSecondGrant(grants);
     store.raiseWindow("win-1");
     layer.reconcile();
     const raise = vi.spyOn(store, "raiseWindow");
@@ -2104,14 +2628,31 @@ describe("raising the window the document's focus lands in", () => {
     expect(document.activeElement).toBe(host);
   });
 
+  it("raises nothing for a page's report of the focus it took in answer to a ttyd-focus posted before the user chose another window", () => {
+    const grants = spyOnFrame("win-2");
+    // A later grant to win-2 goes out just before the user chooses win-1, and win-2's page answers it after.
+    tickUntilTheSecondGrant(grants);
+    store.raiseWindow("win-1");
+    layer.reconcile();
+    frameOf("win-2").focus();
+    messageFromPage("win-2", { type: SHELL_FOCUSED });
+    expect(topWindowId()).toBe("win-1");
+    tick();
+    expect(topWindowId()).toBe("win-1");
+    expect(document.activeElement).toBe(host);
+    // Past the settle, the same report is a press into the page.
+    pastThePromptSettle();
+    frameOf("win-2").focus();
+    messageFromPage("win-2", { type: SHELL_FOCUSED });
+    expect(topWindowId()).toBe("win-2");
+  });
+
   it("takes a landing that answers a ttyd-focus posted while the page held the focus from an earlier one for no press", () => {
     const grants = spyOnFrame("win-2");
     vi.advanceTimersByTime(0);
     expect(grantsSeen(grants)).toBe(1);
     frameOf("win-2").focus();
-    const scheduleTicks = FOCUS_GRANT_SCHEDULE_MS / FOCUS_WATCH_INTERVAL_MS;
-    for (let count = 0; grantsSeen(grants) < 2 && count < scheduleTicks; count += 1) tick();
-    expect(grantsSeen(grants)).toBe(2);
+    tickUntilTheSecondGrant(grants);
     store.raiseWindow("win-1");
     layer.reconcile();
     expect(document.activeElement).toBe(host);
@@ -2419,6 +2960,227 @@ describe("raising the window the document's focus lands in", () => {
     expect(vi.getTimerCount()).toBe(timers);
     newer.stop();
     expect(vi.getTimerCount()).toBe(timers - 1);
+  });
+});
+
+describe("a window the shell shows by itself", () => {
+  const SHOW_TYPE = "onboarding:show-checklist";
+
+  /** The window the active desktop's stack ends with. */
+  function topWindowId(): string | undefined {
+    const placements = activePlacements(store.getState());
+    return placements[placements.length - 1]?.window_id;
+  }
+
+  /** The shell's layout of this client with ``windowId`` raised in front of win-1 and win-2, delivered as the shell's
+   *  broadcast of it, read and reconciled. */
+  async function deliverLayoutWithRaised(windowId: string): Promise<void> {
+    const others = ["win-1", "win-2", "win-3"].filter((id) => id !== windowId);
+    api.writeLayout("home", CLIENT, {
+      updated_at: null,
+      placements: [...others.map((id) => placementRecord(id)), placementRecord(windowId)],
+    });
+    socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-shell" });
+    await settle();
+    layer.reconcile();
+  }
+
+  /** Hold the shell's answer to the relay back until the returned function is called; it answers with the
+   *  deliveries ``api.relayDeliveries`` holds then. */
+  function answerRelayLater(): () => void {
+    let answer: (relay: { deliveries: typeof api.relayDeliveries }) => void = () => undefined;
+    vi.spyOn(api, "relayEmbedderMessage").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    return () => answer({ deliveries: api.relayDeliveries });
+  }
+
+  beforeEach(() => {
+    // Notes shows a page for the message, as the checklist's manifest declares for its own.
+    socket.deliver().onAppsUpdated([
+      docs,
+      appRecord("notes", {
+        url: "http://127.0.0.1:7002",
+        message_handlers: [{ type: SHOW_TYPE, path: null, show: "/" }],
+      }),
+    ]);
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    store.raiseWindow("win-1");
+    layer.reconcile();
+    api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
+  });
+
+  it("leaves the keyboard in the page that holds it while the shown window comes in front, and raises nothing back", async () => {
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+    const grants = spyOnFrame("win-2");
+
+    const showing = store.showRegisteredPage(SHOW_TYPE);
+    await deliverLayoutWithRaised("win-2");
+    await showing;
+
+    expect(activeFocusedWindowId(store.getState())).toBe("win-2");
+    expect(document.activeElement).toBe(frameOf("win-1"));
+    window.dispatchEvent(new Event("blur"));
+    vi.advanceTimersByTime(FOCUS_GRANT_SCHEDULE_MS);
+    tick(WATCHER_RAISE_HOLD_TICKS + 1);
+    expect(grantsSeen(grants)).toBe(0);
+    expect(topWindowId()).toBe("win-2");
+    expect(document.activeElement).toBe(frameOf("win-1"));
+  });
+
+  it("leaves the keyboard where it is when the shell answers before the layout arrives", async () => {
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+
+    await store.showRegisteredPage(SHOW_TYPE);
+    await deliverLayoutWithRaised("win-2");
+
+    expect(topWindowId()).toBe("win-2");
+    expect(document.activeElement).toBe(frameOf("win-1"));
+  });
+
+  it("leaves the keyboard in a field of the shell's own and asks the shown page to take none", async () => {
+    const field = document.createElement("textarea");
+    document.body.appendChild(field);
+    field.focus();
+    const grants = spyOnFrame("win-2");
+
+    await store.showRegisteredPage(SHOW_TYPE);
+    await deliverLayoutWithRaised("win-2");
+    vi.advanceTimersByTime(FOCUS_GRANT_SCHEDULE_MS);
+
+    expect(document.activeElement).toBe(field);
+    expect(grantsSeen(grants)).toBe(0);
+    field.remove();
+  });
+
+  it("gives the shown window's page the keyboard, as any raise does, when nothing holds it", async () => {
+    host.focus();
+    const grants = spyOnFrame("win-2");
+
+    await store.showRegisteredPage(SHOW_TYPE);
+    await deliverLayoutWithRaised("win-2");
+    vi.advanceTimersByTime(FOCUS_GRANT_SCHEDULE_MS);
+
+    expect(grantsSeen(grants)).toBe(3);
+  });
+
+  it("raises the window of the page that kept the keyboard once a press lands in it again", async () => {
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+    await store.showRegisteredPage(SHOW_TYPE);
+    await deliverLayoutWithRaised("win-2");
+    tick();
+    expect(topWindowId()).toBe("win-2");
+
+    // A press on the shell's own chrome, then one into the page.
+    host.focus();
+    tick();
+    frameOf("win-1").focus();
+    window.dispatchEvent(new Event("blur"));
+
+    expect(topWindowId()).toBe("win-1");
+  });
+
+  it("takes the keyboard from the page that kept it for any raise after the show's own", async () => {
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+    await store.showRegisteredPage(SHOW_TYPE);
+    await deliverLayoutWithRaised("win-2");
+
+    // Another window raised by the shell's layout (an agent's open), then one raised by this client.
+    await deliverLayoutWithRaised("win-3");
+    expect(document.activeElement).toBe(host);
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+    store.raiseWindow("win-2");
+    layer.reconcile();
+    expect(document.activeElement).toBe(host);
+  });
+
+  it("takes the keyboard for a raise of this client's own while the shell has yet to answer", async () => {
+    const answer = answerRelayLater();
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+
+    const showing = store.showRegisteredPage(SHOW_TYPE);
+    await settle();
+    store.raiseWindow("win-2");
+    layer.reconcile();
+    expect(document.activeElement).toBe(host);
+
+    answer();
+    await showing;
+  });
+
+  it("takes the keyboard for a window of another app a layout brings in front while the shell has yet to answer", async () => {
+    const answer = answerRelayLater();
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+
+    const showing = store.showRegisteredPage(SHOW_TYPE);
+    await settle();
+    // Docs registered no show for the message: an agent's open of its window, say.
+    await deliverLayoutWithRaised("win-3");
+    expect(document.activeElement).toBe(host);
+
+    answer();
+    await showing;
+  });
+
+  it.each(["before", "after"])(
+    "takes the keyboard when a layout brings the shown window in front again after the show settled, answered %s its layout",
+    async (order) => {
+      const answer = answerRelayLater();
+      frameOf("win-1").focus();
+      pastThePromptSettle();
+
+      const showing = store.showRegisteredPage(SHOW_TYPE);
+      await settle();
+      if (order === "before") {
+        answer();
+        await showing;
+        await deliverLayoutWithRaised("win-2");
+      } else {
+        await deliverLayoutWithRaised("win-2");
+        answer();
+        await showing;
+      }
+      expect(document.activeElement).toBe(frameOf("win-1"));
+
+      // The person raises the first window again, and an agent then shows the same page.
+      store.raiseWindow("win-1");
+      layer.reconcile();
+      pastThePromptSettle();
+      await deliverLayoutWithRaised("win-2");
+      expect(topWindowId()).toBe("win-2");
+      expect(document.activeElement).toBe(host);
+    },
+  );
+
+  it("takes the keyboard for a layout that brings the shown window in front only after the show stopped waiting for it", async () => {
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+
+    await store.showRegisteredPage(SHOW_TYPE);
+    tick(OWN_SHOW_SETTLE_TICKS + 1);
+    await deliverLayoutWithRaised("win-2");
+
+    expect(document.activeElement).toBe(host);
+  });
+
+  it("takes the keyboard as before when the relay fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    api.refusal = "notes did not take it: could not be reached";
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+
+    await store.showRegisteredPage(SHOW_TYPE);
+    api.refusal = null;
+    await deliverLayoutWithRaised("win-2");
+
+    expect(document.activeElement).toBe(host);
+    warn.mockRestore();
   });
 });
 

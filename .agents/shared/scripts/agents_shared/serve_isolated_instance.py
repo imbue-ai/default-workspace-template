@@ -38,8 +38,8 @@ The shapes:
   a wrapper, the inner service registers ``--internal`` -- only the frame is an
   app to open, so one preview adds one app to the launcher and the window list
   rather than two -- and the frame registers ``--preview-title`` as its display
-  name, prefixed by what kind of preview it is ("Preview · Inbox").
-  ``--preview-kind mock`` makes the frame a UI sketch ("UI Preview · Inbox")
+  name, prefixed by what kind of preview it is ("Preview: Inbox").
+  ``--preview-kind mock`` makes the frame a UI sketch ("Sketch: Inbox")
   rather than a proposed change and registers the frame internal too, so a
   sketch adds no app to the launcher or any share surface and is opened only by
   name. The frame's answer buttons act on the chat that ran ``up``
@@ -159,6 +159,7 @@ from workspace_layout.transport import (
 )
 
 from agents_shared.preview_frame import (
+    FRAME_TITLE_BAR,
     PHASE_RECORD_FILENAME,
     FrameKind,
     PhaseRecord,
@@ -417,6 +418,7 @@ class Registry:
         internal: bool,
         display_name: str | None,
         theming_mode: str | None = None,
+        title_bar: str | None = None,
     ) -> None:
         forward_port.register(
             forward_port.apps_file(repo_root),
@@ -427,6 +429,7 @@ class Registry:
             internal=internal,
             display_name=display_name,
             theming_mode=theming_mode,
+            title_bar=title_bar,
         )
 
     def remove(self, repo_root: Path, service_name: str) -> None:
@@ -1009,6 +1012,7 @@ def _register_service(
     internal: bool = False,
     display_name: str | None = None,
     theming_mode: str | None = None,
+    title_bar: str | None = None,
 ) -> None:
     try:
         registry.register(
@@ -1018,6 +1022,7 @@ def _register_service(
             internal=internal,
             display_name=display_name,
             theming_mode=theming_mode,
+            title_bar=title_bar,
         )
     except forward_port.RegistryError as exc:
         raise InstanceError(f"{what} failed: {exc}") from exc
@@ -1431,6 +1436,7 @@ def up(
                 "forward_port register (wrapper)",
                 internal=preview_kind is FrameKind.MOCK,
                 display_name=frame_window_title(preview_kind, preview_title),
+                title_bar=FRAME_TITLE_BAR,
             )
             services.append(preview_service_name)
 
@@ -1688,6 +1694,7 @@ def frame(
                     "forward_port register (frame)",
                     internal=kind is FrameKind.MOCK,
                     display_name=frame_window_title(kind, title),
+                    title_bar=FRAME_TITLE_BAR,
                 )
             except InstanceError as exc:
                 sys.stderr.write(f"frame: {exc}\n")
@@ -1750,6 +1757,7 @@ def frame(
             "forward_port register (frame)",
             internal=kind is FrameKind.MOCK,
             display_name=frame_window_title(kind, title),
+            title_bar=FRAME_TITLE_BAR,
         )
         if frame_service_name not in services:
             services.append(frame_service_name)
@@ -2219,7 +2227,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--preview-title",
         default=None,
         help="What the preview shows, named in its window title (e.g. 'Inbox' for "
-        "'Preview · Inbox').",
+        "'Preview: Inbox').",
     )
     up_parser.add_argument(
         "--theming-mode",

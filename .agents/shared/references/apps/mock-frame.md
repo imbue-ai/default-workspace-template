@@ -1,16 +1,19 @@
 # The mock frame
 
 While a new app is a UI sketch, the user sees it only inside the mock frame:
-the `<name>-sketch` app, a window titled "UI Preview · <app>" that holds the
-app's pages in a pale frame, with the user's two answers as buttons under them.
+the `<name>-sketch` app, a window titled "Sketch: <app>" that holds the
+app's pages in a pale yellow frame that runs on into its title bar, with a
+dashed outline where the app's icon will be, and the user's two answers as
+buttons under the pages.
 The frame carries no other text: what is made up or not built yet is said in
 the chat. "Looks good" sends that message to the chat that put the sketch up;
 "Request changes" brings that chat forward. A control marked
 `data-not-built` in the sketch is labelled "Not built yet" on hover, and a
-click on it is answered with a callout saying so. While
-the frame is up, neither the frame nor the bare app is on the launcher, the
-desktop or any share surface, and `uv run --no-sync workspace-layout list`
-lists neither; `status` (below) says whether a frame is up.
+click on it is answered with a callout saying so. Neither
+the frame nor the bare app is on the launcher, the desktop or any share
+surface, and `uv run --no-sync workspace-layout list` lists neither: the app's
+own manifest keeps it internal until the real app takes the sketch's place.
+`status` (below) says whether a frame is up.
 
 ## Contents
 
@@ -22,15 +25,16 @@ lists neither; `status` (below) says whether a frame is up.
 
 The window the user has is the frame's, so the app itself is never opened and
 never refreshed (`verify_app.py --refresh`, `workspace-layout refresh --app
-<name>`) while the frame is up. Every restart of the app registers it as an
-ordinary app again, so until the sketch comes down, every call that restarts
-it ends with `up` or `refresh`, which put the frame back.
+<name>`) while the frame is up. Every restart of the app clears what keeps it
+running with no window of its own, so until the sketch comes down, every call
+that restarts it ends with `up` or `refresh`, which put the frame back.
 
 `MOCK_FRAME` stands for
 `uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py`.
 Chain `up` and `refresh` after the restart with `&&`, in the same tool call;
 the others stand alone. The `build-app` skill makes the first framing, and
-says when the real app goes live.
+says when the real app goes live: the command that swaps it in takes the
+frame down itself.
 
 | When | Command |
 |---|---|
@@ -39,7 +43,7 @@ says when the real app goes live.
 | The app restarted, its window open | `MOCK_FRAME refresh --app <name>` |
 | The user accepted the sketch, and the real app is not on screen yet | `MOCK_FRAME finalizing --app <name>` |
 | The real app is ready but waits for the user's word | `MOCK_FRAME ready-to-switch --app <name>` |
-| The real app is going live | `MOCK_FRAME down --app <name>` |
+| The sketch is dropped, before the app is removed | `MOCK_FRAME down --app <name>` |
 
 - `rebuilding` keeps the frame's window up but puts a loading animation in
   the sketch's place and "Rebuilding based on your feedback" in
@@ -64,9 +68,10 @@ says when the real app goes live.
   that message to the chat that put the sketch up.
 - `status` prints `framed` while a frame is up and `not framed` otherwise: how
   to tell an app still framed as a mock from an ordinary one.
-- `down` closes the frame's window, removes the frame, and puts the app back in
-  the launcher as an ordinary app. The app is opened again only once it is
-  real.
+- `down` closes the frame's window, removes the frame, deletes the sketch's
+  copy of the user's data (`data/.apps/<name>/sketch-data/`), and registers
+  the app from its manifest again, which still keeps it off the launcher and
+  every share surface: only going real makes it an ordinary app.
 
 ## What the window shows
 

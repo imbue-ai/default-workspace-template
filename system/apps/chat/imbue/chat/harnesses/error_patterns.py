@@ -12,7 +12,13 @@ transcript, in its own surface form:
   ``codex_error_info`` its parser prefers over this.
 
 The kind set and the provider-fault split are ordinary HTTP semantics, so they are
-harness-agnostic; only the surface-form regexes differ, and both live below.
+harness-agnostic; only the surface-form regexes differ, and both live below. The one kind
+no status names is the usage limit: a 429 that the provider says is a spent plan rather
+than a throttle. Claude and codex say so in a structured field their parsers read (codex's
+falls back to its wording when the field names no kind); the others only in their own
+wording. Each harness's parser reads its own wording itself. So does a provider's wording that
+some harnesses relay: :func:`is_anthropic_context_too_long_text` is called by the parsers that
+pass Anthropic's text through, never by :func:`classify_api_error`.
 
 Auth-family failures are handled by :mod:`auth_errors`, which has its own recovery surface --
 so they are deliberately NOT classified here. That is enforced rather than left to the tables:
@@ -22,19 +28,26 @@ Anthropic reports exhausted third-party usage as a 400 ``invalid_request_error``
 BOTH this module's type table and the auth one. :func:`kind_for_status` is the exception: it
 sees a status and no text, so it leaves that decision to its caller.
 
-The kind set and the provider-fault split are ordinary HTTP semantics, so they
-are harness-agnostic; only the two surface-form regexes are Claude-shaped. A
-second harness that surfaces provider errors differently classifies them in its
-own parser and stamps the same event fields (``is_api_error`` /
-``api_error_kind`` / ``is_provider_fault``), which is the shared contract the
-frontend reads.
+Whether a harness classifies through this module or in its own parser, it stamps the same
+event fields (``is_api_error`` / ``api_error_kind`` / ``is_provider_fault``, and
+:class:`~imbue.chat.harnesses.events.FailedTurnText`'s ``api_error_message``), which is the shared
+contract the frontend reads.
 """
 
 from __future__ import annotations
 
+import json
 import re
+from typing import Final
+
+from loguru import logger
 
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
+
+# The account's plan has run out (a 5-hour, weekly or monthly limit, or no usage left), as
+# opposed to a transient throttle. Both arrive as a 429, but only this one is cured by moving
+# the chat to another provider rather than by waiting a moment, so the frontend leads with that.
+USAGE_LIMIT_KIND: Final[str] = "usage_limit"
 
 # HTTP status -> normalized kind. Sourced from the Anthropic API errors reference
 # (platform.claude.com/docs/en/api/errors). 401 is intentionally omitted -- auth is
@@ -63,8 +76,16 @@ _TYPE_KINDS: dict[str, str] = {
 }
 
 # Kinds that mean the model provider's servers failed, not our request -- these
-# earn the "not Imbue Studio's fault" note on the frontend.
+# say on the frontend that it isn't an Imbue Studio problem.
 _PROVIDER_FAULT_KINDS: frozenset[str] = frozenset({"api_error", "overloaded"})
+
+# A conversation too long for the model's context. Telling it apart matters because trying again
+# fails the same way, while a new chat or a compaction gets past it.
+CONTEXT_TOO_LONG_KIND: Final[str] = "context_too_long"
+# Anthropic's wording for it: the API refuses it as an ordinary 400 ``invalid_request_error``
+# ("prompt is too long: 214332 tokens > 200000 maximum"), and Claude Code's own notice reads
+# "Prompt is too long".
+_ANTHROPIC_CONTEXT_TOO_LONG_RE: Final[re.Pattern[str]] = re.compile(r"\bprompt is too long\b", re.IGNORECASE)
 
 # ``API Error: <code> ...`` -- the surface form Claude Code writes for a failed request.
 _API_ERROR_STATUS_RE = re.compile(r"API Error:\s*(\d{3})\b", re.IGNORECASE)
@@ -73,6 +94,9 @@ _API_ERROR_STATUS_RE = re.compile(r"API Error:\s*(\d{3})\b", re.IGNORECASE)
 _BARE_STATUS_RE = re.compile(r"^\s*(\d{3})\s*[{\s]", re.IGNORECASE)
 # ``"type": "<x>_error"`` -- the embedded raw-error form.
 _API_ERROR_TYPE_RE = re.compile(r'"type"\s*:\s*"([a-z_]+error)"', re.IGNORECASE)
+_WHITESPACE_RUN_RE: Final[re.Pattern[str]] = re.compile(r"\s+")
+# Where a response body begins in a failure text: a brace that opens a JSON object, not one in prose.
+_JSON_BODY_START_RE: Final[re.Pattern[str]] = re.compile(r'\{\s*"')
 
 
 def classify_api_error(text: str) -> str | None:
@@ -98,6 +122,39 @@ def classify_api_error(text: str) -> str | None:
     return None
 
 
+def is_anthropic_context_too_long_text(text: str) -> bool:
+    """True when ``text`` is Anthropic, or Claude Code, refusing a conversation too long for the model's context.
+
+    Only a harness that relays Anthropic's text calls this, since other providers word it differently. Unlike
+    :func:`classify_api_error` it does not screen the auth family, so the caller settles that first.
+    """
+    return _ANTHROPIC_CONTEXT_TOO_LONG_RE.search(text) is not None
+
+
+def provider_error_message(text: str) -> str | None:
+    """The provider's own message out of the response body a failure ``text`` carries, on one line; ``None`` when
+    the text carries no JSON body, or one that names no message.
+
+    Reads the shapes providers answer with: Anthropic's and OpenAI's ``{"error": {"message": ...}}``, and a bare
+    ``{"message": ...}``.
+    """
+    body_start = _JSON_BODY_START_RE.search(text)
+    if body_start is None:
+        return None
+    try:
+        body, _ = json.JSONDecoder().raw_decode(text, body_start.start())
+    except json.JSONDecodeError as e:
+        logger.warning("A failed turn's response body could not be read for the provider's message: {}", e)
+        return None
+    if not isinstance(body, dict):
+        return None
+    error = body.get("error")
+    message = error.get("message") if isinstance(error, dict) else body.get("message")
+    if not isinstance(message, str):
+        return None
+    return _WHITESPACE_RUN_RE.sub(" ", message).strip() or None
+
+
 def kind_for_status(status: int | None) -> str | None:
     """Return a normalized API-error kind for an HTTP status a harness recorded as a FIELD,
     or ``None`` when the status is absent or not one we name.
@@ -119,6 +176,6 @@ def kind_for_status(status: int | None) -> str | None:
 
 def is_provider_fault(kind: str | None) -> bool:
     """True when ``kind`` is a model-provider-side failure (a 5xx / overloaded)
-    rather than a client-side one -- the ones that earn the "not Imbue Studio's fault"
-    note."""
+    rather than a client-side one -- the ones the frontend says are not an Imbue Studio
+    problem."""
     return kind in _PROVIDER_FAULT_KINDS

@@ -61,42 +61,29 @@ STATE_DIRECTORY: Final[Path] = Path("data/.state/datalib-app")
 ENV_BIND: Final[str] = "DATALIB_BIND"
 ENV_TOKEN: Final[str] = "DATALIB_TOKEN"
 
-# Who may frame datalib's app page (embed.rs, FRAME_ANCESTORS_ENV): every place Studio shows it
-# from. One fixed list, so nothing changes when the workspace is shared or moves domain.
+# Who may frame datalib's app page (embed.rs, FRAME_ANCESTORS_ENV). Unset, datalib-http refuses
+# every frame, and a proxy cannot loosen that: the browser enforces both policies. So this names no
+# domain, only pages on the laptop itself (the Studio window is http://localhost on a random port)
+# and any https page (the shell, and the hosted chrome). Which of those really may is the proxy's
+# to say: the share gateway and `mngr forward` each append a frame-ancestors of their own to every
+# response, and nothing outside the workspace reaches datalib-http except through one of them.
 ENV_FRAME_ANCESTORS: Final[str] = "DATALIB_FRAME_ANCESTORS"
+FRAME_ANCESTORS: Final[str] = "http://localhost:* http://127.0.0.1:* https:"
 
-# Desktop: the Studio window's own page is http://localhost on a random port, and the app is a
-# nested frame on https://<label>.agent-<hex>.localhost:<forward port>. Only pages served from
-# the laptop itself match these.
-_DESKTOP_FRAME_ANCESTORS: Final[tuple[str, ...]] = (
-    "http://localhost:*",
-    "http://127.0.0.1:*",
-    "https://*.localhost:*",
-)
-
-# Share: the workspace shell on the share domain, under one of Imbue's content domains, inside
-# the hosted chrome. Every tier's are listed (mngr's apps/minds config envs). These also admit
-# other users' shares; the share gateway's Caddy appends frame-ancestors for this workspace's
-# share domain alone, and the browser enforces both.
+# The names datalib-http answers to besides the loopback ones (allowed_hosts.rs, ALLOWED_HOSTS_ENV).
+# The share gateway passes the visitor's Host on, and datalib-http answers 421 to a name it does not
+# know. Up to v0.62.0 it knows personal-imbue.com alone of these, so every tier's content domain is
+# listed. From v0.63.0 it answers any Host to a request carrying its token and needs none of this.
+# The list stays while a workspace can still run an older one: this file arrives with a template
+# update, the binary only when the skill's install script next runs (imbue-ai/mngr-internal#3983).
+ENV_ALLOWED_HOSTS: Final[str] = "DATALIB_ALLOWED_HOSTS"
 _SHARE_CONTENT_DOMAINS: Final[tuple[str, ...]] = (
+    "imbue.space",
     "personal-imbue.com",
     "personal-imbue-staging.com",
     "personal-imbue-dev.com",
 )
-_CHROME_ORIGINS: Final[tuple[str, ...]] = (
-    "https://studio.imbue.com",
-    "https://minds.imbue.com",
-    "https://studio.imbue-staging.com",
-    "https://minds.imbue-staging.com",
-)
-
-FRAME_ANCESTORS: Final[str] = " ".join(
-    (
-        *_DESKTOP_FRAME_ANCESTORS,
-        *(f"https://*.{domain}" for domain in _SHARE_CONTENT_DOMAINS),
-        *_CHROME_ORIGINS,
-    )
-)
+ALLOWED_HOSTS: Final[str] = " ".join(f"*.{domain}" for domain in _SHARE_CONTENT_DOMAINS)
 
 # datalib-http's query key for the token on a launch URL (auth.rs, TOKEN_QUERY_KEY).
 TOKEN_QUERY_KEY: Final[str] = "token"
@@ -220,11 +207,12 @@ def build_datalib_http_argv(datalib_http_path: Path, data_root: Path) -> list[st
 
 
 def child_environment(port: int, token: str) -> dict[str, str]:
-    """What datalib-http reads from its environment: the loopback bind, the token to require, and who may frame it."""
+    """What datalib-http reads from its environment: where to listen, the token to require, who may frame it, and the names it answers to."""
     return {
         ENV_BIND: f"{BIND_HOST}:{port}",
         ENV_TOKEN: token,
         ENV_FRAME_ANCESTORS: FRAME_ANCESTORS,
+        ENV_ALLOWED_HOSTS: ALLOWED_HOSTS,
     }
 
 

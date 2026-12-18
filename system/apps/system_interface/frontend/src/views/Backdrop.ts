@@ -45,6 +45,10 @@ export interface BackdropAttrs {
   readonly openMenuWindowId: string | null;
   /** The pinned entries this client draws floating above the windows. */
   readonly floatingEntries: readonly TaskbarEntry[];
+  /** Whether the floating avatar is held out of sight (``FloatingEntries``). */
+  readonly isAvatarHeld: boolean;
+  /** Raised as a page's character lands as the floating avatar. */
+  readonly avatarLandingCount: number;
   readonly openEntryMenuWindowId: string | null;
   /** Spread onto a window's maximize control: resting on it opens that window's size menu. */
   readonly sizeMenuTrigger: (windowId: string) => m.Attributes;
@@ -227,12 +231,15 @@ export function Backdrop(): m.Component<BackdropAttrs> {
                           isFocused: window.id === focusedWindowId,
                           isMoving: window.id === movingWindowId,
                           isTouch: state.modes.isTouch,
+                          isOnViewedDesktop: isViewing,
                           isMenuOpen: attrs.openMenuWindowId === window.id,
                           hasAppChat: isAppChatOffered && app !== undefined && !app.internal,
                           hasShare: attrs.isAppShareOffered && isAppSharedFromTitleBar(app),
                           sizeMenuTrigger: attrs.sizeMenuTrigger(window.id),
                           isShielded: attrs.isOverlayOpen || (state.modes.isTouch && window.id !== focusedWindowId),
                           isStopped: isAppShownStopped(state, app),
+                          failureConnection: store.failureConnection,
+                          gone: app === undefined && state.isAppsLoaded ? store.goneAppFailure(window.app) : null,
                           immersive: store.getCanImmerse()
                             ? {
                                 isOn: immersive !== null,
@@ -244,6 +251,7 @@ export function Backdrop(): m.Component<BackdropAttrs> {
                           onRaise: () => store.raiseWindow(window.id),
                           onControl: (control, event) => attrs.onWindowControl(window.id, control, event),
                           onToggleMaximize: () => store.toggleMaximized(window.id),
+                          onClose: () => void store.closeOrMinimizeWindow(window.id),
                           chrome: store.shownChrome(),
                         }),
                       ];
@@ -254,6 +262,8 @@ export function Backdrop(): m.Component<BackdropAttrs> {
           m(FloatingEntries, {
             entries: attrs.floatingEntries,
             avatar: state.avatar,
+            isAvatarHeld: attrs.isAvatarHeld,
+            avatarLandingCount: attrs.avatarLandingCount,
             rectOf: (entry) => store.renderedFloatingEntryRect(entry.window.app, entry.look?.position ?? null),
             openMenuWindowId: attrs.openEntryMenuWindowId,
             onClick: attrs.onEntryClick,

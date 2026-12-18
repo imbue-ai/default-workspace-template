@@ -78,6 +78,7 @@ def _full_manifest_data() -> dict[str, object]:
         "suggestion_settings_path": "/api/settings/suggestions",
         "cloud_connections_path": "/api/cloud-connections",
         "chat_message_path": "/api/chats/{chat_id}/message",
+        "first_run_provider_step_path": "/api/first-run/provider-step",
     }
 
 
@@ -107,6 +108,7 @@ def test_full_manifest_round_trips_every_field() -> None:
     assert manifest.suggestion_settings_path == "/api/settings/suggestions"
     assert manifest.cloud_connections_path == "/api/cloud-connections"
     assert manifest.chat_message_path == "/api/chats/{chat_id}/message"
+    assert manifest.first_run_provider_step_path == "/api/first-run/provider-step"
     assert manifest.stop_when_no_windows is True
     assert manifest.uses_microphone is True
     assert manifest.window == WindowSettings(
@@ -136,6 +138,7 @@ def test_an_apps_windows_are_standard_unless_its_window_table_says_otherwise() -
     ("window", "expected"),
     [
         pytest.param({"title_bar": "compact"}, WindowSettings(title_bar=TitleBarStyle.COMPACT), id="title-bar"),
+        pytest.param({"title_bar": "preview"}, WindowSettings(title_bar=TitleBarStyle.PREVIEW), id="preview-title-bar"),
         pytest.param({"can_maximize": False}, WindowSettings(can_maximize=False), id="can-maximize"),
         pytest.param(
             {"fits_content_height": True}, WindowSettings(fits_content_height=True), id="fits-content-height"
@@ -151,7 +154,7 @@ def test_each_window_setting_is_declared_on_its_own(window: dict[str, object], e
     assert AppManifest.model_validate({**bare, "window": window}).window == expected
 
 
-_NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard' or 'compact'"
+_NOT_A_TITLE_BAR = r"window\.title_bar\n +Input should be 'standard', 'compact' or 'preview'"
 _MAXIMIZE_NOT_A_BOOLEAN = r"window\.can_maximize\n +Input should be a valid boolean"
 _FIT_NOT_A_BOOLEAN = r"window\.fits_content_height\n +Input should be a valid boolean"
 _NOT_A_CORNER = r"window\.opens_at\n +Input should be 'cascade' or 'bottom_left'"
@@ -316,6 +319,13 @@ def test_suggestion_settings_path_follows_the_launch_path_rule() -> None:
     with pytest.raises(ValidationError, match="no query string"):
         AppManifest.model_validate(
             {**_full_manifest_data(), "suggestion_settings_path": "/settings?x=1"}
+        )
+
+
+def test_first_run_provider_step_path_follows_the_launch_path_rule() -> None:
+    with pytest.raises(ValidationError, match="no query string"):
+        AppManifest.model_validate(
+            {**_full_manifest_data(), "first_run_provider_step_path": "/step?x=1"}
         )
 
 
@@ -723,7 +733,7 @@ def test_a_launch_path_about_an_app_declares_both_app_params_among_its_params_an
     None
 ):
     """The ``app_params`` pair (the multiplayer spec, section 9.2) names two distinct params of the launch path, and
-    stands alone like a text, draft, or mention param."""
+    stands alone like a draft or mention param."""
     data = _full_manifest_data()
     params = [
         {"name": "app", "label": "App", "required": True},
@@ -758,7 +768,7 @@ def test_a_launch_path_about_an_app_declares_both_app_params_among_its_params_an
         match="at most one of text_param, draft_param, mention_param, and app_params",
     ):
         AppManifest.model_validate(
-            {**data, "launch_paths": [{**about_an_app, "text_param": "app"}]}
+            {**data, "launch_paths": [{**about_an_app, "draft_param": "app"}]}
         )
     with pytest.raises(
         ValidationError,
@@ -775,6 +785,35 @@ def test_a_launch_path_about_an_app_declares_both_app_params_among_its_params_an
                 ],
             }
         )
+
+
+def test_a_launch_path_about_an_app_may_take_an_asks_text_in_a_param_of_its_own() -> None:
+    """A path with ``app_params`` may also name a ``text_param``: the param an ask from a page of that app carries
+    its text in. It is one of the path's params and neither of the app params."""
+    data = _full_manifest_data()
+    params = [
+        {"name": "app", "label": "App", "required": True},
+        {"name": "app_display_name", "label": "App name", "required": True},
+        {"name": "message", "label": "Message", "required": False},
+    ]
+    about_an_app = {
+        **_launch_path_data(),
+        "params": params,
+        "app_params": {"name": "app", "display_name": "app_display_name"},
+        "text_param": "message",
+    }
+    manifest = AppManifest.model_validate({**data, "launch_paths": [about_an_app]})
+    assert manifest.launch_paths[0].text_param == "message"
+    assert manifest.launch_paths[0].app_params is not None
+    for text_param, refusal in (
+        ("body", "text_param 'body' is not one of the launch path's params"),
+        ("app", "text_param 'app' is also one of app_params"),
+        ("app_display_name", "text_param 'app_display_name' is also one of app_params"),
+    ):
+        with pytest.raises(ValidationError, match=refusal):
+            AppManifest.model_validate(
+                {**data, "launch_paths": [{**about_an_app, "text_param": text_param}]}
+            )
 
 
 def test_a_preset_may_not_shadow_a_param() -> None:
@@ -1023,6 +1062,7 @@ def test_minimal_manifest_takes_the_documented_defaults() -> None:
     assert manifest.suggestion_settings_path is None
     assert manifest.cloud_connections_path is None
     assert manifest.chat_message_path is None
+    assert manifest.first_run_provider_step_path is None
 
 
 def test_program_defaults_to_the_name_but_an_explicit_program_wins() -> None:

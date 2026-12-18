@@ -129,13 +129,16 @@ def test_complete_answers_on_the_luna_model_the_account_offers(
     answer = _name_a_chat(account_dir)
 
     assert answer == "Rome trip: plan five days"
-    assert log_path.read_text() == (
-        'exec --model gpt-6-luna -c model_reasoning_effort="low" --ignore-user-config --ignore-rules --ephemeral '
+    argv_line = log_path.read_text()
+    assert argv_line.startswith('exec --model gpt-6-luna -c model_reasoning_effort="low" -c model_instructions_file="')
+    assert " -c features.shell_tool=false " in argv_line
+    assert argv_line.endswith(
+        ' -c web_search="disabled" --ignore-user-config --ignore-rules --ephemeral '
         "--skip-git-repo-check --sandbox read-only --color never --json -\n"
     )
 
 
-def test_complete_leads_the_prompt_with_the_instructions_on_the_accounts_own_codex(
+def test_complete_gives_the_instructions_as_a_file_on_the_accounts_own_codex(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     account_dir = _account_offering(tmp_path, _model("gpt-6-luna"))
@@ -143,15 +146,58 @@ def test_complete_leads_the_prompt_with_the_instructions_on_the_accounts_own_cod
     monkeypatch.setenv("CODEX_API_KEY", "sk-server-codex-5813")
     monkeypatch.setenv("CODEX_HOME", "/somewhere/else")
     env_path = tmp_path / "env.txt"
-    body = f'cat > "{tmp_path}/stdin.txt"\nenv > "{env_path}"\n' + _ANSWER_EVENTS
+    keep_instructions = (
+        'for word in "$@"; do case "$word" in model_instructions_file=*) '
+        'file=${word#model_instructions_file=\\"}; '
+        f'cat "${{file%\\"}}" > "{tmp_path}/instructions.txt";; esac; done\n'
+    )
+    body = f'cat > "{tmp_path}/stdin.txt"\nenv > "{env_path}"\n' + keep_instructions + _ANSWER_EVENTS
     put_stand_in_cli_on_path(tmp_path, "codex", body, monkeypatch)
 
     _name_a_chat(account_dir)
 
-    assert (tmp_path / "stdin.txt").read_text() == "Name this chat.\n\nPlan Rome"
+    assert (tmp_path / "stdin.txt").read_text() == "Plan Rome"
+    assert (tmp_path / "instructions.txt").read_text() == "Name this chat."
     env = dict(line.split("=", 1) for line in env_path.read_text().splitlines() if "=" in line)
     assert env["CODEX_HOME"] == str(account_dir)
     assert {"OPENAI_API_KEY", "CODEX_API_KEY"} & set(env) == set()
+
+
+def test_complete_sends_codex_to_the_endpoint_the_accounts_config_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account_dir = _account_offering(tmp_path, _model("gpt-6-luna"))
+    (account_dir / "config.toml").write_text(
+        'cli_auth_credentials_store = "file"\nopenai_base_url = "http://127.0.0.1:4000/v1"\n'
+    )
+    log_path = put_stand_in_cli_on_path(tmp_path, "codex", _ANSWERING_BODY, monkeypatch)
+
+    answer = _name_a_chat(account_dir)
+
+    assert answer == "Rome trip: plan five days"
+    assert log_path.read_text().endswith(
+        ' -c web_search="disabled" -c openai_base_url="http://127.0.0.1:4000/v1" '
+        "--ignore-user-config --ignore-rules --ephemeral --skip-git-repo-check --sandbox read-only --color never "
+        "--json -\n"
+    )
+
+
+def test_complete_logs_an_accounts_config_that_cannot_be_read_and_answers_without_an_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
+) -> None:
+    account_dir = _account_offering(tmp_path, _model("gpt-6-luna"))
+    (account_dir / "config.toml").write_text("openai_base_url = \n")
+    log_path = put_stand_in_cli_on_path(tmp_path, "codex", _ANSWERING_BODY, monkeypatch)
+
+    answer = _name_a_chat(account_dir)
+
+    assert answer == "Rome trip: plan five days"
+    assert "openai_base_url" not in log_path.read_text()
+    assert any(
+        record.startswith(f"WARNING Calling the codex account at {account_dir} without an endpoint")
+        and "cannot be read" in record
+        for record in loguru_records
+    )
 
 
 def test_complete_falls_back_to_the_default_model_when_the_chosen_one_is_refused(

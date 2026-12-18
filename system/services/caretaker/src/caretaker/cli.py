@@ -4,6 +4,7 @@ import json
 import os
 import sys
 from collections.abc import Callable
+from collections.abc import Mapping
 from collections.abc import Sequence
 from datetime import datetime
 from datetime import timedelta
@@ -29,12 +30,16 @@ from caretaker.announce import announce_question
 from caretaker.check import CheckDecision
 from caretaker.check import decide
 from caretaker.check import give_consent
+from caretaker.check import restart_clock_at_handover
 from caretaker.check import select_passes
 from caretaker.errors import CaretakerError
 from caretaker.errors import UnknownRecordError
+from caretaker.findings import Finding
 from caretaker.findings import GatheredFindings
 from caretaker.findings import find_agent_listing_findings
 from caretaker.findings import gather_findings
+from caretaker.findings import read_process_findings
+from caretaker.old_switch import reset_old_weekly_switch
 from caretaker.quiet_hours import QuietHours
 from caretaker.quiet_hours import close_of_current
 from caretaker.quiet_hours import is_inside
@@ -46,6 +51,7 @@ from caretaker.state import FindingStatus
 from caretaker.state import PassRecord
 from caretaker.state import PassStatus
 from caretaker.state import PendingIssue
+from caretaker.state import UpdateWait
 from caretaker.state import write_atomically
 from caretaker.tickets import StaleState
 from caretaker.tickets import TICKETS_DIRECTORY
@@ -56,12 +62,16 @@ from caretaker.updates import UpdateNight
 from caretaker.updates import UpdateReading
 from caretaker.updates import read_workspace_update
 from caretaker.updates import start_workspace_update
+from caretaker.updates import update_wait_to_go_on_with
 from caretaker.updates import wait_out_update
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import setup_logging
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
+from oom_priority.owners import OwnerUnreadableError
+from oom_priority.stopping import CleanupAction
+from oom_priority.stopping import clean_up
 from routines.cli import wake_routine_chat
 from routines.data_types import RoutineRow
 from routines.data_types import RunResult
@@ -71,8 +81,10 @@ from routines.paths import paths_from_environment
 from routines.primitives import RoutineId
 from routines.primitives import RunOutcome
 from routines.primitives import TimeOfDay
+from routines.runner import RESUMES_RUN_ID_ENV
 from routines.runner import ROUTINE_ID_ENV
 from routines.runner import RUN_DIR_ENV
+from routines.runner import RUN_ID_ENV
 from routines.schedule import schedule_of
 from routines.service import RoutinesService
 from routines.service import build_service
@@ -170,6 +182,7 @@ def perform_check(
     routine_id: RoutineId,
     read_findings: Callable[[Sequence[RoutineRow], datetime, Sequence[LogPosition]], GatheredFindings],
     read_listing: Callable[[], AgentListing],
+    read_processes: Callable[[], tuple[Finding, ...]],
     now: datetime,
     update: UpdateNight,
 ) -> tuple[CheckDecision, CaretakerState]:
@@ -179,7 +192,7 @@ def perform_check(
     ``read_findings`` is given the routines as listed, the moment the weekly note counts from and where the
     last note's log scan stopped. A weekly note that goes out moves that point to where this scan stopped.
     ``read_listing`` says who is at work, for the stale tickets' holders and workers, and whether the chat app
-    could say it, which is a finding when it could not.
+    could say it, which is a finding when it could not. ``read_processes`` finds the processes left behind.
     Answers the decision with the state as it was before, which a wake that never reaches the chat is put
     back to. ``update`` is the night's update, once the check has waited for it: its problems are found with the
     rest, and a check that waited may start passes until ``harden_until`` even once quiet hours have closed.
@@ -195,7 +208,7 @@ def perform_check(
         # Only a user who said yes, or who turned the routine back on after a no, is owed harden passes.
         is_looking_after = state.consent is True or (state.consent is False and is_routine_enabled)
         hardening = read_hardening(repo_root) if is_looking_after else None
-        findings = (*gathered.findings, *find_agent_listing_findings(listing, gathered.findings))
+        findings = (*gathered.findings, *find_agent_listing_findings(listing, gathered.findings), *read_processes())
         decision = record_note_scan(
             decide(
                 state,
@@ -235,14 +248,31 @@ def read_tonights_update(repo_root: Path, quiet_hours: QuietHours, now: datetime
     )
 
 
-def wait_for_tonights_update(repo_root: Path, service: RoutinesService) -> UpdateNight:
-    """Wait while the workspace's update runs or is about to start, so the Caretaker never works beside it."""
+def wait_for_tonights_update(
+    repo_root: Path, service: RoutinesService, store: CaretakerStateStore, environ: Mapping[str, str]
+) -> UpdateNight:
+    """Wait while the workspace's update runs or is about to start, so the Caretaker never works beside it.
+
+    The update pauses routines around its apply, which stops a check that is waiting on it; the check that takes
+    over goes on with the stopped one's wait, so the time the update took is counted from when the night's wait
+    began and the night's quiet hours are the ones it began in.
+    """
     quiet_hours = read_quiet_hours()
     clock = service.clock
+    now = clock.now()
+    run_id = environ.get(RUN_ID_ENV, "")
+    continued = update_wait_to_go_on_with(store.read().update_wait, environ.get(RESUMES_RUN_ID_ENV, ""))
+    started_at = continued.started_at if continued is not None else now
+    quiet_hours_close = continued.quiet_hours_close if continued is not None else close_of_current(quiet_hours, now)
+    if run_id:
+        begun = UpdateWait(run_id=NonEmptyStr(run_id), started_at=started_at, quiet_hours_close=quiet_hours_close)
+        store.update(lambda state: state.model_copy_update(to_update(state.field_ref().update_wait, begun)))
     return wait_out_update(
         lambda: read_tonights_update(repo_root, quiet_hours, clock.now()),
         clock,
-        close_of_current(quiet_hours, clock.now()),
+        quiet_hours_close,
+        started_at,
+        continued is not None,
     )
 
 
@@ -297,7 +327,7 @@ def check_command() -> None:
     service = _service()
     store = _store()
     try:
-        update = wait_for_tonights_update(repo_root, service)
+        update = wait_for_tonights_update(repo_root, service, store, os.environ)
         decision, state_before = perform_check(
             repo_root,
             service,
@@ -307,22 +337,27 @@ def check_command() -> None:
                 repo_root,
                 supervisor_socket_path(),
                 SUPERVISOR_LOG_DIR,
+                service,
                 rows,
                 routine_id,
                 weekly_note_since,
                 log_positions,
             ),
             lambda: read_agent_listing(repo_root, os.environ),
+            lambda: read_process_findings(repo_root),
             _now(),
             update,
         )
     except (CaretakerError, RoutinesError) as e:
         _fail(str(e))
-    click.echo(decision.summary)
+    # After the check, which reads the processes an agent left behind while it was still listed as ended.
+    cleaned = clean_up_stopped_agents(repo_root) if decision.state.consent is True else ""
+    summary = f"{decision.summary} {cleaned}".strip()
+    click.echo(summary)
     if not decision.is_waking:
         run_dir = os.environ.get(RUN_DIR_ENV, "")
         if run_dir:
-            result = RunResult(summary=decision.summary)
+            result = RunResult(summary=summary)
             (Path(run_dir) / RESULT_FILENAME).write_text(result.model_dump_json(), encoding="utf-8")
         return
     # The wake's outcome is the run's: it writes the run's result, and its failure is this command's.
@@ -338,6 +373,27 @@ def check_command() -> None:
         return
     _put_back_unheard_wake(store, decision, state_before)
     sys.exit(1)
+
+
+def clean_up_stopped_agents(repo_root: Path) -> str:
+    """Finish the chat and worker stops made to free memory, and stop the chats and workers whose process ended by
+    itself (``oom_priority.stopping.clean_up``); one sentence for the run's summary, empty when there was nothing
+    to do. What could not be finished stays for the next night, and its reason goes to the log."""
+    try:
+        outcomes = clean_up(repo_root)
+    except OwnerUnreadableError as e:
+        logger.warning("Could not clean up stopped agents: {}", e)
+        return ""
+    for outcome in outcomes:
+        if outcome.action is CleanupAction.FAILED:
+            logger.warning("Could not clean up {} {}: {}", outcome.kind, outcome.name, outcome.detail)
+    done = sum(1 for outcome in outcomes if outcome.action is not CleanupAction.FAILED)
+    failed = len(outcomes) - done
+    parts = [
+        f"Cleaned up {done} stopped {'agent' if done == 1 else 'agents'}." if done else "",
+        f"{failed} could not be." if failed else "",
+    ]
+    return " ".join(part for part in parts if part)
 
 
 def _put_back_unheard_wake(store: CaretakerStateStore, decision: CheckDecision, state_before: CaretakerState) -> None:
@@ -371,6 +427,34 @@ def consent_command(answer: str) -> None:
         if is_given
         else "Recorded no, and turned the routine off. It can be turned back on in the Routines app."
     )
+
+
+@caretaker.command("reset-old-switch")
+def reset_old_switch_command() -> None:
+    """Turn the routine back on where it was switched off while it was the old weekly check-up; what the boot
+    runs, and a no-op after the first time in each workspace."""
+    try:
+        is_reset = reset_old_weekly_switch(_store(), _service().states, CARETAKER_ROUTINE_ID)
+    except (RoutinesError, OSError) as e:
+        _fail(str(e))
+    if is_reset:
+        click.echo("turned the caretaker back on: it was switched off while it was the old weekly check-up")
+
+
+@caretaker.command("handed-over")
+def handed_over_command() -> None:
+    """Start the check's clock again, so a check from before the workspace had its owner does not bring the
+    introduction; what the boot that finds the creator's document runs, and a no-op after the first time."""
+    store = _store()
+    try:
+        with store.locked():
+            before = store.read()
+            after = restart_clock_at_handover(before, _now())
+            store.write(after)
+    except CaretakerError as e:
+        _fail(str(e))
+    if before.first_check_at is not None and after.first_check_at is None:
+        click.echo("started the caretaker's clock again: its first check ran before the workspace was handed over")
 
 
 @caretaker.group("quiet-hours")

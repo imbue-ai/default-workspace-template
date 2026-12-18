@@ -40,7 +40,11 @@ export const RunPage: m.ClosureComponent<RunPageAttrs> = () => {
         ),
         m("div", { class: "flex flex-col gap-1" }, [
           pageHeader(`${run.outcome_text}, ${run.when_text}`, [
-            run.trigger === "MANUAL" ? "Started by you" : "Started on its schedule",
+            run.requesting_chat_id !== null
+              ? "Started from a chat"
+              : run.trigger === "MANUAL"
+                ? "Started by you"
+                : "Started on its schedule",
             run.duration_text === "" ? "" : `, took ${run.duration_text}`,
             run.exit_code === null ? "" : `, exit code ${run.exit_code}`,
           ]),
@@ -53,12 +57,22 @@ export const RunPage: m.ClosureComponent<RunPageAttrs> = () => {
               )
             : null,
         ]),
-        detail.links.length === 0 && run.chat_id === null
+        detail.links.length === 0 && run.chat_id === null && run.requesting_chat_id === null
           ? null
           : m("ul", { class: "flex flex-wrap gap-3 type-caption" }, [
               run.chat_id === null
                 ? null
                 : m("li", m("a", { href: chatUrlOf(run.chat_id), class: LINK_CLASS }, "Open its chat")),
+              run.requesting_chat_id === null
+                ? null
+                : m(
+                    "li",
+                    m(
+                      "a",
+                      { href: chatUrlOf(run.requesting_chat_id), class: LINK_CLASS },
+                      "Open the chat that started it",
+                    ),
+                  ),
               detail.links.map((link) => m("li", m("a", { href: link.url, class: LINK_CLASS }, link.label))),
             ]),
         m("section", [

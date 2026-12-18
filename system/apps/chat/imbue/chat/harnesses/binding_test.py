@@ -291,12 +291,17 @@ def test_every_lane_runs_on_a_harness_that_registers_an_account_binding(tmp_path
 
 
 def test_a_re_auth_clears_every_file_that_says_the_account_is_signed_in(tmp_path: Path) -> None:
-    """claude's pasted credential and the store its own sign-in writes; one linked file for the others."""
+    """claude's pasted credential and the store its own sign-in writes; agy's sign-in and a Gemini API key; one
+    linked file for the others."""
     assert build_account_binding(HarnessType.CLAUDE).credential_paths(tmp_path) == (
         tmp_path / "settings.json",
         tmp_path / ".credentials.json",
     )
-    for harness in (HarnessType.CODEX, HarnessType.ANTIGRAVITY, HarnessType.PI_CODING):
+    assert build_account_binding(HarnessType.ANTIGRAVITY).credential_paths(tmp_path) == (
+        _link_binding(HarnessType.ANTIGRAVITY).account_credential_path(tmp_path),
+        tmp_path / "gemini_api_key",
+    )
+    for harness in (HarnessType.CODEX, HarnessType.PI_CODING):
         assert build_account_binding(harness).credential_paths(tmp_path) == (
             _link_binding(harness).account_credential_path(tmp_path),
         )
@@ -356,3 +361,26 @@ def test_rebinding_the_others_repoints_the_credential_link_whatever_was_there(
         _link_binding(harness).rebind_agent(tmp_path / "account", state)
         assert dest.is_symlink() and os.readlink(dest) == str(source)
     assert not dest.with_name(f"{dest.name}.rebind-tmp").exists()
+
+
+def test_each_cause_of_an_unbindable_account_says_its_own_sentence(tmp_path: Path) -> None:
+    """No account at all, accounts none of which this build can run, and a named account that is gone are three
+    different things to do next, so each refusal carries its own sentence. Each is ordinary operation its sentence
+    fully explains."""
+    with pytest.raises(AccountError) as no_accounts:
+        resolve_binding(home=tmp_path)
+    assert no_accounts.value.user_facing_message == "No providers are signed in yet. Sign in to start this chat."
+    assert no_accounts.value.is_routine is True
+
+    _account(tmp_path, "a-lane-from-the-future", "Mystery")
+    with pytest.raises(BindingError) as none_runnable:
+        resolve_binding(home=tmp_path)
+    assert none_runnable.value.user_facing_message == (
+        "That account isn't available in this version of Imbue Studio. Pick another one."
+    )
+    assert none_runnable.value.is_routine is True
+
+    with pytest.raises(AccountError) as gone:
+        resolve_binding("acct-that-was-removed", tmp_path)
+    assert gone.value.user_facing_message == "That account is signed out. Sign in to it again, or pick another one."
+    assert gone.value.is_routine is True

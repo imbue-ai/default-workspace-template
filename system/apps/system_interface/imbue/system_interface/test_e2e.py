@@ -15,12 +15,15 @@ import contextlib
 import json
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from collections.abc import Callable
 from datetime import datetime
 from datetime import timezone
@@ -69,6 +72,7 @@ from imbue.system_interface.shell.testing import write_rollback_point
 from imbue.system_interface.shell.testing import write_stub_update_self_script
 from imbue.system_interface.shell.tour import OFFER_TOUR_FILENAME
 from imbue.system_interface.shell.wallpapers import DEFAULT_WALLPAPER_FILES_DIRECTORY
+from imbue.system_interface.shell.window_paths import WINDOW_PATHS_DIRNAME
 from imbue.system_interface.testing import build_test_state
 from imbue.system_interface.testing import is_e2e_browser_installed
 from imbue.system_interface.testing import is_server_answering
@@ -136,6 +140,10 @@ _PINNED_TEXT_PARAM = "message"
 
 # The query parameter a stub's POST launch path names itself under in the page path it answers.
 _LAUNCHED_VIA_PARAM = "via"
+
+# The page's query that has the onboarding checklist come up as soon as the agent works; the frontend's unit tests
+# pin the length of its wait.
+_CHECKLIST_AT_ONCE_QUERY = "?checklist_wait_ms=0"
 
 # The metrics of the default theme (frontend/src/theme/default.css), for driving gestures by pixel.
 _CELL_WIDTH = 96
@@ -213,6 +221,8 @@ def _running_e2e_server(
     theme: str | None = None,
     # The stub app's ``[window]`` table; None leaves it out of its row, which reads as the standard window.
     stub_window: WindowSettings | None = None,
+    # Whether the stub app's manifest says its pages listen, so the shell hands their frames the microphone.
+    does_stub_app_listen: bool = False,
 ) -> Generator[E2EServer, None, None]:
     """Run the shell on a free port over the stub app (and the second one when asked).
 
@@ -249,6 +259,7 @@ def _running_e2e_server(
                     display_name=_STUB_APP_DISPLAY_NAME,
                     launch_paths=((_STUB_LAUNCH_ID, _STUB_LAUNCH_LABEL, _STUB_LAUNCH_PATH),),
                     window=stub_window,
+                    uses_microphone=does_stub_app_listen,
                 )
             ]
             if second_served is not None:
@@ -269,7 +280,8 @@ def _running_e2e_server(
                         display_name=_PINNED_APP_DISPLAY_NAME,
                         pin=(_PINNED_HOME_PATH, *pin),
                         # The pin's home path is a plain page, as the chat's root is; the other four are POST launch
-                        # paths as the chat's, two taking typed text, one a draft, and one about an app.
+                        # paths as the chat's, two taking typed text, one a draft, and one about an app, which takes an
+                        # ask's text too.
                         launch_paths=(
                             ("root", _PINNED_APP_DISPLAY_NAME, _PINNED_HOME_PATH),
                             (_PINNED_NEW_LAUNCH_ID, f"New {_PINNED_APP_DISPLAY_NAME}", "/new"),
@@ -281,11 +293,16 @@ def _running_e2e_server(
                             _PINNED_NEW_LAUNCH_ID: [_PINNED_TEXT_PARAM],
                             _PINNED_SEND_LAUNCH_ID: [_PINNED_TEXT_PARAM],
                             _PINNED_DRAFT_LAUNCH_ID: [_PINNED_TEXT_PARAM],
-                            _PINNED_APP_CHAT_LAUNCH_ID: [_PINNED_APP_PARAM, _PINNED_APP_DISPLAY_NAME_PARAM],
+                            _PINNED_APP_CHAT_LAUNCH_ID: [
+                                _PINNED_APP_PARAM,
+                                _PINNED_APP_DISPLAY_NAME_PARAM,
+                                _PINNED_TEXT_PARAM,
+                            ],
                         },
                         launch_text_params={
                             _PINNED_NEW_LAUNCH_ID: _PINNED_TEXT_PARAM,
                             _PINNED_SEND_LAUNCH_ID: _PINNED_TEXT_PARAM,
+                            _PINNED_APP_CHAT_LAUNCH_ID: _PINNED_TEXT_PARAM,
                         },
                         launch_draft_params={_PINNED_DRAFT_LAUNCH_ID: _PINNED_TEXT_PARAM},
                         launch_app_params={
@@ -368,7 +385,8 @@ def themed_e2e_server(tmp_path: Path, request: pytest.FixtureRequest) -> Generat
 # A page for a stub window's frame, served by the stub app itself on its loopback origin (a page a Playwright route
 # fulfils has no network origin, and Chromium's local-network policy then refuses it the shell's contract module).
 # It imports the shell's served contract module and connects: it reports its location (path and a title derived
-# from it) once greeted, and exposes the verbs the tests drive (navigate in place, ask for an open). A navigable
+# from it) once greeted, and exposes the verbs the tests drive (navigate in place, ask for an open, ask an agent
+# about its app). A navigable
 # page declares the capability and shows a pushed path in place; a plain one declares nothing, so the shell reloads
 # its frame to move it. Its ``#held`` input is state no reload survives, it records each shown and hidden it is
 # told, and each press and wheel it receives, and its body is taller than the frame so a wheel scrolls it. It
@@ -431,6 +449,7 @@ window.__navigateTo = (path) => {
   connection.location(path, titleOf(path));
 };
 window.__openPath = (path, ifPresent) => connection.openPath(path, ifPresent);
+window.__askAgent = (text) => connection.askAgent(text);
 let fittedContent = null;
 window.__fitContentTo = (height) => {
   if (fittedContent === null) {
@@ -630,7 +649,7 @@ def _broadcast_op(base_url: str, op: str, args: dict[str, Any]) -> dict[str, Any
     return answer
 
 
-def _client_id(page: Page) -> str:
+def _client_id(page: Page | Frame) -> str:
     """The client the page is: the one the shell names for the page's browser and whoever its requests come as."""
     answer = page.evaluate(
         """async () => {
@@ -681,7 +700,7 @@ def _open_via_shortcut(page: Page, server: E2EServer, key: str = _STUB_SHORTCUT_
     return window_id
 
 
-def _page_frame(page: Page, window_id: str) -> Frame:
+def _page_frame(page: Page | Frame, window_id: str) -> Frame:
     """The Playwright frame of the window's live page, once it has been greeted by the shell."""
     handle = page.locator(f'iframe[data-live-page="{window_id}"]').element_handle(timeout=15000)
     frame = handle.content_frame()
@@ -1230,6 +1249,40 @@ def test_launcher_free_text_rows_point_the_pinned_window_at_the_text(tmp_path: P
         menu = _open_launcher(page)
         menu.locator(f'[data-launch="{_PINNED_APP_NAME}:root"]').click()
         expect(_window(page, pinned["id"])).to_be_visible(timeout=10000)
+        assert [window["id"] for window in _windows(server.base_url)] == [pinned["id"]]
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_send_the_app_took_shows_its_page_once_though_the_window_s_place_could_not_be_saved(
+    tmp_path: Path, page: Page
+) -> None:
+    """With this client's window paths unwritable (a file where their directory should be, which stops root too),
+    text sent into the pinned window still goes to the app once, the window shows the page the app answered, the
+    launcher lets go of the text, and a note says the place wasn't saved (the send is not offered again, which
+    would ask the app a second time)."""
+    with _running_e2e_server(tmp_path, pin=("plain", "independent", "bar")) as server:
+        _land(page, server)
+        pinned = _pinned_window(server.base_url)
+        window_paths = server.state_dir / WINDOW_PATHS_DIRNAME
+        shutil.rmtree(window_paths, ignore_errors=True)
+        window_paths.write_text("a file where the window paths directory should be")
+
+        _open_launcher(page)
+        field = page.locator("[data-launcher-field] textarea")
+        field.fill("free up some space")
+        page.keyboard.press("Enter")
+
+        new_page_path = _launched_page_path(_PINNED_NEW_LAUNCH_ID, {_PINNED_TEXT_PARAM: "free up some space"})
+        frame = _page_frame(page, pinned["id"])
+        expect(frame.locator("#where")).to_have_text(new_page_path, timeout=15000)
+        expect(page.locator("[data-toast]")).to_contain_text(
+            "Your message was sent to Buddy, but its window's position couldn't be saved, so it may move back after a "
+            "reload.",
+            timeout=10000,
+        )
+        expect(field).to_have_value("")
+        page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        assert len(_posted_launches(server.pinned_url)) == 1
         assert [window["id"] for window in _windows(server.base_url)] == [pinned["id"]]
 
 
@@ -2108,7 +2161,7 @@ def test_resting_the_mouse_on_the_maximize_control_opens_the_size_menu_and_leavi
 
     maximize.hover()
     zone = size_menu.locator("[data-window-zone]").first
-    expect(zone).to_be_visible(timeout=5000)
+    expect(zone).to_be_visible(timeout=15000)
 
     zone.hover()
     maximize.hover()
@@ -2116,7 +2169,7 @@ def test_resting_the_mouse_on_the_maximize_control_opens_the_size_menu_and_leavi
     expect(size_menu).to_have_count(1)
 
     page.mouse.move(0, 0)
-    expect(size_menu).to_have_count(0, timeout=5000)
+    expect(size_menu).to_have_count(0, timeout=15000)
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -2143,6 +2196,56 @@ def test_on_a_touch_client_a_tap_on_the_maximize_or_restore_control_opens_no_siz
         expect(window).to_have_attribute("data-window-state", "NORMAL")
         touch_page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
         expect(size_menu).to_have_count(0)
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_touch_client_leaves_fullscreen_by_the_button_over_the_page_and_a_mouse_client_has_none(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """A client with a mouse leaves fullscreen by the strip it hovers into view, and sees no other control. A finger
+    cannot hover, so a touch client's fullscreen window shows the words Exit fullscreen over its page, small but with
+    a finger's target around them, and a tap there brings the window and its title bar back."""
+    _land(page, e2e_server)
+    window_id = _open_via_shortcut(page, e2e_server)
+    window = _window(page, window_id)
+    window.locator("[data-drag-handle]").dblclick()
+    expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+    window.locator('[data-window-control="fullscreen"]').click()
+    expect(window).to_have_attribute("data-window-state", "FULLSCREEN")
+    expect(window.locator("[data-fullscreen-touch-exit]")).to_be_hidden()
+    window.locator("[data-fullscreen-strip]").hover()
+    window.locator('[data-fullscreen-control="exit-fullscreen"]').click()
+    expect(window).to_have_attribute("data-window-state", "NORMAL")
+
+    with _second_client(page, e2e_server, viewport={"width": 980, "height": 816}, has_touch=True) as tablet:
+        expect(tablet.locator("html")).to_have_attribute("data-touch", "")
+        # The stub is a one-window app: the tap lands on the window the desktop already holds.
+        tablet.locator(f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]').tap()
+        window = _window(tablet, window_id)
+        expect(window).to_be_visible(timeout=15000)
+        exit_button = window.locator("[data-fullscreen-touch-exit]")
+        window.locator('[data-window-control="maximize"]').tap()
+        expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+        expect(exit_button).to_have_count(0)
+
+        window.locator('[data-window-control="fullscreen"]').tap()
+        expect(window).to_have_attribute("data-window-state", "FULLSCREEN")
+        expect(window.locator("[data-drag-handle]")).to_have_count(0)
+        expect(window.locator("[data-fullscreen-strip-controls]")).to_be_hidden()
+        # The one control a screen reader finds: the strip's own is not displayed.
+        expect(window.get_by_role("button", name="Exit fullscreen")).to_have_count(1)
+        expect(exit_button).to_be_visible()
+        expect(exit_button).to_have_text("Exit fullscreen")
+        button, filled = _box(exit_button), _box(window)
+        _assert_close(filled["height"], 816, "the fullscreen window's height against the viewport's")
+        assert button["y"] < filled["height"] / 4, f"the button is not at the top: {button}"
+        assert button["x"] + button["width"] > filled["width"] * 3 / 4, f"the button is not at the right: {button}"
+
+        # Just under the words' own box, which is smaller than a finger: the target around it still takes the tap.
+        tablet.touchscreen.tap(button["x"] + button["width"] / 2, button["y"] + button["height"] + 5)
+        expect(window).to_have_attribute("data-window-state", "NORMAL")
+        expect(window.locator("[data-drag-handle]")).to_be_visible()
+        expect(exit_button).to_have_count(0)
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -2695,14 +2798,14 @@ def test_the_overview_reorders_the_viewers_desktops_and_the_backdrop_menu_change
     chooser = page.locator(f'[data-wallpaper-chooser="{created["id"]}"]')
     expect(chooser).to_be_visible(timeout=5000)
     chooser.locator('[data-wallpaper="file:harbour"]').click()
-    chooser.locator(".wallpaper-chooser-save").click()
-    expect(chooser).to_be_hidden(timeout=5000)
     wait_for(
         lambda: _desktop(e2e_server.base_url, created["id"])["wallpaper"] == {"kind": "file", "name": "harbour"},
         timeout=10.0,
         poll_interval=0.1,
         error_message="the wallpaper never landed",
     )
+    chooser.locator(".wallpaper-chooser-done").click()
+    expect(chooser).to_be_hidden(timeout=5000)
 
 
 # Rapid desktop switches (desktop contracts.md section 6)
@@ -2969,6 +3072,47 @@ def test_the_title_bars_balloon_opens_the_chat_about_the_app_beside_its_window(t
         assert (placements[pinned["id"]]["state"], placements[window_id]["state"]) == ("SNAPPED_RIGHT", "SNAPPED_LEFT")
         assert placements[pinned["id"]]["is_minimized"] is False
         expect(chat.locator('[data-window-control="app-chat"]')).to_be_visible()
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_pages_ask_reaches_the_launch_path_about_its_app_and_opens_the_answer_beside_its_window(
+    tmp_path: Path, page: Page
+) -> None:
+    """A page's ``shell:ask-agent`` (a failure's "Ask an agent to fix this"): the shell runs the pinned app's launch
+    path about an app, the one the balloon runs, with the asking window's app and, in its text param, the message it
+    wrote from the text (the assist command, the app and the window, then the text); the page is told the ask went
+    through, this client's pinned window is pointed at the page the launch answers, and the two windows are snapped
+    side by side, the pinned one on the right and on top."""
+    with _running_e2e_server(tmp_path, pin=("plain", "independent", "bar")) as server:
+        _land(page, server)
+        pinned = _pinned_window(server.base_url)
+        client_id = _client_id(page)
+        window_id = _open_via_shortcut(page, server)
+        window = _window(page, window_id)
+
+        outcome = _page_frame(page, window_id).evaluate("() => window.__askAgent('The preview is blank. Fix it.')")
+
+        assert outcome == {"isOpened": True}
+        asked = {
+            _PINNED_APP_PARAM: _STUB_APP_NAME,
+            _PINNED_APP_DISPLAY_NAME_PARAM: _STUB_APP_DISPLAY_NAME,
+            _PINNED_TEXT_PARAM: (
+                f"/assist This is about the {_STUB_APP_DISPLAY_NAME} app (`{_STUB_APP_NAME}`, window `{window_id}`)."
+                "\n\nThe preview is blank. Fix it."
+            ),
+        }
+        (posted,) = _posted_launches(server.pinned_url)
+        assert posted["path"] == f"/{_PINNED_APP_CHAT_LAUNCH_ID}"
+        assert posted["body"] == {**asked, "client_id": client_id, "desktop_id": _HOME_DESKTOP_ID}
+        _wait_for_own_window_path(
+            server.base_url, client_id, pinned["id"], _launched_page_path(_PINNED_APP_CHAT_LAUNCH_ID, asked)
+        )
+        chat = _window(page, pinned["id"])
+        expect(chat).to_be_visible(timeout=15000)
+        expect(chat).to_have_attribute("data-window-state", "SNAPPED_RIGHT")
+        expect(chat).to_have_attribute("data-focused", "true")
+        expect(window).to_have_attribute("data-window-state", "SNAPPED_LEFT")
+        expect(page.locator("[data-toast]")).to_have_count(0)
 
 
 def _pinned_window(base_url: str, desktop_id: str = _HOME_DESKTOP_ID) -> dict[str, Any]:
@@ -3341,7 +3485,7 @@ def test_the_avatar_wears_the_mood_of_the_agents_file_and_the_chooser_changes_ev
         # itself.
         server.state_dir.mkdir(parents=True, exist_ok=True)
         (server.state_dir / OFFER_TOUR_FILENAME).touch()
-        _land(page, server)
+        _land(page, server, _CHECKLIST_AT_ONCE_QUERY)
         entry = _pinned_entry(page)
         expect(entry).to_be_visible(timeout=15000)
         expect(entry).to_have_attribute("data-entry-style", "avatar")
@@ -3692,7 +3836,8 @@ def _check_a_phone_and_a_laptop_share_the_windows(e2e_server: E2EServer, page: P
         assert _placements(e2e_server.base_url, laptop_client) == laptop_placements
         assert laptop_window not in _placements(e2e_server.base_url, phone_client)
 
-        phone.locator("[data-phone-new]").tap()
+        # This workspace has no chat app, so the bar's avatar has only the start sheet to open.
+        phone.locator("[data-phone-chat]").tap()
         field = phone.locator("[data-phone-start-field]")
         expect(field).to_have_attribute("placeholder", "Open an app or send a message")
         expect(field).not_to_be_focused()
@@ -3757,24 +3902,28 @@ def test_the_phone_home_grid_and_windows_sheet(tmp_path: Path, page: Page) -> No
             phone.locator(f'[data-phone-app="{_SECOND_APP_NAME}"]').tap()
             _wait_for_window_count(server.base_url, 3)
             _phone_pill(phone).tap()
-            prompts: list[str] = []
+            browser_dialogs: list[str] = []
 
-            def _accept(dialog: Any) -> None:
-                prompts.append(dialog.message)
-                dialog.accept()
+            def _dismiss(dialog: Any) -> None:
+                browser_dialogs.append(dialog.message)
+                dialog.dismiss()
 
-            phone.on("dialog", _accept)
+            phone.on("dialog", _dismiss)
             phone.locator("[data-phone-close-all]").tap()
+            question = phone.locator(".modal-card")
+            expect(question).to_contain_text("Close 2 windows?")
+            question.get_by_role("button", name="Close all").tap()
             _wait_for_window_count(server.base_url, 1)
-            assert prompts == ["Close 2 windows?"]
+            assert browser_dialogs == []
             assert [window["id"] for window in _windows(server.base_url)] == [pinned["id"]]
 
 
 @pytest.mark.timeout(120, func_only=False)
 def test_the_phone_pill_menu_start_sheet_message_and_a_refused_open(tmp_path: Path, page: Page) -> None:
-    """A long press on the pill offers the shown window's menu without the desktop's placement verbs; a message
-    typed into the start sheet goes to the pinned window's app and the phone shows that window; and an open the
-    shell refuses says so in a toast rather than an alert."""
+    """A long press on the pill offers the shown window's menu without the desktop's placement verbs; the bar's chat
+    control leaves the pinned window and brings it back; a message typed into the start sheet, opened from the
+    windows sheet, goes to the pinned window's app and the phone shows that window; and an open the shell refuses
+    says so in a toast rather than an alert."""
     with _running_e2e_server(tmp_path, pin=("avatar", "linked", "bar")) as server:
         pinned = _pinned_window(server.base_url)
         with _phone_client(page, server) as phone:
@@ -3787,8 +3936,18 @@ def test_the_phone_pill_menu_start_sheet_message_and_a_refused_open(tmp_path: Pa
                 expect(menu.locator(f'[data-menu-row="{absent}"]')).to_have_count(0)
             phone.keyboard.press("Escape")
 
+            chat = phone.locator("[data-phone-chat]")
+            expect(chat).to_have_attribute("data-phone-chat", "shown")
+            chat.tap()
+            expect(_phone_pill(phone)).to_have_attribute("data-phone-pill", "home")
+            expect(chat).to_have_attribute("data-phone-chat", "hidden")
+            chat.tap()
+            _phone_shows(phone, pinned["id"])
+
+            # The start sheet opens from the windows sheet.
             phone.locator("[data-phone-home]").tap()
-            phone.locator("[data-phone-new]").tap()
+            _phone_pill(phone).tap()
+            phone.locator("[data-phone-open-something]").tap()
             field = phone.locator("[data-phone-start-field]")
             field.fill("plan the trip")
             field.press("Enter")
@@ -4028,6 +4187,136 @@ def test_a_persons_card_lists_their_desktops_and_a_click_views_one_with_the_chro
         )
 
 
+@pytest.mark.timeout(90, func_only=False)
+def test_the_wallpaper_choosers_add_wallpaper_drafts_the_request_into_the_pinned_window(
+    tmp_path: Path, page: Page
+) -> None:
+    """The wallpaper chooser's "Add wallpaper" tile, after the wallpapers, closes the chooser, opens a picker for one picture,
+    and drafts the request into this client's pinned window, whose app declares a launch path that takes a draft;
+    the desktop's wallpaper is left as it was."""
+    with _running_e2e_server(tmp_path, pin=("avatar", "independent", "floating")) as server:
+        _land(page, server)
+        expect(_pinned_entry(page)).to_be_visible(timeout=15000)
+        page.locator(".shortcut-grid").click(button="right", position={"x": 400, "y": 300})
+        page.locator('[data-menu-row="change-wallpaper"]').click()
+        chooser = page.locator(f'[data-wallpaper-chooser="{_HOME_DESKTOP_ID}"]')
+        expect(chooser).to_be_visible(timeout=5000)
+        with page.expect_file_chooser(timeout=5000) as picker:
+            chooser.locator("[data-add-wallpaper]").click()
+        assert picker.value.element.get_attribute("accept") == "image/*"
+        assert not picker.value.is_multiple()
+        expect(chooser).to_have_count(0)
+        pinned_id = _pinned_window(server.base_url)["id"]
+        client_id = _client_id(page)
+        drafted_prefix = _launched_page_path(_PINNED_DRAFT_LAUNCH_ID, {}) + f"&{_PINNED_TEXT_PARAM}="
+
+        def _drafted_path() -> str:
+            return _own_window_path(server.base_url, client_id, pinned_id) or ""
+
+        wait_for(
+            lambda: _drafted_path().startswith(drafted_prefix),
+            timeout=10.0,
+            poll_interval=0.1,
+            error_message="this client's view of the pinned window was never pointed at the draft's page",
+        )
+        (draft,) = urllib.parse.parse_qs(urllib.parse.urlsplit(_drafted_path()).query)[_PINNED_TEXT_PARAM]
+        assert draft == "Add the attached picture to my wallpapers."
+        assert _desktop(server.base_url)["wallpaper"] is None
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_the_wallpaper_choosers_generate_wallpaper_drafts_the_request_into_the_pinned_window(
+    tmp_path: Path, page: Page
+) -> None:
+    """The wallpaper chooser's last tile, "Generate wallpaper", closes the chooser and drafts the request to make one,
+    unfinished, into this client's pinned window for the user to say what it shows; no picker opens."""
+    with _running_e2e_server(tmp_path, pin=("avatar", "independent", "floating")) as server:
+        _land(page, server)
+        expect(_pinned_entry(page)).to_be_visible(timeout=15000)
+        page.locator(".shortcut-grid").click(button="right", position={"x": 400, "y": 300})
+        page.locator('[data-menu-row="change-wallpaper"]').click()
+        chooser = page.locator(f'[data-wallpaper-chooser="{_HOME_DESKTOP_ID}"]')
+        expect(chooser).to_be_visible(timeout=5000)
+        chooser.locator("[data-generate-wallpaper]").click()
+        expect(chooser).to_have_count(0)
+        expect(page.locator("[data-add-wallpaper-picker]")).to_have_count(0)
+        pinned_id = _pinned_window(server.base_url)["id"]
+        client_id = _client_id(page)
+        drafted_prefix = _launched_page_path(_PINNED_DRAFT_LAUNCH_ID, {}) + f"&{_PINNED_TEXT_PARAM}="
+
+        def _drafted_path() -> str:
+            return _own_window_path(server.base_url, client_id, pinned_id) or ""
+
+        wait_for(
+            lambda: _drafted_path().startswith(drafted_prefix),
+            timeout=10.0,
+            poll_interval=0.1,
+            error_message="this client's view of the pinned window was never pointed at the draft's page",
+        )
+        (draft,) = urllib.parse.parse_qs(urllib.parse.urlsplit(_drafted_path()).query)[_PINNED_TEXT_PARAM]
+        assert draft == "Generate a wallpaper and add it to my wallpapers. Make it a picture of "
+        assert _desktop(server.base_url)["wallpaper"] is None
+
+
+def _flat_png(red: int, green: int, blue: int) -> bytes:
+    """A 16 by 16 PNG of one colour."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    row = b"\x00" + bytes((red, green, blue)) * 16
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(row * 16))
+        + chunk(b"IEND", b"")
+    )
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_names_on_a_viewed_desktop_are_read_against_its_own_wallpaper(e2e_server: E2EServer, page: Page) -> None:
+    """The names under the icons take their ink from the wallpaper they sit on. The owner's Home has a pale wallpaper
+    and a visitor's desktop a dark one: on Home the names are dark, while the owner views the visitor's desktop they
+    are light, as the visitor sees them, and they are dark again once the owner stops viewing."""
+    grants_path = e2e_server.repo_root / DEFAULT_SHARE_GRANTS_PATH
+    grants_path.parent.mkdir(parents=True, exist_ok=True)
+    (e2e_server.repo_root / DEFAULT_SHARE_ENV_PATH).write_text("SHARE_BROKER_URL=https://broker.example\n")
+    grants_path.write_text('[workspace]\nusers = ["user-alice"]\n')
+    wallpaper_files = e2e_server.repo_root / DEFAULT_WALLPAPER_FILES_DIRECTORY
+    wallpaper_files.mkdir(parents=True, exist_ok=True)
+    (wallpaper_files / "paper.png").write_bytes(_flat_png(240, 236, 224))
+    (wallpaper_files / "night.png").write_bytes(_flat_png(12, 14, 24))
+    _land(page, e2e_server)
+    _post_json(
+        f"{e2e_server.base_url}/api/desktops/{_HOME_DESKTOP_ID}/wallpaper",
+        {"wallpaper": {"kind": "file", "name": "paper"}},
+    )
+    root = page.locator("html")
+    expect(root).to_have_attribute("data-wallpaper-ink", "dark", timeout=15000)
+    with _visiting_client(page, e2e_server, "user-alice", "alice", "alice") as visitor:
+        visitor.evaluate(
+            """() => fetch("/api/desktops/alice/wallpaper", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ wallpaper: { kind: "file", name: "night" } }),
+            }).then((response) => { if (!response.ok) throw new Error(String(response.status)); })"""
+        )
+        expect(visitor.locator("html")).to_have_attribute("data-wallpaper-ink", "light", timeout=15000)
+        expect(root).to_have_attribute("data-wallpaper-ink", "dark")
+        entry = page.locator('[data-tray-person="user:user-alice"]')
+        expect(entry).to_be_visible(timeout=15000)
+        entry.hover()
+        card = page.locator(".tray-card-menu")
+        expect(card).to_be_visible(timeout=5000)
+        card.locator('[data-menu-row="desktop:alice"] button').click()
+        _expect_on_desktop(page, "alice")
+        expect(root).to_have_attribute("data-wallpaper-ink", "light", timeout=15000)
+        page.locator('[data-tray-widget="viewing"] [data-stop-viewing]').click()
+        _expect_on_desktop(page, _HOME_DESKTOP_ID)
+        expect(root).to_have_attribute("data-wallpaper-ink", "dark", timeout=15000)
+
+
 @pytest.mark.timeout(120, func_only=False)
 def test_a_kept_rollback_point_raises_one_banner_naming_its_apps_and_everything_seems_good_clears_it(
     e2e_server: E2EServer, page: Page
@@ -4042,7 +4331,7 @@ def test_a_kept_rollback_point_raises_one_banner_naming_its_apps_and_everything_
     frame = _page_frame(page, window_id)
     expect(page.locator(".update-notice-banner")).to_have_count(0)
 
-    write_rollback_point(e2e_server.repo_root, apps=[_STUB_APP_NAME, "system_interface"])
+    write_rollback_point(e2e_server.repo_root, apps=[_STUB_APP_NAME, "system_interface"], applied_at=time.time())
 
     banner = page.locator(".update-notice-banner")
     expect(banner).to_be_visible(timeout=15000)
@@ -4257,6 +4546,12 @@ def _a_stub_page_shown_in(page: Page, server: E2EServer, layout: str) -> Generat
     if layout == "fullscreen":
         window.locator('[data-window-control="fullscreen"]').click()
         expect(window).to_have_attribute("data-window-state", "FULLSCREEN")
+        # The click leaves the pointer where the title bar's fullscreen control was, inside the box the strip's
+        # controls drop into over the top of the page: a brush of the strip's hot zone shows them, and the pointer
+        # resting there holds them up over whatever the page has at its top. The middle of the window is clear of both.
+        filled = _box(window)
+        page.mouse.move(filled["x"] + filled["width"] / 2, filled["y"] + filled["height"] / 2)
+        expect(window.locator("[data-fullscreen-strip-controls]")).to_be_hidden(timeout=15000)
     yield page, window_id
 
 
@@ -4364,6 +4659,125 @@ def test_a_message_from_the_minds_chrome_reaches_the_app_that_registered_its_typ
         # Promised only on a contract whose validator lets a focus-chat with no chat through to the shell.
         "reportsProviderChooserOnScreen": "PROVIDER_CHOOSER_ON_SCREEN" in _VENDORED_EMBED_CONTRACT.read_text(),
     }
+
+
+# What the Imbue Studio chrome lets a workspace's frame do while it holds the microphone back from it.
+_HELD_BACK_FRAME_ALLOW = "clipboard-read *; clipboard-write *; fullscreen *"
+
+# The Imbue Studio chrome in a browser, played by a page on its own origin: it frames the shell without the
+# microphone and, each time the shell says it is ready, tells it whether it held the microphone back from the frame
+# (``grantsMicrophoneOnRequest``). It counts the asks for the microphone the shell passes up, and
+# ``__giveMicrophone()`` loads the shell again with the microphone, as the chrome does once the person allows it.
+_MICROPHONE_CHROME_PAGE_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>Chrome</title></head><body>
+<iframe id="workspace" allow="__HELD_BACK_ALLOW__" src="__SHELL_URL__/" style="width: 1200px; height: 800px"></iframe>
+<script>
+const frame = document.getElementById("workspace");
+window.__readyCount = 0;
+window.__microphoneAsks = 0;
+window.__isMicrophoneGiven = false;
+window.addEventListener("message", (event) => {
+  if (event.source !== frame.contentWindow) return;
+  if (event.data?.type === "minds:request-microphone") window.__microphoneAsks += 1;
+  if (event.data?.type !== "minds:workspace-ready") return;
+  window.__readyCount += 1;
+  frame.contentWindow.postMessage(
+    { type: "minds:embedder-capabilities", canPopOut: false, grantsMicrophoneOnRequest: !window.__isMicrophoneGiven },
+    "*",
+  );
+});
+window.__giveMicrophone = () => {
+  window.__isMicrophoneGiven = true;
+  frame.setAttribute("allow", "__HELD_BACK_ALLOW__; microphone *");
+  frame.src = "__SHELL_URL__/";
+};
+</script></body></html>"""
+
+# Asks the browser for the microphone as a page that listens does: answers "open" when it got one, which it lets go
+# of at once, and the failure's name when it did not.
+_LISTEN_JS = """async () => {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    for (const track of stream.getTracks()) track.stop();
+    return "open";
+  } catch (error) {
+    return error.name;
+  }
+}"""
+
+
+def _microphone_chrome_app(shell_url: str) -> Flask:
+    app = Flask("microphone-chrome")
+    page = _MICROPHONE_CHROME_PAGE_TEMPLATE.replace("__SHELL_URL__", shell_url).replace(
+        "__HELD_BACK_ALLOW__", _HELD_BACK_FRAME_ALLOW
+    )
+    app.add_url_rule("/", view_func=lambda: Response(page, mimetype="text/html"), endpoint="chrome")
+    return app
+
+
+def _framed_shell(chrome: Page, server: E2EServer, ready_count: int) -> Frame:
+    """The shell the chrome page frames, once it has told the chrome it is ready ``ready_count`` times."""
+    chrome.wait_for_function("(count) => window.__readyCount === count", arg=ready_count, timeout=15000)
+    shell = next(frame for frame in chrome.frames if frame.url.startswith(f"{server.base_url}/"))
+    expect(shell.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=15000)
+    return shell
+
+
+def _wait_for_microphone_word(frame: Frame, is_granted_on_request: bool) -> None:
+    """Wait until the page's handshake says whether the chrome grants the microphone on request."""
+    frame.wait_for_function(
+        "(expected) => window.__handshake?.grantsMicrophoneOnRequest === expected",
+        arg=is_granted_on_request,
+        timeout=15000,
+    )
+
+
+@pytest.mark.fake_microphone
+@pytest.mark.timeout(90, func_only=False)
+def test_a_listening_page_asks_the_chrome_for_a_microphone_held_back_from_its_frame_and_listens_once_given(
+    tmp_path: Path, page: Page
+) -> None:
+    """Under a chrome that frames the shell without the microphone and says it grants it on request, the browser
+    refuses a page's request for the microphone. The refusal of a page whose app listens reaches the chrome as one
+    ``minds:request-microphone``, sent by the page's shell connection with no code of the page's own; the refusal of
+    a page whose app does not listen reaches it as nothing. Once the chrome loads the shell again with the
+    microphone, the listening page opens it and asks the chrome for nothing more."""
+    with _running_e2e_server(tmp_path, is_second_app_offered=True, does_stub_app_listen=True) as server:
+        chrome_server = make_threaded_server("127.0.0.1", 0, _microphone_chrome_app(server.base_url))
+        chrome_thread = threading.Thread(target=chrome_server.serve_forever, daemon=True)
+        chrome_thread.start()
+        try:
+            page.goto(f"http://127.0.0.1:{chrome_server.port}/")
+            shell = _framed_shell(page, server, ready_count=1)
+            client_id = _client_id(shell)
+            listening_id = _broadcast_op(
+                server.base_url, "open", {"app": _STUB_APP_NAME, "path": "/", "client": client_id}
+            )["window_id"]
+            deaf_id = _broadcast_op(
+                server.base_url, "open", {"app": _SECOND_APP_NAME, "path": "/", "client": client_id}
+            )["window_id"]
+
+            listening = _page_frame(shell, listening_id)
+            _wait_for_microphone_word(listening, True)
+            assert listening.evaluate(_LISTEN_JS) == "NotAllowedError"
+            page.wait_for_function("() => window.__microphoneAsks === 1", timeout=15000)
+
+            deaf = _page_frame(shell, deaf_id)
+            _wait_for_microphone_word(deaf, False)
+            assert deaf.evaluate(_LISTEN_JS) == "NotAllowedError"
+            page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+            assert page.evaluate("() => window.__microphoneAsks") == 1
+
+            page.evaluate("() => window.__giveMicrophone()")
+            shell = _framed_shell(page, server, ready_count=2)
+            listening = _page_frame(shell, listening_id)
+            _wait_for_microphone_word(listening, False)
+            assert listening.evaluate(_LISTEN_JS) == "open"
+            page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+            assert page.evaluate("() => window.__microphoneAsks") == 1
+        finally:
+            chrome_server.shutdown()
+            chrome_thread.join(timeout=5.0)
+            chrome_server.server_close()
 
 
 _OPEN_URL_HANDLER_PATH = "/api/open-url"

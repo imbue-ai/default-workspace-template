@@ -85,6 +85,10 @@ describe("ShortcutIcon", () => {
     expect(icon.style.left).toBe("112px");
     expect(icon.style.top).toBe("240px");
     expect(icon.querySelector(".shortcut-label")?.textContent).toBe("Docs");
+    // The control role's face at bold, where title bars and taskbar entries keep the role's medium.
+    const name = icon.querySelector(".shortcut-label > span")?.className;
+    expect(name).toContain("type-control");
+    expect(name).toContain("[--text-control--font-weight:var(--font-weight-bold)]");
   });
 
   it("selects on a click, runs on a double click, Enter, or Space, and asks for its menu on a right click", () => {
@@ -115,7 +119,16 @@ describe("ShortcutIcon", () => {
   });
 
   it("marks selection, and slides between cells only while a drag is making room and it is not in the hand", () => {
-    expect(render({ isSelected: true }).getAttribute("aria-pressed")).toBe("true");
+    const selected = render({ isSelected: true });
+    expect(selected.getAttribute("aria-pressed")).toBe("true");
+    // Selected is a veil around the tile in place of its shadow, and the same veil
+    // behind the name, which casts nothing.
+    expect(selected.querySelector(".shortcut-icon")?.className).toContain("ring-(--desk-shortcut-selected-veil)");
+    expect(selected.querySelector(".shortcut-icon")?.className).not.toContain("shadow-(--desk-icon-shadow)");
+    expect(selected.querySelector(".shortcut-label")?.className).not.toContain("--desk-shortcut-label-shadow");
+    expect(selected.querySelector(".shortcut-label > span")?.className).toContain(
+      "bg-(--desk-shortcut-selected-veil)",
+    );
     unmountViews();
     // No drag: a cell change is the grid being re-fitted, which the icons take without sliding.
     expect(render().className).not.toContain("motion-safe:transition-[left,top]");

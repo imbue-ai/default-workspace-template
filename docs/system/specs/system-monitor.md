@@ -63,16 +63,18 @@ Facts this design builds on, as of `main` at `2cf9763de7` (2026-10-20).
 The policy lives in `oom_priority.resource_sampler`, stdlib-only like the rest of the package; the program is the loop and the logging.
 Its band is its own (`resource_sampler`), one past the app's (`system-monitor`), so it is the first built-in service shed: a shed sampler costs a gap in the graphs until supervisord restarts it, and it holds almost no memory.
 
-Every `SAMPLE_INTERVAL_SECONDS` (5) the program takes one sample, updates its rings, rewrites the recent file, appends a minute line when a minute has closed, and steps the stretch state machine.
+Every `SAMPLE_INTERVAL_SECONDS` (5) the program takes one sample, raises every Chromium below the browser band into it, updates its rings, rewrites the recent file, appends a minute line when a minute has closed, and steps the stretch state machine.
 It waits on a `threading.Event` between samples, never `time.sleep`, and logs only when its state changes (the first sample, a stretch opening or closing, a read that starts failing or recovers).
 
 ### 3.2 One sample
 
 - List `/proc`'s numeric entries and read each one's `stat`.
-  Parse after the last `)`: field 1 is the parent pid, fields 11 to 14 are `utime`, `stime`, `cutime`, `cstime` in clock ticks.
+  Parse after the last `)`: field 1 is the parent pid, fields 11 to 14 are `utime`, `stime`, `cutime`, `cstime` in clock ticks; the command name is what lies between the first `(` and the last `)`.
   An entry that cannot be read (it exited mid-walk, or is not ours) is skipped.
 - `ticks(pid) = utime + stime + cutime + cstime`.
-  The sample keeps `{pid: (ticks, ppid)}`.
+  The sample keeps `{pid: (ticks, ppid, name)}`.
+- The names go to `oom_priority.bands.raise_chromium_into_browser_band`, the one write the round makes: every Chromium process below the browser band's floor is remapped into it, whoever launched it, so a browser an agent or a test drives sits less protected than the chats (`system/services/oom_priority/README.md`, "The Chromium exception").
+  It is raise-only, so a later round writes nothing more.
 - Busy ticks since the previous sample are `sum(ticks now) - sum(ticks before)`, clamped at 0.
   A new process contributes its whole counter (it started after the previous sample); a gone process's last counter is dropped while its parent's child counters now carry it in full; a process that started and exited inside the interval is carried by its parent alone.
 - Usage is `busy_ticks / (CLK_TCK * elapsed_seconds * cores)`, clamped to `[0, 1]`, with `CLK_TCK` from `os.sysconf("SC_CLK_TCK")` and `elapsed_seconds` the wall time since the previous sample.
@@ -193,7 +195,7 @@ Memory: the 10-minute ring (120 samples) and the per-pid dictionaries, under 100
 | `GET /api/history?span=1h\|24h` | both histories over the span from `history.jsonl`: 1-minute points for an hour, 5-minute means for a day |
 | `GET /api/disk` | the disk's figures, the backups summary, and the last on-demand breakdown with its state |
 | `POST /api/disk/scan` | starts a breakdown unless one is running; answers the state |
-| `POST /api/stop` | stops what one Stop button names (section 4.6): a chat's agent, a chat's code helpers, or one of the user's apps; 400 for a body that names nothing, else the refusal's status and reason |
+| `POST /api/stop` | stops what one Stop button names (section 4.6): a chat's agent, a worker, a chat's code helpers or its tests and checks, an app's program, or a browser; 409 with `needs_force` for something in use not forced, 400 for a body that names nothing, else the refusal's status and reason |
 | `GET /_static/<basename>`, `/health`, `/api/schema` | as today |
 
 Moving between views is a real navigation (`location.href`), so the shell's handshake reports the new path and a reopened window lands on the same view.
@@ -213,7 +215,7 @@ Moving between views is a real navigation (`location.href`), so the shell's hand
 - Where the kernel reports `smaps_rollup`, a group's memory is its programs' anonymous memory (what they made for themselves, which stopping them frees; the file pages they map are cache the kernel drops under pressure and the guard's own figure of what is in use leaves out), the Shared row is the shared memory segments programs map (the sum of `Pss_Shmem`), and the System row is the rest, so the rows add up to the memory in use.
   Under gVisor, which has no `smaps_rollup` and reports every page as private (`Pss` equals `Rss`), the same figures come from `smaps`: each process's `Anonymous` lines, and each shared memory segment (a memfd, a `/dev/shm` file, a System V segment) counted once, at the largest resident size any process that maps it reports (each one's covers only the pages it touched). A whole-workspace pass reads about 260 processes' `smaps` in about 0.6 s there (measured 2026-11-25 on a loaded production workspace).
   Where neither file can be read (resident sizes shrunk by one factor) a System row holds whatever the programs do not account for, so both modes have the same rows.
-- Every `UsageItem` carries `stop`, the target of its Stop button (section 4.6): the chat's id, the agent id whose code helpers, or the app's program; null for a chat's tests and checks, a browser and the workspace's own programs, which cannot be stopped from here.
+- Every `UsageItem` carries `stop`, the target of its Stop button (section 4.6): the chat's id, the worker's agent name, the agent id whose code helpers or tests and checks, the app's program (a built-in app the workspace may quit included), or the browser's name; null for the workspace's other programs, which cannot be stopped from here.
 - `events`: stops (as today's `stops`, kept for the memory view) and the stretches of the last 24 hours from the sampler's events file, each with `at`, `kind` (`stop` or `busy`), `what` in plain words, and for a stretch its `duration_seconds` and `top` with agent ids resolved to chat names.
 
 The approximate-usage mode (`usage_mode`), used only where no process's own memory can be read, applies to memory only; CPU shares are exact where the sampler's file is fresh.
@@ -269,13 +271,14 @@ The link opens `system/services/host_backup/README.md` in Files through the app 
 
 ### 4.6 Stop actions
 
-Every item a chat, a chat's code helpers or one of the user's apps owns ends in a Stop button (an "×", shown while the pointer is over the row, and always where there is no pointer to hover with). Clicking it turns the cell into a question ("Stop this chat? Its next message starts it again." / "Quit this app? Opening it starts it again.") with the action and Cancel; the action posts `{kind, id}` to `POST /api/stop` and the next refresh shows the row gone, or the refusal in the cell until the row is next rebuilt. The route (`actions`) does one of:
+Every item a chat, a worker, a chat's code helpers or tests and checks, an app the workspace may quit or a browser owns ends in a Stop button (an "×", shown while the pointer is over the row, and always where there is no pointer to hover with). A worker is an agent another chat launched (its record carries `agent_created=true`); it sits under Chats like a chat. Each browser on the Screen is its own Workspace item, "Browser", or "Browser (<name>)" when there are several. Clicking the button turns the cell into a question ("Stop this chat? Its next message starts it again." / "Quit this app? Its windows close, and opening it starts it again.") with the action and Cancel; the action posts `{kind, id}` to `POST /api/stop` and the next refresh shows the row gone, or the refusal in the cell until the row is next rebuilt. The route hands `{kind, id, force}` to `oom_priority.stopping`, which the workspace memory command's `stop` shares, and relays its refusal with its status. Its rule decides from the owners' facts when the stop runs: something in use (a chat or worker the chat app reports busy, a test or check, the Screen or its browser while an agent drives the Screen) answers 409 with `needs_force` and what it is doing, and the cell asks again ("<what it is doing>. Stop it anyway?"), whose answer posts the stop with `force`; the main chat, the services agent and a room's reader answer 403 even forced.
 
-- `chat`: `POST /api/chats/<id>/stop` on the chat app (its URL from the app registry), the reversible `mngr stop` the chat's own Stop runs; the chat app's refusal (converging, unknown) is relayed with its status.
-- `code-helpers`: `SIGTERM` to every process of the code helpers (the language servers) the chat's agent started, found by a fresh walk of `/proc` through the same owner walk as the breakdown (`oom_priority.processes.place`); 404 when it has none.
-- `app`: supervisord's `stopProcess` over its socket (`supervisord_client.rpc.stop_program`), only for a program the registry lists in the user band; anything else is 403. The shell starts the app again when a window opens it.
+- `chat`, `worker`: SIGKILL to the agent's main processes (the agent-pid registry, else its claude by command line) and everything under them, and a `memory_stop` line in the shed ledger; 404 when it runs none. The stop its owner records costs memory of its own, so it waits for `workspace_memory.py cleanup` (run by the `free-workspace-memory` skill and the Caretaker's nightly check): the chat app's `POST /api/chats/<id>/stop` for a chat, `create_worker.py stop --no-recursive --name <name>` for a worker, whose archive tells its lead it was stopped on purpose.
+- `code-helpers`, `checks`: `SIGTERM` to every process of the code helpers (the language servers), or of the tests and checks, the chat's agent started, found by a fresh walk of `/proc` through the same owner walk as the breakdown (`oom_priority.processes.place`); 404 when it has none.
+- `app`: the shell's `POST /api/apps/<name>/quit` for each registered app the program runs, only for a program an app the workspace may stop runs on (`oom_priority.app_registry.is_stoppable_app`, the rule the memory command's listing uses: not critical, not internal, and not sharing a critical app's program), whether the user built it or it is built in such as Files; anything else is 403. Such a built-in app is a Workspace item with a Quit button of its own. Quitting closes the app's windows and stops the program: a window left open would wake the parked app on its next request. Opening the app starts it again.
+- `browser`: the Screen service's `POST /browsers/<name>/stop`, which ends its Chromium and keeps its tabs for the next start.
 
-The workspace's own programs carry no target: nothing on the page can stop the chat app, the desktop, or a service.
+The workspace's other programs carry no target: nothing on the page can stop the chat app, the desktop, or a service.
 
 ### 4.7 Startup and failure
 
@@ -295,10 +298,10 @@ The workspace's own programs carry no target: nothing on the page can stop the c
 
 ## 6. Tests
 
-- `oom_priority/resource_sampler_test.py`: the stat parser; the busy-ticks sum over a fake `/proc` with a new, a gone and a reaped process; usage and per-pid shares with a fake clock and tick rate; cores from `cpu.max`, `max`, and no file; the recent file written and read back; the minute lines and the rewrite past two days; the stretch state machine (open after 60 s, not after 55 s, close with hysteresis, the 2-minute minimum, attribution with a root that exits mid-stretch); memory rolled up to its roots, largest first; the memory stretch (open after a minute at 85%, the opening event written at once, held through 82%, a dip under 80% it climbed back from counted in its figures, closed with the holders from its peak); the sampler's holders every ten minutes and a memory stretch's opening event over a fake `/proc`.
+- `oom_priority/resource_sampler_test.py`: the stat parser; the busy-ticks sum over a fake `/proc` with a new, a gone and a reaped process; usage and per-pid shares with a fake clock and tick rate; cores from `cpu.max`, `max`, and no file; the recent file written and read back; the minute lines and the rewrite past two days; the stretch state machine (open after 60 s, not after 55 s, close with hysteresis, the 2-minute minimum, attribution with a root that exits mid-stretch); memory rolled up to its roots, largest first; the memory stretch (open after a minute at 85%, the opening event written at once, held through 82%, a dip under 80% it climbed back from counted in its figures, closed with the holders from its peak); the sampler's holders every ten minutes and a memory stretch's opening event over a fake `/proc`; every round handing each process's command name to the browser band's raise.
 - `oom_priority/bin/resource_sampler_test.py`: one `--once` round under a bare `python3` against a fake `/proc`, writing the recent file.
 - `oom_priority/meminfo_test.py`: the reader's cases, moved from the app's `memory_test.py`.
-- The app: `cpu_test.py` (recent file, history spans and downsampling, stretch events into plain words), `disk_test.py` (the buckets over a temporary tree, a missing bucket, the scan state), `backups_test.py` (each state from a written events file), `usage_test.py` (CPU shares rolled up by group, the System row's remainder, the stop targets), `actions_test.py` (a stand-in chat app, a real process to signal, a fake supervisord socket), and `runner_test.py` for the routes and the API document; a chat's code helpers and tests by pid are `oom_priority`'s `processes_test.py`.
+- The app: `cpu_test.py` (recent file, history spans and downsampling, stretch events into plain words), `disk_test.py` (the buckets over a temporary tree, a missing bucket, the scan state), `backups_test.py` (each state from a written events file), `usage_test.py` (CPU shares rolled up by group, the System row's remainder, the stop targets), and `runner_test.py` for the routes, the API document, and a stop through a stand-in chat app; the stops themselves are `oom_priority`'s `stopping_test.py`, and a chat's code helpers and tests by pid its `processes_test.py`.
 - `system/test_app_manifests.py` and `test_supervisord_layout.py` as they are, with the new program.
 
 ## 7. Later

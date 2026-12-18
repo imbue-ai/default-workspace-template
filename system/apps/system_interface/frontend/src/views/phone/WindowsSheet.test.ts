@@ -7,10 +7,12 @@ import "../../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { STANDARD_WINDOW_SETTINGS } from "../../model/records";
 import { INITIAL_AVATAR_STATE } from "../../reducers/desktopState";
 import type { PhoneWindowRow } from "../../reducers/phone";
 import { appRecord, windowRecord } from "../../testing/records";
 import { WINDOW_SEARCH_THRESHOLD, WindowsSheet } from "./WindowsSheet";
+import { shownText } from "../../testing/shownText";
 
 afterEach(unmountViews);
 
@@ -29,6 +31,7 @@ function mountSheet(
   query: string,
   onShow: (windowId: string) => void,
   shownWindowId: string | null = null,
+  onOpenSomething: () => void = () => undefined,
 ): Element {
   return mountView(() =>
     m(WindowsSheet, {
@@ -41,6 +44,7 @@ function mountSheet(
       onClose: () => undefined,
       onMenu: () => undefined,
       onCloseAll: () => undefined,
+      onOpenSomething,
       onDismiss: () => undefined,
     }),
   );
@@ -79,6 +83,21 @@ describe("a windows-sheet row from the keyboard", () => {
   });
 });
 
+describe("the windows sheet's row icon", () => {
+  it("is a preview frame's outline for a preview window, and the app's own glyph otherwise", () => {
+    const sketch = appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "preview" } });
+    const root = mountSheet([{ ...rows(1)[0], app: sketch, title: "Sketch: Inbox" }, rows(2)[1]], "", () => undefined);
+    const outlined = (id: string) =>
+      root.querySelector(`[data-phone-window-row="${id}"]`)?.querySelector("[data-preview-outline]") ?? null;
+    expect(outlined("win-0")).not.toBeNull();
+    expect(outlined("win-1")).toBeNull();
+    // Beside the outline the row shows the name alone; the kind is still read out.
+    const row = root.querySelector('[data-phone-window-row="win-0"]');
+    expect(shownText(row)).toBe("Inbox");
+    expect(row?.textContent).toContain("Sketch: Inbox");
+  });
+});
+
 describe("the windows sheet's row for the window on screen", () => {
   it("is the current row: marked for assistive tech and on the selected fill, and no other row is", () => {
     const root = mountSheet(rows(2), "", () => undefined, "win-1");
@@ -88,5 +107,22 @@ describe("the windows sheet's row for the window on screen", () => {
     expect(shown?.classList.contains("bg-surface-selected")).toBe(true);
     expect(other?.hasAttribute("aria-current")).toBe(false);
     expect(other?.classList.contains("bg-surface-selected")).toBe(false);
+  });
+});
+
+describe("the windows sheet's way to the start sheet", () => {
+  it("leads the list with a row that opens it", () => {
+    const onOpenSomething = vi.fn();
+    const root = mountSheet(rows(2), "", () => undefined, null, onOpenSomething);
+
+    const row = root.querySelector<HTMLElement>("[data-phone-open-something]");
+    expect(row?.textContent).toBe("Open something");
+    // Ahead of the windows, and not one of them: it is neither listed nor filtered with them.
+    expect(row?.compareDocumentPosition(root.querySelector("[data-phone-window-row]") as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(row?.hasAttribute("data-phone-window-row")).toBe(false);
+    row?.click();
+    expect(onOpenSomething).toHaveBeenCalledOnce();
   });
 });

@@ -36,6 +36,8 @@ from pydantic import Field
 from app_manifest.errors import ScopeComputationError
 from app_manifest.errors import SuiteSelectionError
 from app_manifest.manifest import app_package_directory
+from app_manifest.npm_workspace import NPM_ROOT
+from app_manifest.npm_workspace import NPM_ROOT_MANIFEST
 from app_manifest.primitives import RepoRelativePath
 from app_manifest.primitives import is_path_covered_by
 from app_manifest.registry import SHELL_MODULE_PATHS
@@ -52,8 +54,6 @@ from app_manifest.scope import match_referencing_manifests
 from app_manifest.scope import read_file_at_revision
 from app_manifest.scope import resolve_commit
 from app_manifest.workspace_graph import LockfileChange
-from app_manifest.workspace_graph import NPM_ROOT
-from app_manifest.workspace_graph import NPM_ROOT_MANIFEST
 from app_manifest.workspace_graph import NpmPackage
 from app_manifest.workspace_graph import PythonMember
 from app_manifest.workspace_graph import ROOT_DIRECTORY
@@ -191,7 +191,6 @@ class MarkerScope(LowerCaseStrEnum):
 class SuiteKind(LowerCaseStrEnum):
     """What a selected command does."""
 
-    FRONTEND_INSTALL = auto()
     FRONTEND_BUILD = auto()
     FRONTEND_CHECK = auto()
     PACKAGE_SYNC = auto()
@@ -1087,13 +1086,14 @@ def _frontend_commands(
     browser_reasons: tuple[SelectionReason, ...],
 ) -> list[SuiteCommand]:
     """The install and build every frontend check and browser test needs, then each check
-    over every selected package at once."""
+    over every selected package at once. The install and build run only as far as they are out
+    of date (``app-manifest ensure-frontends``), so a later selection over the same tree, a
+    catch-up's say, repeats neither."""
     if not requests and not browser_reasons:
         return []
     reasons = _unique_reasons(requests) or browser_reasons
     commands = [
-        _command(SuiteKind.FRONTEND_INSTALL, NPM_ROOT, ("npm", "ci"), reasons),
-        _command(SuiteKind.FRONTEND_BUILD, NPM_ROOT, ("npm", "run", _NPM_BUILD_SCRIPT), reasons),
+        _command(SuiteKind.FRONTEND_BUILD, ROOT_DIRECTORY, (*_UV_RUN, "app-manifest", "ensure-frontends"), reasons),
     ]
     package_by_directory = {str(package.directory): package for package in layout.npm_packages}
     directories = sorted({request.package_directory for request in requests})

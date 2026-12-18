@@ -2058,6 +2058,23 @@ def seed_failed_chat(
     return proto
 
 
+def seed_creating_chat(
+    agent_manager: AgentManager, chat_id: ChatId, name: str, labels: Mapping[str, str] | None = None
+) -> ProvisionalChat:
+    """Plant a provisional chat whose create is still running, as the manager holds one from the moment a create is
+    accepted until its agent is listed."""
+    proto = ProvisionalChat(
+        chat_id=chat_id,
+        name=name,
+        account_id="acct-1",
+        labels=dict(labels or {}),
+        phase=ProvisionalChatPhase.CREATING,
+    )
+    with agent_manager._lock:
+        agent_manager._provisional_chats[chat_id] = proto
+    return proto
+
+
 def get_json(url: str) -> Any:
     """GET ``url`` and decode its JSON body, for assertions against a served app's API."""
     with urllib.request.urlopen(url, timeout=5) as response:
@@ -2165,7 +2182,9 @@ def _write_fake_binaries(tmp_path: Path) -> Path:
     # A create takes a beat, so a page opened on a chat being created is seen in that phase;
     # ``FAKE_MNGR_CREATE_RELEASE_FILE`` in the environment holds it until that file exists, and
     # ``FAKE_MNGR_CREATE_EXIT_CODE`` makes it fail with that status. With ``FAKE_MNGR_CLAUDE_CONFIG_DIR`` set, the
-    # agent a create makes gets a Claude session holding the create's message.
+    # agent a create makes gets a Claude session holding the create's message. One that succeeds leaves the new
+    # agent's state dir under the host dir, as mngr does, so the chat tracks the agent's activity from its first
+    # listing.
     session_writer = fake_bin_dir / "write_claude_session.py"
     session_writer.write_text(_CLAUDE_SESSION_WRITER)
     writes_session = f'"{sys.executable}" -I "{session_writer}" "$@"'
@@ -2175,7 +2194,9 @@ def _write_fake_binaries(tmp_path: Path) -> Path:
         'while [ ! -e "$FAKE_MNGR_CREATE_RELEASE_FILE" ]; do sleep 0.1; done; fi; '
         f'if [ -n "${FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV}" ]; then {writes_session}; fi; '
         'echo "create failed on purpose" >&2; '
-        'exit "${FAKE_MNGR_CREATE_EXIT_CODE:-0}" ;; esac\nexit 0\n'
+        'if [ "${FAKE_MNGR_CREATE_EXIT_CODE:-0}" -ne 0 ]; then exit "$FAKE_MNGR_CREATE_EXIT_CODE"; fi; '
+        'while [ $# -gt 0 ]; do if [ "$1" = "--id" ]; then mkdir -p "$MNGR_HOST_DIR/agents/$2"; fi; shift; done; '
+        "exit 0 ;; esac\nexit 0\n"
     )
     fake_mngr.chmod(0o755)
     return fake_bin_dir
@@ -2244,7 +2265,7 @@ def running_workspace(
 
         registry_path = tmp_path / "registry" / "apps.toml"
         # The chat's row as ``forward_port.py`` writes it from ``system/apps/chat/app.toml``: the chat list at ``/`` and
-        # the five POST launch paths onto the intake route (post-launch-paths plan section 7.1; the multiplayer spec,
+        # the POST launch paths onto the intake route (post-launch-paths plan section 7.1; the multiplayer spec,
         # section 7.5, for the mention into the Lounge).
         write_registry(
             registry_path,
@@ -2252,6 +2273,7 @@ def running_workspace(
                 "chat",
                 chat_url,
                 is_critical=True,
+                is_system=True,
                 default_shortcuts=[("root", "focus")],
                 display_name="Chat",
                 launch_paths=(
@@ -2269,9 +2291,9 @@ def running_workspace(
                     "send": ("message",),
                     "draft": ("message",),
                     "lounge": ("message",),
-                    "app-chat": ("app", "app_display_name"),
+                    "app-chat": ("app", "app_display_name", "message"),
                 },
-                launch_text_params={"main": "message", "new": "message", "send": "message"},
+                launch_text_params={"main": "message", "new": "message", "send": "message", "app-chat": "message"},
                 launch_draft_params={"draft": "message"},
                 launch_mention_params={"lounge": "message"},
                 launch_app_params={"app-chat": ("app", "app_display_name")},
@@ -2607,6 +2629,7 @@ class FakeHandoffWorkspace(MutableModel):
             extra_labels=spec.extra_labels,
             create_template=spec.create_template,
             recurrence=spec.recurrence,
+            work_dir=spec.work_dir,
         )
 
     def publish_switch(self, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:

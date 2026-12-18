@@ -16,7 +16,8 @@ the "Sign-in link expired" page.
 
 ``GET /connect-info`` is the one route for the Screen service alone: it lives on the
 loopback port caddy never routes a visitor to (caddy reaches this app only for
-``/_auth/*``, ``/_agent/*`` and ``/_health``), and answers the relay credential and the media candidates.
+``/_auth/*``, ``/_agent/*`` and ``/_health``), and answers the media candidates and, with ``?relay=1``,
+the relay credential.
 """
 
 import base64
@@ -41,9 +42,11 @@ from share_grants.grants import upgrade_invites_in_file
 from werkzeug.datastructures import Headers
 
 from share_gateway.caddyfile import RegisteredApp
+from share_gateway.caddyfile import SHELL_SERVICE_NAME
 from share_gateway.caddyfile import build_grantable_service_names
 from share_gateway.caddyfile import build_internal_app_names
 from share_gateway.caddyfile import build_label_to_name
+from share_gateway.connect_info import RELAY_QUERY_PARAMETER
 from share_gateway.handoff import HandoffVerificationError
 from share_gateway.handoff import JwksCache
 from share_gateway.handoff import SingleUseJtiRegistry
@@ -81,15 +84,6 @@ from share_gateway.web_client import is_web_client_route_request
 from share_gateway.web_client import split_expected_user_id
 
 _PENDING_LOGIN_TTL_SECONDS = 600.0
-
-# The workspace shell service name; used to report backend readiness in the
-# authenticated /_health detail.
-_SYSTEM_INTERFACE_SERVICE_NAME = "system_interface"
-
-# The workspace shell service; its label origin is the safe post-login landing
-# spot when a visitor's ``next`` cannot be honored (the bare domain no longer
-# routes).
-_SHELL_SERVICE_NAME = "system_interface"
 
 # The stylesheet the gateway's own pages inline; the page policy admits it by hash.
 _PAGE_STYLE = (
@@ -224,9 +218,9 @@ def build_gateway_app(
     # service registered while shared is recognized without rebuilding the app.
     # Grants are keyed by service name, not label.
     get_registered_apps: Callable[[], Sequence[RegisteredApp]],
-    # The current relay credential and media candidates for the Screen service (share_gateway.connect_info),
-    # read fresh on each call so an assignment re-poll or a credential refresh shows at once.
-    get_connect_info: Callable[[], dict[str, object]],
+    # The media candidates for the Screen service (share_gateway.connect_info), read fresh on each call so an
+    # assignment re-poll shows at once, and the relay credential too when the argument (a relay request) is true.
+    get_connect_info: Callable[[bool], dict[str, object]],
     # Resolves a bearer admission token to the visiting agent's identity when
     # its scope admits the named service; None answers 403. Absent (older
     # callers, tests of the human path), every bearer request is refused.
@@ -293,7 +287,7 @@ def build_gateway_app(
             # backend/service state is not leaked to an unauthenticated probe.
             return _apply_health_cors(Response(status=204))
         label_to_name = build_label_to_name(get_registered_apps())
-        is_backend_registered = _SYSTEM_INTERFACE_SERVICE_NAME in label_to_name.values()
+        is_backend_registered = SHELL_SERVICE_NAME in label_to_name.values()
         detail = {
             "gateway": "ok",
             "backend": "ok" if is_backend_registered else "starting",
@@ -315,9 +309,10 @@ def build_gateway_app(
 
     @app.get("/connect-info")
     def connect_info() -> Response:
+        is_relay = request.args.get(RELAY_QUERY_PARAMETER, "") == "1"
         # A relay credential is a bearer token: nothing may cache it on the way to the Screen service.
         return Response(
-            _json_body(get_connect_info()), mimetype="application/json", headers={"Cache-Control": "no-store"}
+            _json_body(get_connect_info(is_relay)), mimetype="application/json", headers={"Cache-Control": "no-store"}
         )
 
     @app.get("/_auth/loading")
@@ -571,7 +566,7 @@ def build_gateway_app(
         if _is_workspace_url(next_url):
             return next_url
         label_to_name = build_label_to_name(get_registered_apps())
-        shell_label = next((label for label, name in label_to_name.items() if name == _SHELL_SERVICE_NAME), None)
+        shell_label = next((label for label, name in label_to_name.items() if name == SHELL_SERVICE_NAME), None)
         return f"https://{shell_label}.{workspace_domain}/" if shell_label else auth_origin
 
     def _redirect_to_broker(

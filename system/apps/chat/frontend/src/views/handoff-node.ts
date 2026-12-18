@@ -64,7 +64,7 @@ function liveHandoffText(
   const to = handoff.kind === "rebind" ? `${from} on ${handoff.target_label}` : harnessLabel(handoff.target_harness);
   if (handoff.phase === "failed") {
     return {
-      title: handoff.kind === "rebind" ? `Could not restart ${to}` : `Could not hand off to ${to}`,
+      title: handoff.kind === "rebind" ? `Couldn't restart ${to}` : `Couldn't hand off to ${to}`,
       status: "failed",
     };
   }

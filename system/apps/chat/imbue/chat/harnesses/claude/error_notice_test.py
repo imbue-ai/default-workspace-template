@@ -1,5 +1,7 @@
 """Unit tests for reading Claude Code's own error stamp off a transcript record."""
 
+from datetime import datetime
+from datetime import timezone
 from typing import Any
 
 import pytest
@@ -27,6 +29,39 @@ def test_a_rate_limit_whose_prose_names_no_status_is_still_an_error() -> None:
     assert notice.is_auth_error is False
 
 
+def test_a_spent_plan_is_a_usage_limit_rather_than_a_rate_limit() -> None:
+    """The fields of the record Claude Code 2.1.331 wrote when a subscription hit its 5-hour
+    limit. Its `error` and status say rate limit, as a transient throttle's do; `apiError` is
+    the field that says the plan has run out, which is what offers the switch to another
+    provider."""
+    notice = classify_error_notice(
+        _stamped(
+            error="rate_limit",
+            apiErrorStatus=429,
+            apiErrorType="rate_limit_error",
+            apiError="usage_limit_reached",
+            apiErrorParams={
+                "rate_limit_info": {"status": "rejected", "resetsAt": 1796959800, "rateLimitType": "five_hour"}
+            },
+        ),
+        "You've hit your 5-hour limit · resets 7:30pm (America/Los_Angeles)",
+    )
+    assert (notice.is_api_error, notice.api_error_kind, notice.is_auth_error) == (True, "usage_limit", False)
+    assert is_provider_fault(notice.api_error_kind) is False
+    # 7:30pm Pacific on 2026-12-10, the reset the text names.
+    assert notice.limit_resets_at == datetime(2026, 12, 11, 3, 30, tzinfo=timezone.utc)
+
+
+def test_a_transient_throttle_stays_a_rate_limit() -> None:
+    """The 429 Claude Code stamps as transient carries no `apiError`, so it keeps the plain
+    rate-limit wording and no switch offer."""
+    notice = classify_error_notice(
+        _stamped(error="rate_limit", apiErrorStatus=429, apiErrorIsTransient=True),
+        "API Error: Request rejected (429) · this may be a temporary capacity issue.",
+    )
+    assert (notice.is_api_error, notice.api_error_kind) == (True, "rate_limit")
+
+
 @pytest.mark.parametrize(
     ("status", "kind"),
     [
@@ -51,6 +86,25 @@ def test_a_server_error_with_no_status_is_not_blamed_on_the_provider() -> None:
     assert notice.is_api_error is True
     assert notice.api_error_kind is None
     assert is_provider_fault(notice.api_error_kind) is False
+
+
+@pytest.mark.parametrize(
+    ("record", "text"),
+    [
+        pytest.param(
+            _stamped(apiErrorStatus=400, error="invalid_request"),
+            'API Error: 400 {"type":"error","error":{"type":"invalid_request_error",'
+            '"message":"prompt is too long: 214332 tokens > 200000 maximum"}}',
+            id="api-body",
+        ),
+        pytest.param(_stamped(error="invalid_request"), "Prompt is too long", id="claude-codes-own-words"),
+    ],
+)
+def test_a_prompt_too_long_is_its_own_kind_whatever_the_status_says(record: dict[str, Any], text: str) -> None:
+    """The 400 alone would make it an ordinary refused request, which reads as though trying again could help."""
+    notice = classify_error_notice(record, text)
+    assert notice.is_api_error is True
+    assert notice.api_error_kind == "context_too_long"
 
 
 def test_a_404_names_the_model_rather_than_the_provider() -> None:

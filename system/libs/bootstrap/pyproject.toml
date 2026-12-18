@@ -8,6 +8,8 @@ dependencies = [
     # The boot writes the machine origin's registry row through it.
     "app-registration",
     "loguru>=0.7.0",
+    # The boot marks the hold the service launch wrapper reads on a creation's boot.
+    "oom-priority",
     "tomli>=2.0; python_version < '3.11'",
 ]
 
@@ -21,7 +23,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
-    "ty==0.0.87",
+    "ty==1.0.0",
 ]
 
 # Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.

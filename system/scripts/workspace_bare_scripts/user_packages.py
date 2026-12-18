@@ -12,6 +12,9 @@ one of them adds never moves the versions the built-ins, or another user package
 the root ``[tool.uv.workspace] exclude`` names is a standalone project too, but not the
 user's, and no workspace syncs it: something other than a workspace installs it.
 
+A user package's ``[tool.uv.sources]`` paths must also keep resolving after the checkout
+they were written in is gone; ``path_source_problems`` names each one that will not.
+
 The update apply and its migration use this too, and update-self is staged and run as a
 self-contained unit, so this file exists twice, byte for byte:
 
@@ -26,6 +29,7 @@ from __future__ import annotations
 import argparse
 import configparser
 import fnmatch
+import os
 import re
 import shlex
 import subprocess
@@ -241,6 +245,67 @@ def standalone_problems(repo_root: Path, relative: str) -> list[str]:
     for line in program_commands(repo_root):
         for problem in program_problems(line.command, relative, scripts):
             problems.append(f"the `{line.program}` program: {problem}")
+    return problems
+
+
+def _is_in_checkout(target: Path, root: Path) -> bool:
+    """Whether ``target`` is in the checkout ``root`` and not in a git checkout nested in it
+    (a worker's worktree under ``data/.tasks/``, a clone under ``.external_worktrees/``)."""
+    if not target.is_relative_to(root):
+        return False
+    return not any(
+        (parent / ".git").exists()
+        for parent in [target, *target.parents]
+        if parent != root and parent.is_relative_to(root)
+    )
+
+
+def path_source_problems(repo_root: Path, relative: str, live_root: Path) -> list[str]:
+    """Each ``[tool.uv.sources]`` path of the user package at ``relative`` that will stop
+    resolving. ``live_root`` is the workspace's live checkout: ``repo_root`` itself, unless
+    ``repo_root`` is a worker's worktree.
+
+    uv records a path as it was given, so ``uv add --editable <absolute path>`` run in a
+    worktree commits the worktree's own location. That locks and syncs until the worktree is
+    removed, and then the package's program, which syncs ``--locked``, fails to start.
+
+    A relative path that stays in ``repo_root`` follows the code into every checkout, and an
+    absolute one into ``live_root`` names a checkout that is never removed, so neither is a
+    problem. A worktree can sit inside ``live_root`` (``data/.tasks/...``), so an absolute path
+    into ``repo_root`` counts as into the worktree before it counts as into ``live_root``. A path
+    into another git checkout nested in the one it is judged against counts as into neither."""
+    package_dir = Path(os.path.realpath(repo_root / relative))
+    checkout = Path(os.path.realpath(repo_root))
+    live = Path(os.path.realpath(live_root))
+    is_worktree = checkout != live
+    uv_table = _read_toml(package_dir / "pyproject.toml").get("tool", {}).get("uv", {})
+    problems: list[str] = []
+    for name, source in (uv_table.get("sources") or {}).items():
+        for entry in source if isinstance(source, list) else [source]:
+            path = entry.get("path") if isinstance(entry, dict) else None
+            if not isinstance(path, str):
+                continue
+            target = Path(os.path.realpath(os.path.join(package_dir, path)))
+            if not os.path.isabs(path):
+                if not _is_in_checkout(target, checkout):
+                    problems.append(
+                        f"its source for `{name}` is `{path}`, which is not in this "
+                        "checkout; write a path relative to the package's directory that "
+                        f"stays in this checkout in its place and run `uv lock` in {relative}"
+                    )
+            elif is_worktree and target.is_relative_to(checkout):
+                problems.append(
+                    f"its source for `{name}` is the absolute path `{path}`, into this "
+                    "worktree, which stops resolving when the worktree is removed; write "
+                    f"`{os.path.relpath(target, package_dir)}` in its place and run "
+                    f"`uv lock` in {relative}"
+                )
+            elif not _is_in_checkout(target, live):
+                problems.append(
+                    f"its source for `{name}` is `{path}`, which is in neither this checkout "
+                    "nor the workspace's live one; write a path relative to the package's "
+                    f"directory in its place and run `uv lock` in {relative}"
+                )
     return problems
 
 

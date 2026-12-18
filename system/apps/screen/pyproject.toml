@@ -20,7 +20,9 @@ dependencies = [
     "pillow>=10",
     "pydantic>=2.0",
     "pydantic-settings>=2.13.1",
-    # The clipboard monitor's XFixes notifications; xclip does the selection itself.
+    # The clipboard monitor's XFixes notifications (xclip does the selection itself), the window hints the
+    # service reads to tell the browser's main windows apart and see whether they are maximized, and the active
+    # window it reads every second for the Screen's title.
     "python-xlib>=0.33",
     # neko's configuration file is YAML, the one format that carries its pipeline list.
     "pyyaml>=6",
@@ -38,6 +40,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "app-manifest[testing]",
     "imbue-app-sdk[testing]",
     "pytest>=9.0",
     "pytest-cov>=7.0.0",
@@ -46,7 +49,7 @@ dev = [
     "inline-snapshot>=0.13",
     "ruff~=0.12.8",
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
-    "ty==0.0.87",
+    "ty==1.0.0",
     "types-pyyaml",
 ]
 

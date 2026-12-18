@@ -245,11 +245,12 @@ def test_parse_ice_servers_keeps_unknown_keys_and_skips_junk() -> None:
 def _serve(
     responses: Mapping[str, tuple[int, object]], seen: list[tuple[str, dict[str, str]]]
 ) -> Generator[str, None, None]:
-    """A loopback server answering each path from ``responses`` and recording every request's path and headers."""
+    """A loopback server answering each path from ``responses`` and recording every request's path (with its query,
+    when it has one) and headers."""
 
     @Request.application
     def application(request: Request) -> Response:
-        seen.append((request.path, dict(request.headers)))
+        seen.append((request.full_path.rstrip("?"), dict(request.headers)))
         status, body = responses.get(request.path, (404, {"detail": "no such route"}))
         return Response(json.dumps(body), status=status, mimetype="application/json")
 
@@ -311,7 +312,7 @@ def test_a_broker_refusal_is_a_broker_error() -> None:
         unreachable.fetch_ice_servers()
 
 
-def test_share_gateway_broker_reads_candidates_and_ice_servers_from_one_route() -> None:
+def test_share_gateway_broker_asks_one_route_for_candidates_and_only_with_the_relay_query_for_ice_servers() -> None:
     seen: list[tuple[str, dict[str, str]]] = []
     body = {
         "ice_servers": [{"urls": ["turn:t:3478?transport=udp"], "username": "u", "credential": "c"}],
@@ -323,10 +324,13 @@ def test_share_gateway_broker_reads_candidates_and_ice_servers_from_one_route() 
     with _serve({"/connect-info": (200, body)}, seen) as url:
         broker = ShareGatewayBroker(url=url + "/connect-info")
         assert [candidate.host for candidate in broker.fetch_candidates()] == ["203.0.113.5", "relay-us1.example"]
+        # The gateway mints a relay credential for a request that carries the query, so candidates never carry it.
+        assert [path for path, _ in seen] == ["/connect-info"]
         assert broker.fetch_ice_servers() == IceServersAnswer(
             ice_servers=(IceServer(urls=("turn:t:3478?transport=udp",), username="u", credential="c"),),
             expires_at=None,
         )
+    assert [path for path, _ in seen] == ["/connect-info", "/connect-info?relay=1"]
 
 
 def test_the_route_answers_empty_lists_with_both_brokers_silent_and_forbids_caching(client: FlaskClient) -> None:

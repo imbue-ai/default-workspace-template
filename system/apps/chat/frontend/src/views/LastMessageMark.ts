@@ -6,11 +6,14 @@
  * only by the agent that started it reads as right as one the user talks to. A command the person runs in bash
  * mode counts as theirs. A compaction, a system chip or another injection the transcript records as a user message
  * does not count, nor does a provider failure's notice. It hides while the agent works on a turn (the status row
- * says so) and while a message is on its way to it, from this page or another.
+ * says so), while a message is on its way to it, from this page or another, and while the first-run welcome comes in
+ * (``models/FirstRunWelcome.ts``), whose messages it would date before they show.
  */
 
 import m from "mithril";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { getChatById } from "../models/Chats";
+import { isWelcomeComingIn } from "../models/FirstRunWelcome";
 import { getOutgoingMessages } from "../models/OutgoingMessages";
 import type { TranscriptEvent } from "../models/Response";
 import { isPersonsChipMessage, isTurnUserMessage } from "./message-classification";
@@ -27,6 +30,7 @@ export function lastMessageAtMs(chatId: string, events: readonly TranscriptEvent
   const chat = getChatById(chatId);
   if (chat === undefined || chat.status === "working" || chat.handoff !== null) return null;
   if (chat.active_agent.queued_messages.length > 0 || getOutgoingMessages(chatId).length > 0) return null;
+  if (isWelcomeComingIn(chatId)) return null;
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
     if (!isMessage(event)) continue;
@@ -41,14 +45,19 @@ export function LastMessageMark(): m.Component<{ chatId: string; events: Transcr
     view(vnode) {
       const atMs = lastMessageAtMs(vnode.attrs.chatId, vnode.attrs.events);
       if (atMs === null) return null;
+      // Set like a tool chip at rest (ToolChipGroup.ts): the same glyph size and stroke, gap, type and colour, so
+      // the line reads as one of the transcript's quiet status rows.
       return m(
         "div",
         {
-          class: `last-message-mark -mt-3.5 mb-5 ${AGENT_TEXT_EDGE_CLASS} type-micro type-literal text-content-subtlest`,
+          class: `last-message-mark -mt-3.5 mb-5 ${AGENT_TEXT_EDGE_CLASS} flex items-center gap-1 type-caption text-content-subtlest`,
         },
         [
-          "Last message ",
-          m(Age, { atMs, format: longAge, tooltipLead: "Last message", class: "last-message-mark__age" }),
+          m.trust(icon("clock", { size: 16, strokeWidth: 1.75, className: "last-message-mark__icon shrink-0" })),
+          m("span", { class: "min-w-0" }, [
+            "Last message ",
+            m(Age, { atMs, format: longAge, tooltipLead: "Last message", class: "last-message-mark__age" }),
+          ]),
         ],
       );
     },

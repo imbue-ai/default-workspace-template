@@ -19,7 +19,8 @@ usage, one line in the routine's run list. It reads:
 
 - **What is wrong**, through five probes (`findings.py`). Three are problems
   acted on the night they are found: routines that are failing, overdue, broken
-  or waiting on the user (never its own), services supervisord reports as
+  or waiting on the user, or whose command runs keep succeeding while their logs
+  report failures (never its own), services supervisord reports as
   `FATAL`, `BACKOFF` or `EXITED` when their state is not one they are expected
   to be in, and a disk at 85% or more as `disk-headroom` reads it (on a cloud
   machine the disk quota can fill before the disk does). Two are gathered into
@@ -27,9 +28,9 @@ usage, one line in the routine's run list. It reads:
   processes the memory guard stopped. The state keeps how far the last note's
   scan read each log, and the next scan starts there (a rotated or truncated
   log is read from its start), so an error is told once even when its line
-  carries no date. The services and their logs are read
-  through `app_error_scan`, the same survey the `check-app-errors` skill
-  reports.
+  carries no date. The services, their logs and the routines that succeed
+  while logging failures are read through `app_error_scan`, the same survey
+  the `check-app-errors` skill reports.
 - **What is owed**, from `app-manifest harden-status`: the creations with no
   marker or with changes since their marker (`system/libs/app_manifest`,
   "Hardening markers").
@@ -60,12 +61,15 @@ is about to arm for itself. It stops waiting on an update that has not started
 fifteen minutes on, or that is still running after six hours, and reports
 either. A night it waited moves the end of quiet hours later by as long as it
 waited (`harden_until` in the state and the briefing), so the update does not
-cost that night's passes. While an update runs or waits on the user, no pass
-is started or resumed. What went wrong with an update is a problem like any
-other, of kind `UPDATE`: a window held back or closed without a start, a start
-that made no chat, a run that stalled, ended without updating or waits on the
-user, and, in a workspace that updates itself, a missing dispatcher cron line
-or a release channel not read for a day.
+cost that night's passes. The update pauses routines around its apply, which
+stops a check waiting on it; the check that takes over goes on with that wait
+(`update_wait` in the state, kept under the check's run id), so the time the
+update took still counts from when the night's wait began. While an update
+runs or waits on the user, no pass is started or resumed. What went wrong with
+an update is a problem like any other, of kind `UPDATE`: a window held back or
+closed without a start, a start that made no chat, a run that stalled, ended
+without updating or waits on the user, and, in a workspace that updates itself,
+a missing dispatcher cron line or a release channel not read for a day.
 
 `check.py` decides from those and the stored state:
 
@@ -78,7 +82,13 @@ or a release channel not read for a day.
 
 The check's very first run only starts the clock. A routine that never ran is
 due at once, which is the minute a workspace is created or an update brings
-the routine, so the introduction waits for the nightly check after it.
+the routine, so the introduction waits for the nightly check after it. A pool
+host boots while it is baked, before it has an owner, so its routine has run
+by the time it is handed over and is overdue then. The boot that finds the
+creator's initial data therefore runs `caretaker handed-over`, which, once per
+workspace and only before the introduction, starts the clock again: the run the
+routine catches up on at handover is a first run, and the introduction waits
+for the nightly check after it as in any other workspace.
 
 A wake that never reaches the chat (no provider is signed in, the chat app is
 down) puts the state back as it was, so the next check decides the same again.
@@ -145,7 +155,19 @@ The agent never edits the state file. It runs:
 
 Everything is under `data/.state/caretaker/`: `state.json` (the answer, when
 the user was asked, the problems reported, the passes in flight or failed,
-whether the markers of earlier passes were written, the last weekly note and
-how far its log scan read, the stale tickets and report files last shown, the
-pending report, and tonight's `harden_until`), written in one step under a
-file lock, and `briefing.json`, the brief of the latest wake.
+whether the markers of earlier passes were written, when the workspace was
+handed over, the last weekly note and how far its log scan read, the stale
+tickets and report files last shown, the pending report, and tonight's
+`harden_until`), written in one step under a file lock, and `briefing.json`,
+the brief of the latest wake.
+
+## The old weekly check-up's switch
+
+Before minds-v0.11.5 the routine was a beta weekly check that shipped off, and
+an off a user chose then is kept in the routine's state, where it outranks the
+definition's on-by-default. `caretaker reset-old-switch`, which the boot runs,
+puts that off back to the default when the nightly Caretaker has never run in
+the workspace (there is no `state.json`), so the introduction asks the user as
+in any other workspace. An off chosen once the nightly Caretaker has run, a
+no included, is kept. It acts once per workspace (`old_switch_reset_done` beside
+the state), so an off chosen after it is never touched.

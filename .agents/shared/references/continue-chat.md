@@ -9,8 +9,6 @@ Read a predecessor's transcript with `mngr transcript <agent id>` or the find-tr
 
 Open steps from the previous agent carry over: run `tk steps`, continue the ones that still apply, and close the rest with a one-line summary. Do it silently.
 
-This chat moved from the ${source_lane} lane to the ${target_lane} lane (account ${target_account}).
+This chat moved from the ${source_lane} lane (${source_account}) to the ${target_lane} lane (account ${target_account}).
 
-The user's message, which you are answering now:
-
-${message}
+${workers_left_behind}${message}

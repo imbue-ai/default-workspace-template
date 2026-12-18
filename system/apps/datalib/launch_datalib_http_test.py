@@ -99,25 +99,28 @@ def test_datalib_http_is_told_the_data_root_and_not_to_open_a_browser() -> None:
     ]
 
 
-def test_datalib_http_binds_loopback_requires_the_token_and_may_be_framed_by_studio() -> (
-    None
-):
+def test_datalib_http_environment() -> None:
     assert launcher.child_environment(8731, _TOKEN) == {
         "DATALIB_BIND": "127.0.0.1:8731",
         "DATALIB_TOKEN": _TOKEN,
-        "DATALIB_FRAME_ANCESTORS": launcher.FRAME_ANCESTORS,
+        "DATALIB_FRAME_ANCESTORS": "http://localhost:* http://127.0.0.1:* https:",
+        "DATALIB_ALLOWED_HOSTS": launcher.ALLOWED_HOSTS,
     }
 
 
-def test_frame_ancestors_cover_studio_desktop_and_every_share_tier() -> None:
-    sources = launcher.FRAME_ANCESTORS.split()
-    for expected in (
-        "http://localhost:*",
-        "https://*.localhost:*",
-        "https://*.personal-imbue.com",
-        "https://studio.imbue.com",
-    ):
-        assert expected in sources
-    # datalib-http refuses to start on anything but CSP sources; a ';' would end the directive.
-    assert all(";" not in s and "," not in s and "'" not in s for s in sources)
-    assert len(sources) == len(set(sources))
+def test_frame_ancestors_name_no_domain() -> None:
+    """A domain named here is one a content-domain or chrome-origin change would have to edit."""
+    for source in launcher.FRAME_ANCESTORS.split():
+        assert source == "https:" or source.startswith(
+            ("http://localhost:", "http://127.0.0.1:")
+        )
+
+
+def test_allowed_hosts_cover_every_share_content_domain() -> None:
+    """datalib-http answers 421 to a share whose content domain is missing, in or out of a frame."""
+    assert launcher.ALLOWED_HOSTS.split() == [
+        "*.imbue.space",
+        "*.personal-imbue.com",
+        "*.personal-imbue-staging.com",
+        "*.personal-imbue-dev.com",
+    ]
