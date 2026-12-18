@@ -55,9 +55,9 @@ it -- so every run starts from that file, never from memory.
   pending report to Imbue, read `references/tickets.md` ("Sending the
   report"). When they want a pass put back,
   read `.agents/shared/references/harden-lead.md` ("Putting an applied pass
-  back"). When they ask for more about something a summary named, answer from
-  that night's work: your own conversation, or an earlier night's agent in
-  this chat, which `AGENTS.md` says how to find and read.
+  back"). When they ask about a night's work, named in a summary or not,
+  answer from that night: your own conversation, or an earlier night's agent
+  in this chat, which `AGENTS.md` says how to find and read.
 - **After a compaction**, re-read the reference your current step names before
   you handle a worker's next report.
 
