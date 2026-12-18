@@ -308,6 +308,10 @@ tar -xzf /tmp/opencode.tar.gz -C /tmp opencode
 mv -f /tmp/opencode /usr/local/bin/opencode
 chmod 0755 /usr/local/bin/opencode
 rm -f /tmp/opencode.tar.gz
+# CLEANUP: remove once update-self's floor, the oldest release the app updates from,
+# installs opencode from its release tarball: an older one left the copy opencode's
+# installer keeps here, which that installer may have put first on a root shell's PATH.
+rm -rf "$HOME/.opencode/bin"
 opencode --version >/dev/null
 
 # Pi CLI (pinned; npm-installed, needs the Node above -- crashes on Node 20). Keep
