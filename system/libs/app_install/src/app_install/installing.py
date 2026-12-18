@@ -34,6 +34,7 @@ from app_install.git import land_commit
 from app_install.git import require_git_subtree
 from app_install.git import resolve_ref
 from app_install.git import run_git
+from app_install.git import run_git_subtree
 from app_install.interfaces import WorkspaceRuntimeInterface
 from app_install.paths import APPS_DIRECTORY
 from app_install.paths import MANIFEST_FILENAME
@@ -149,10 +150,9 @@ def install_app(
         raise CollisionError((f"the app {str(name)!r} is already in this workspace at {relative_directory}",))
 
     with scratch_worktree(repo_root) as worktree:
-        run_git(
+        run_git_subtree(
             worktree,
             [
-                "subtree",
                 "add",
                 f"--prefix={relative_directory}",
                 commit,

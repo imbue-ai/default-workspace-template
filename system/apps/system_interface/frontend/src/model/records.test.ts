@@ -17,12 +17,22 @@ import {
   parseLayout,
   parseOwnerLayout,
   parseMessageRelay,
+  parsePersonShortcuts,
   parsePresentUsers,
   parseRoster,
+  parseShortcutsByPerson,
   parseWallpaperListings,
   shortcutKey,
   STANDARD_WINDOW_SETTINGS,
 } from "./records";
+
+const SHORTCUT_WIRE = {
+  target: { kind: "launch", app: "docs", launch: "new" },
+  mode: "new",
+  cell: { column: 0, row: 0 },
+  app_display_name: "Docs",
+  launch_label: "New doc",
+};
 
 const DESKTOP_WIRE = {
   id: "home",
@@ -30,7 +40,6 @@ const DESKTOP_WIRE = {
   color: "#2f6b4f",
   glyph: 0,
   wallpaper: { kind: "bundled", name: "dawn" },
-  shortcuts: [{ target: { kind: "launch", app: "docs", launch: "new" }, mode: "new", cell: { column: 0, row: 0 } }],
   windows: [
     {
       id: "win-0123456789abcdef",
@@ -46,8 +55,12 @@ describe("parseDesktop", () => {
   it("reads the contract's desktop object", () => {
     const desktop = parseDesktop(DESKTOP_WIRE);
     expect(desktop.wallpaper).toEqual({ kind: "bundled", name: "dawn" });
-    expect(desktop.shortcuts[0].target).toEqual({ kind: "launch", app: "docs", launch: "new" });
     expect(desktop.windows[0].path).toBe("/?doc=1");
+  });
+
+  it("keeps no shortcuts, which belong to a person rather than to a desktop", () => {
+    // The list an older shell sent with each desktop is not read.
+    expect(parseDesktop({ ...DESKTOP_WIRE, shortcuts: [SHORTCUT_WIRE] })).not.toHaveProperty("shortcuts");
   });
 
   it("reads a V1 window record with the pin fields defaulted, and a pinned window's own", () => {
@@ -362,23 +375,65 @@ describe("parsePresentUsers", () => {
 });
 
 describe("parseInventory", () => {
-  it("reads the desktops, the apps, and the clients, and leaves the agent's fields aside", () => {
+  it("reads the desktops, the shortcuts, the apps, and the clients, and leaves the agent's fields aside", () => {
     const inventory = parseInventory({
       is_preview: false,
       desktops: [DESKTOP_WIRE],
+      shortcuts: { owner: [SHORTCUT_WIRE], "user:user-bob-4471": [] },
       apps: [{ name: "docs", url: "http://127.0.0.1:7001" }],
       clients: [{ id: "c1", active_desktop: "home", last_seen: "now", is_connected: true, shown: ["win-1"] }],
     });
     expect(inventory.desktops.map((desktop) => desktop.id)).toEqual(["home"]);
+    expect(inventory.shortcuts).toEqual({ owner: [SHORTCUT_WIRE], "user:user-bob-4471": [] });
     expect(inventory.apps.map((app) => app.name)).toEqual(["docs"]);
     expect(inventory.clients.map((client) => client.id)).toEqual(["c1"]);
     expect(inventory).not.toHaveProperty("is_preview");
   });
 
-  it("refuses a document missing any of the three lists", () => {
-    expect(() => parseInventory({ desktops: [], apps: [] })).toThrow(WireShapeError);
-    expect(() => parseInventory({ desktops: [], clients: [] })).toThrow(WireShapeError);
+  it("refuses a document missing any of the three lists or the shortcuts", () => {
+    expect(() => parseInventory({ desktops: [], shortcuts: {}, apps: [] })).toThrow(WireShapeError);
+    expect(() => parseInventory({ desktops: [], shortcuts: {}, clients: [] })).toThrow(WireShapeError);
+    expect(() => parseInventory({ desktops: [], apps: [], clients: [] })).toThrow(WireShapeError);
     expect(() => parseInventory([])).toThrow(WireShapeError);
+  });
+});
+
+describe("a person's shortcuts", () => {
+  it("reads every person's list by their key", () => {
+    expect(parseShortcutsByPerson({})).toEqual({});
+    const shortcuts = parseShortcutsByPerson({ owner: [SHORTCUT_WIRE], "user:user-bob-4471": [] });
+    expect(Object.keys(shortcuts)).toEqual(["owner", "user:user-bob-4471"]);
+    expect(shortcuts.owner[0]).toEqual({
+      target: { kind: "launch", app: "docs", launch: "new" },
+      mode: "new",
+      cell: { column: 0, row: 0 },
+      app_display_name: "Docs",
+      launch_label: "New doc",
+    });
+  });
+
+  it("reads a shortcut the shell never knew the names of with none", () => {
+    const { app_display_name: _name, launch_label: _label, ...unnamed } = SHORTCUT_WIRE;
+    expect(parseShortcutsByPerson({ owner: [unnamed] }).owner).toEqual([
+      { ...unnamed, app_display_name: null, launch_label: null },
+    ]);
+    expect(() => parseShortcutsByPerson({ owner: [{ ...unnamed, launch_label: 3 }] })).toThrow(WireShapeError);
+  });
+
+  it("refuses a map that is not one, a list that is not one, and a malformed shortcut", () => {
+    expect(() => parseShortcutsByPerson([SHORTCUT_WIRE])).toThrow(WireShapeError);
+    expect(() => parseShortcutsByPerson(undefined)).toThrow(WireShapeError);
+    expect(() => parseShortcutsByPerson({ owner: SHORTCUT_WIRE })).toThrow(WireShapeError);
+    expect(() => parseShortcutsByPerson({ owner: [{ ...SHORTCUT_WIRE, mode: "sideways" }] })).toThrow(WireShapeError);
+  });
+
+  it("reads an edit's answer: the person the shell edited and their list after it", () => {
+    expect(parsePersonShortcuts({ person: "user:user-bob-4471", shortcuts: [SHORTCUT_WIRE] })).toEqual({
+      person: "user:user-bob-4471",
+      shortcuts: [SHORTCUT_WIRE],
+    });
+    expect(() => parsePersonShortcuts({ shortcuts: [] })).toThrow(WireShapeError);
+    expect(() => parsePersonShortcuts({ person: "owner" })).toThrow(WireShapeError);
   });
 });
 

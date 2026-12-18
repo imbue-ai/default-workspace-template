@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import tempfile
 import tomllib
 from collections.abc import Mapping
 from enum import StrEnum
@@ -34,6 +35,30 @@ _CODEX_CONFIG_FILENAME: Final = "config.toml"
 # codex's own key for the endpoint of its built-in OpenAI provider
 _CODEX_BASE_URL_KEY: Final = "openai_base_url"
 _URL_SCHEMES: Final = frozenset({"http", "https"})
+# codex's own key for the file that replaces its built-in instructions
+_CODEX_INSTRUCTIONS_FILE_KEY: Final = "model_instructions_file"
+_INSTRUCTIONS_FILENAME: Final = "instructions.md"
+_EMPTY_WORKING_DIRNAME: Final = "empty"
+# What leaves a turn with no tool that acts: no shell, no file edit, no image, no connector or plugin
+# of the signed-in ChatGPT account, no web search, and no host for the code-running tool the rest are
+# reached through. codex refuses a key it does not know, so a release that renames one fails the call
+# instead of running it with that tool back on.
+_TOOL_LESS_CONFIG_OVERRIDES: Final = (
+    "features.shell_tool=false",
+    "features.unified_exec=false",
+    "features.view_image=false",
+    "features.image_generation=false",
+    "features.apps=false",
+    "features.plugins=false",
+    "features.browser_use=false",
+    "features.computer_use=false",
+    "features.memories=false",
+    "features.goals=false",
+    "features.multi_agent=false",
+    "features.tool_suggest=false",
+    "features.code_mode_host=false",
+    'web_search="disabled"',
+)
 _STDERR_DETAIL_CHARS: Final = 500
 _LINE_DETAIL_CHARS: Final = 200
 
@@ -131,6 +156,9 @@ def codex_exec_argv(
     reasoning_effort: str | None = None,
     # None for codex's default endpoint
     base_url: str | None = None,
+    # None for codex's built-in instructions
+    instructions_path: Path | None = None,
+    is_tool_less: bool = False,
 ) -> list[str]:
     """The ``codex exec`` argv; the prompt goes on stdin (``-``), so a prompt starting with ``-`` is never a flag."""
     return [
@@ -140,6 +168,23 @@ def codex_exec_argv(
         *(
             ["-c", f"model_reasoning_effort={json.dumps(reasoning_effort)}"]
             if reasoning_effort is not None
+            else []
+        ),
+        *(
+            [
+                "-c",
+                f"{_CODEX_INSTRUCTIONS_FILE_KEY}={json.dumps(str(instructions_path))}",
+            ]
+            if instructions_path is not None
+            else []
+        ),
+        *(
+            [
+                word
+                for override in _TOOL_LESS_CONFIG_OVERRIDES
+                for word in ("-c", override)
+            ]
+            if is_tool_less
             else []
         ),
         # --ignore-user-config drops the account's own endpoint, and codex reads none from the environment
@@ -261,6 +306,9 @@ def run_codex_exec(
     reasoning_effort: str | None = None,
     # None for codex's default endpoint
     base_url: str | None = None,
+    # None for codex's built-in instructions
+    instructions_path: Path | None = None,
+    is_tool_less: bool = False,
 ) -> CodexExecOutcome:
     """Run ``codex exec --json`` on the account with the prompt on stdin, then closed, and parse its events."""
     try:
@@ -270,6 +318,8 @@ def run_codex_exec(
                 sandbox_mode=sandbox_mode,
                 reasoning_effort=reasoning_effort,
                 base_url=base_url,
+                instructions_path=instructions_path,
+                is_tool_less=is_tool_less,
             ),
             input_text=prompt_text,
             env=codex_exec_environment(account_dir, os.environ),
@@ -287,3 +337,35 @@ def run_codex_exec(
             f"codex exec exited {finished.returncode}: {_failure_detail(finished.stdout, finished.stderr)}"
         )
     return parse_codex_exec_output(finished.stdout)
+
+
+def run_codex_completion(
+    prompt_text: str,
+    *,
+    system: str,
+    account_dir: Path,
+    model: str | None,
+    timeout_seconds: float,
+    reasoning_effort: str | None = None,
+    # None for codex's default endpoint
+    base_url: str | None = None,
+) -> CodexExecOutcome:
+    """One answer from ``codex exec`` with no tool that acts, ``system`` in place of its own instructions, from an empty directory."""
+    with tempfile.TemporaryDirectory(prefix="codex_exec_completion_") as scratch_dir:
+        # Beside the working directory, not in it: the turn starts in a folder that holds nothing
+        instructions_path = Path(scratch_dir) / _INSTRUCTIONS_FILENAME
+        instructions_path.write_text(system, encoding="utf-8")
+        working_dir = Path(scratch_dir) / _EMPTY_WORKING_DIRNAME
+        working_dir.mkdir()
+        return run_codex_exec(
+            prompt_text,
+            account_dir=account_dir,
+            model=model,
+            sandbox_mode=CodexSandboxMode.READ_ONLY,
+            working_dir=working_dir,
+            timeout_seconds=timeout_seconds,
+            reasoning_effort=reasoning_effort,
+            base_url=base_url,
+            instructions_path=instructions_path,
+            is_tool_less=True,
+        )

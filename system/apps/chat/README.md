@@ -1057,7 +1057,7 @@ on one.
 A new workspace's first chat opens on the chat app's own words, `FIRST_RUN_WELCOME`
 (the agent introducing itself, what Studio is for, and "**How do you want to start?**"). Opening it owes the
 workspace's owner the provider page (`first_run.py`), and writes the chat's start suggestions
-(below), "Describe what you want to make", "See what others have made" and "Learn about Studio",
+(below), "Describe what you want to make" (the recommended one), "See what others have made" and "Learn about Studio",
 under the last seeded turn, with the step its first conversation stands at (the tree,
 below). The turn a handover brings follows the welcome, so the suggestions sit under it. A first-run
 chat with a first message is not launched for it while the provider page is owed, whatever is signed in: the
@@ -1068,7 +1068,7 @@ root (`shell:first-run-provider-step`), and before any window of this app has lo
 manifest names as `first_run_provider_step_path` (`GET /api/first-run/provider-step`, which answers
 `{"is_pending"}`) as it serves its own page, so the cover is up from that page's first drawing. The
 provider page (`frontend/src/views/FirstRunProvidersPage.ts`) is the last page of Imbue Studio's first run, so it
-stands on that run's cream in Courage whatever the workspace's colour or theme (`.first-run-page` in `style.css`
+stands on that run's off-white ground in Courage whatever the workspace's colour or theme (`.first-run-page` in `style.css`
 sets the page's surface and text tokens to them). It offers the lanes as
 tiles while nothing is connected, with Skip, and holds Next hidden in its place. Once an account is
 connected the tiles give way to one row per account, marked Connected, and a last row, Add another,
@@ -1082,7 +1082,7 @@ Every row ends in Remove, which asks first (the chat's own remove-account dialog
 account out; with the last one removed the page shows the tiles and Skip again and holds Next. The
 dialogs the page opens, that one and the provider chooser a tile or Add another opens, are white
 cards in the standard look's regular ink over the
-page's cream wash whatever theme the workspace wears (no dialog wears the cream itself), where
+page's ground as a wash whatever theme the workspace wears (no dialog wears that ground itself), where
 the chooser opened from anywhere else wears the workspace's look. The page tells the backend
 when it loads (`POST /api/first-run/provider-step/shown`) and when Skip or Next ends it (`POST
 /api/first-run/provider-step/done`), each with the `client_id` its URL carries (the shell's cover
@@ -1179,7 +1179,7 @@ chat's folder, `data/.apps/chat/chats/<chat-id>/suggestions.json`:
   "after_event_id": "<the event id of the assistant message these follow>",
   "source": "fixed",
   "suggestions": [
-    {"suggestion_id": "start-describe", "label": "Describe what you want to make", "action": null, "is_recommended": false}
+    {"suggestion_id": "start-describe", "label": "Describe what you want to make", "action": null, "is_recommended": true}
   ]
 }
 ```
@@ -1242,35 +1242,49 @@ reply the chat has moved past. A failed call is logged and not tried again for t
 file is pushed as `suggestions_updated`, and a page showing the chat reads the route again. A
 chat on a harness with no one-shot call (Pi, Antigravity, OpenCode) gets no generated sets.
 
-A strip's suggestions are drawn as pills in a list on the user's side of the transcript's column
-(`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group
-ending at the column's right edge (where the composer's box ends), and a label too long for the
-column wrapping inside its pill. A pill has a dashed outline in `--color-neutral-8`, small corners,
-the caption text size (`type-caption`), a light shadow and a solid fill, the raised surface
-(`--color-surface-raised`), and the recommended one (at most one, and the first) is green. A
-pressed pill shrinks a little, except under reduced motion. The pills rise into place over 200 ms
-(`--duration-slow`), inside the layer below, which clips them as they rise, so the rise never adds
-to the transcript's scroll.
+A strip is one quiet line over its suggestions, which are drawn as pills in a numbered list at
+the left (`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, and a
+label too long for the column wrapping inside its pill. A pill has a dashed outline in
+`--color-neutral-8`, small corners, the tight caption's text (`type-caption-tight`, 13px on a
+16px line), no shadow and a solid fill, the raised surface (`--color-surface-raised`). Its number
+("1.") is drawn by the page's style, in the control face, and is no part of the pill's text. The
+recommended one (at most one, and the first) is set as a success banner is: the subtle success
+surface, the success text colour and a dashed success edge. A pressed pill shrinks a little,
+except under reduced motion. The pills rise into place over 200 ms (`--duration-slow`), inside the
+layer below, which clips them as they rise, so the rise never adds to the transcript's scroll.
 
-The pills of the strip above the composer float over the end of the transcript, directly above
-the footer, which holds the strip's line and nothing else of it: the footer's height and the
-composer's place are the same with pills shown, hidden or absent. They are drawn in a layer
+The line (`suggestion-line`) is small, in the control face and the subtle text colour. At its
+start is what the suggestions are called; at its far end, 2px short of where the pills end, the
+word that switches the placement off ("Disable"), for the workspace's owner, while the pills are shown. That
+word appears when the pointer is on the strip or the keyboard's focus is in it, and is always
+there where there is no pointer to hover with.
+
+The whole strip above the composer, line and pills, floats over the end of the transcript,
+directly above the footer, which holds nothing of it: the footer's height and the composer's
+place are the same with a strip shown, folded or absent. It is drawn in a layer
 (`views/SuggestionLayer.ts`, `suggestion-layer`) that is the last thing in the transcript's
 scroll element and sticks to its bottom edge. So the transcript keeps its full height and scrolls
 underneath, the layer's own height is the room at the transcript's end that lets the last reply
-be scrolled clear of the pills, and a wheel or a finger on a pill scrolls the transcript. The
-layer takes no pointer events and each pill takes its own, so a click or a selection beside and
-between the pills reaches the transcript. It is at most 60% of the scroll element's height, and
-a longer list scrolls inside it. The scroll engine is told which element the layer is
+be scrolled clear of the strip, and a wheel or a finger on a pill scrolls the transcript. The
+layer takes no pointer events and the strip takes its own, so a click or a selection beside the
+strip reaches the transcript. It is at most 60% of the scroll element's height, and a longer list
+scrolls inside it, under the line. The scroll engine is told which element the layer is
 (`getEndOverlayEl`, `views/transcript-scroll-engine.ts`): a reader following the end of the chat
-is put at the new end in the same frame as the pills appear, so the reply ends just above them
+is put at the new end in the same frame as the strip appears, so the reply ends just above it
 with nothing of it underneath; a reader who is at the end without following (they pressed on the
 transcript there) is carried along too; a reader who has scrolled up sees nothing move; and a
 press on a pill does not count as one on the transcript.
 
+The strip sits at the left of the transcript's column, and its pills' words start where the
+composer's own text does: the layer measures both and moves the strip by the difference
+(`views/suggestion-alignment.ts`), again whenever the layer, the composer's text box or the strip
+changes size and once the page's fonts have loaded. What scrolls behind the strip shows through a
+veil the size of the strip alone: the page's surface at 55%, over a 10px blur, fading out at its
+top and sides (`style.css`, `suggestion-layer`).
+
 A chat's transcript ends with no padding of its own. What it ends on (the last reply's "Done"
-mark, a person's bubble, the status row) brings a 20px margin, which is all that separates it
-from the footer's line, and the first pill of a shown strip sits 4px under that.
+mark, a person's bubble, the status row) brings a 20px margin, and a strip's line stands 16px
+under that, which is the room its veil fades out in.
 
 The first-run welcome is carried in by the agent's character, once, in the welcome chat, the one a
 first-run workspace opened on (`models/FirstRunWelcome.ts`, `views/first-run-welcome.ts`,
@@ -1314,19 +1328,19 @@ nobody else's (a viewer who is not the owner, a preview and a visit to the chat'
 the welcome meanwhile), and what it holds back goes at once, without a fade, as it starts to play.
 The chat's start suggestions wait behind the welcome (`isWelcomeComingIn`, which `chatStrips`
 reads): from the draw that finds the welcome chat with nobody having spoken in it until the welcome
-is over and the character gone, about eight seconds in (nine when it flies into the avatar), the
-line above the composer stays empty and nothing floats over the transcript, and no answered reply's
+is over and the character gone, about eight seconds in (nine when it flies into the avatar),
+nothing floats over the transcript, neither a strip's line nor its pills, and no answered reply's
 line is drawn under the welcome, nor the one saying when its last message was; then the set rises in
 as any set does. The welcome is marked played in the page's `localStorage` as it starts, so a reload
 in the middle of it, or any later visit, shows it as it ends, and so does another page of the
 browser that was still waiting to play it, which reads the mark on each draw until it plays; reduced
 motion skips it, and a message sent while it plays ends it at once.
 
-Next-step suggestions wait on one quiet line directly above the composer
-(`views/NextStepSuggestions.ts`). In a chat with an agent the line's height is always kept,
-with or without a set, so a set that arrives moves nothing; it is given up only in a room and
-once next-step suggestions are known to be switched off. The line is empty while a reply is
-under way and while no set is ready. The page takes a set up there only when the answer's
+Next-step suggestions are a strip directly above the composer
+(`views/NextStepSuggestions.ts`). It floats over the transcript, so a set that arrives moves
+nothing in the footer, and there is none while a reply is under way, while no set is ready, in a
+room, and once next-step suggestions are switched off. The page takes a set up there only when
+the answer's
 `after_event_id` is the id of the last assistant message the page holds, no user message follows
 that message, the page holds the transcript's end, and the chat's turn is done; so a set left
 from an earlier turn never shows above the composer. A chat nobody has spoken in has no turn to
@@ -1334,12 +1348,11 @@ be in and counts as done: a seeded chat awaiting its first agent, and one whose 
 starting with nothing sent to it (no message brought by its launch, held for it, or on its way
 from the page), which is how a first-run chat's start suggestions stay shown while the agent the
 provider page started comes up. A generated set arrives a few seconds after its reply, with the
-push. Once a set is taken up, the line says "See N suggestions" ("See 1 suggestion" for one) at
-its right end, as quietly as a strip's disable link. A click shows the pills above the line and
-turns the words into "Hide", which hides them again; while they are shown the line carries
-"Disable" immediately left of that, 12px away, for the workspace's owner. Each names itself in
-full ("Hide suggestions", "Disable suggestions") in a tooltip and to screen readers, and the
-line's words end 16px in from the column's edge, in line with a bubble's text.
+push. Once a set is taken up, the strip's line is a button with a chevron: folded, it says
+"Suggestions (N)", and a click shows the pills under the line and turns the words into "Hide",
+which folds them away again; while they are shown the line carries "Disable" at its far end, for
+the workspace's owner. Each names itself in full ("Hide suggestions", "Disable suggestions") to
+screen readers.
 A fixed set
 starts shown, so the first conversation's choices are never behind a click, and a generated set
 starts hidden. Every suggestion of a shown set is drawn.
@@ -1350,14 +1363,24 @@ an empty draft, else the draft's text, a newline, and the label, with the draft'
 it queues behind a running turn, launches a chat awaiting its first message, and carries out an
 armed switch, as a typed message does. With no provider signed in, or the chat's account signed
 out, the click opens the provider chooser and sends nothing, and the suggestions stay for a
-second click; while a switch is being prepared or dictation owns the box it does nothing.
+second click; while a switch is being prepared it does nothing. A click while dictating ends the
+dictation as a press of Send does, and the label goes out after the words heard so far, on a line
+of its own.
 
 The suggestions belong to the reply they were made for. When a message is sent, by a suggestion
 or by typing, or a turn starts from anywhere else, the set leaves the composer at once and is
 drawn in the transcript under the assistant message it follows
-(`views/AnsweredReplySuggestions.ts`): the same line, "See N suggestions", always hidden to
-begin with, whose click shows the pills under it and turns it into "Hide". A pill
-clicked there is sent now, through the composer like any other, and the line stays. It offers
+(`views/AnsweredReplySuggestions.ts`): the same line, "Suggestions (N)", always folded to
+begin with, starting where the reply's own text does, whose click shows the pills under it and
+turns it into "Hide". A pill
+clicked there is sent now, through the composer like any other, and the line stays. The
+suggestion the reply was answered with is checked off there instead: a check stands where its
+number would, and the pill is dimmed and disabled. The page reads which one that is from the
+transcript (`answerToReply`, `views/last-reply.ts`; `pickedSuggestion`,
+`views/SuggestionStrip.ts`): the suggestion whose label is the first message a person sent
+after the reply, or that message's last line, since a pill clicked over a draft is sent under
+the draft's words. So a reloaded page checks off the same one, and a reply answered in the
+person's own words has none checked. The line offers
 no way to switch the placement off. Every answered reply the page knows a set for keeps its
 line: the page keeps each set it is sent by the reply it follows (`sets`, and the stored set it
 drew above the composer, so the line is there the moment the message is sent), and draws one
@@ -1368,8 +1391,8 @@ reached cannot yet tell that the chat waits on its last one. Whether a line's pi
 with a reload. Since the chat app remembers the sets in memory alone, a restart of the app
 leaves a newly loaded page with the line of the last reply only. The line is a part of its own
 in the reply's stretch of the transcript, after the message (`views/conversation-rows.ts`), not
-inside the message, which is drawn once and kept. A room shows neither the line above the
-composer nor any in its transcript, and nor does a chat while next-step suggestions are switched
+inside the message, which is drawn once and kept. A room shows neither the strip above the
+composer nor any line in its transcript, and nor does a chat while next-step suggestions are switched
 off.
 
 A first-run chat's first conversation is a small tree (`first_run_tree.py`), and the
@@ -1495,7 +1518,7 @@ that is offered and leaves it to the page to drop the ones it cannot carry out a
 how many to draw.
 
 The page draws them as one strip (`frontend/src/models/NewChatSuggestions.ts`,
-`views/NewChatStrip.ts`), named "Things to try" to a screen reader. It is there on a chat
+`views/NewChatStrip.ts`), named "Things to try". It is there on a chat
 nobody has said anything in, as soon as the chat is on screen, with what the route answers. On
 the chat's first message, one of this page's still on its way included, the strip goes for
 good, and nothing is left to open it by. The first-run chat never shows it: the route answers
@@ -1504,12 +1527,11 @@ shows the first three suggestions the page can act on and is absent when there a
 page keeps only a suggestion whose action it knows, so a newer backend never produces a dead
 pill.
 
-The strips of the two placements read alike: the pills (`suggestion-strip-pills`), in the layer
-over the transcript's end, over one quiet line (`suggestion-line`), in a column at the
-composer's width in the footer (`views/ChatSuggestions.ts`). The new-chat strip's line holds its
-disable link alone, at its right end, and stands where the next-step line would, at the same
-height, so the column holds one quiet line directly above the composer whichever strip is drawn
-and the strip's going moves nothing. The two strips are
+The strips of the two placements read alike: one quiet line (`suggestion-line`) over the pills
+(`suggestion-strip-pills`), in a column at the composer's width in the layer over the
+transcript's end (`views/ChatSuggestions.ts`). The new-chat strip's pills are always shown, so
+its line is its name as plain words, "Things to try", with "Disable" at its far end, and the
+strip's going moves nothing in the footer. The two strips are
 never drawn together: a chat nobody has spoken in has no reply to suggest answers to, and the
 first-run chat is offered no new-chat suggestions. Should both ever be there, the next-step
 strip is the one drawn.
@@ -1562,7 +1584,7 @@ again.
 
 Two workspace-wide switches say which suggestions are offered, each on unless changed:
 `is_next_step_suggestions_enabled` and `is_new_chat_suggestions_enabled` in the chat settings
-(`chat_settings.py`, `GET /api/settings`). The next-step switch governs the line above the
+(`chat_settings.py`, `GET /api/settings`). The next-step switch governs the strip above the
 composer and the lines in the transcript, and the new-chat switch what
 `GET /api/suggestions/new-chat` answers. `PUT /api/settings` replaces the settings whole, so a
 writer that knows fewer fields would reset the rest; `PUT /api/settings/suggestions` takes
@@ -1571,9 +1593,9 @@ the settings as `GET /api/settings` does. `GET /api/settings/suggestions` reads 
 path, which the manifest names as `suggestion_settings_path`: the shell's workspace routes
 (`GET` and `PUT /api/workspace/suggestions`) pass a client's read and write there. The settings file and both `PUT` routes drop a field the
 settings do not hold, so a file or a writer that carries one keeps every other value. Each
-placement's strip shows the workspace's owner its own link on its line ("Disable", named "Disable
-suggestions", on the next-step line while its pills are shown, "Disable new chat suggestions" on
-the new-chat strip's), which switches that placement off through that route: the strip goes, a
+placement's strip shows the workspace's owner its own link on its line while its pills are shown
+("Disable", named "Disable suggestions" on the next-step line and "Disable new chat suggestions"
+on the new-chat strip's), which switches that placement off through that route: the strip goes, a
 notice with "Undo" takes its place for a few seconds, and where the Imbue Studio app says it
 opens workspace settings the link opens them on their Suggestions group, whose switches write
 through the same route. Every write through either settings route is pushed to every page as
@@ -1647,12 +1669,13 @@ rename does. Models are named
 by family rather than by id, so a change to a provider's model list moves the
 call to the new model instead of breaking it:
 
-- Claude: `claude -p` with no tools and thinking off, on the `haiku` alias; the
-  account's default model when it refuses that.
-- Codex: `codex exec`, read-only and ignoring the account's config, on the newest
-  "luna" model in the account's own model list (the sidecar a model probe keeps
-  in the account folder, probed once when there is none) at its lowest reasoning
-  effort; the account's default model when it offers no luna, or refuses it.
+- Claude: `claude -p` with no tools, no MCP servers and thinking off, on the
+  `haiku` alias; the account's default model when it refuses that.
+- Codex: `codex exec` with every tool that acts off, the system prompt as its
+  instructions and the account's config ignored, on the newest "luna" model in
+  the account's own model list (the sidecar a model probe keeps in the account
+  folder, probed once when there is none) at its lowest reasoning effort; the
+  account's default model when it offers no luna, or refuses it.
 - Grok: `grok -p` with no tools, for one turn, on the account's default model
   (the one its chats start on), from a grok home that holds a copy of the
   account's `config.toml` and is removed with the call.

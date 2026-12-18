@@ -5540,7 +5540,7 @@ def test_a_first_run_chat_awaiting_its_first_agent_answers_its_start_suggestions
                 "suggestion_id": "start-describe",
                 "label": "Describe what you want to make",
                 "action": None,
-                "is_recommended": False,
+                "is_recommended": True,
             },
             {
                 "suggestion_id": "start-showcase",

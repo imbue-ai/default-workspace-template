@@ -33,7 +33,7 @@ A scripted reply is conversation, not work:
 
 - Create no progress steps for it (no `tk create --step`) and send no notification.
 - Use no tools, except the one command path B names.
-- Send the text as written here: the same words, headings, bold and list, with nothing before or after it.
+- Send the text as written here: the same words, headings, bold, quote and list, with nothing before or after it.
 - Do not mention this skill, or that the reply was prepared.
 
 ## Path A: "Describe what you want to make"
@@ -45,7 +45,7 @@ Reply with exactly this message:
 
 What’s annoying, overwhelming, or tedious in your digital life? Go ahead and complain--I’ll help you build something that makes it better.
 
-*Example: I feel scattered. My todos are in a million different places, and I can never find things when I need them. I want a command center that pulls everything into one place and tells me what to do next.*
+> Example: I feel scattered. My todos are in a million different places, and I can never find things when I need them. I want a command center that pulls everything into one place and tells me what to do next.
 
 **Prefer to talk? Tap the mic and think out loud.**
 ```

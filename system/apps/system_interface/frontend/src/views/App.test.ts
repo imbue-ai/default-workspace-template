@@ -10,7 +10,7 @@ import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { ONLY_DESKTOP_REASON } from "../model/failures";
-import type { Desktop, DesktopShortcut } from "../model/records";
+import type { DesktopShortcut } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
   AVATAR_FLIGHT_MS,
@@ -28,6 +28,7 @@ import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
+import { OWNER_KEY } from "../model/Roster";
 import { FakeDesktopApi, FakeDesktopSocket, launchNotTaken, offerApps, settle } from "../testing/fakeShell";
 import { FakeTourApi } from "../testing/fakeTour";
 import {
@@ -1192,8 +1193,9 @@ describe("the desktop shortcut rows", () => {
     cell: { column: 0, row: 0 },
   };
 
-  function homeWith(shortcuts: DesktopShortcut[]): Desktop {
-    return desktopRecord("home", { windows: [windowRecord("win-1", "docs", "/a")], shortcuts });
+  /** The owner's shortcuts as the page holds them now. */
+  function ownerShortcuts(): readonly DesktopShortcut[] {
+    return store.getState().shortcutsByPerson[OWNER_KEY] ?? [];
   }
 
   beforeEach(() => {
@@ -1233,14 +1235,14 @@ describe("the desktop shortcut rows", () => {
     chooseRow("add-to-desktop");
     await settle();
 
-    expect(api.calls).toContain("setDesktopShortcut:home:chat:new:0,0");
-    expect(api.desktops[0].shortcuts.map((shortcut) => shortcut.mode)).toEqual(["new"]);
+    expect(api.calls).toContain("setOwnShortcut:chat:new:0,0");
+    expect(api.shortcuts[OWNER_KEY].map((shortcut) => shortcut.mode)).toEqual(["new"]);
     expect(store.isLauncherOpen()).toBe(false);
 
     openLaunchMenu("chat:new");
     chooseRow("remove-from-desktop");
     await settle();
-    expect(api.calls).toContain("removeDesktopShortcut:home:chat:new");
+    expect(api.calls).toContain("removeOwnShortcut:chat:new");
   });
 
   it("offers each of an app's default shortcuts from its own launcher row", async () => {
@@ -1250,13 +1252,12 @@ describe("the desktop shortcut rows", () => {
     chooseRow("add-to-desktop");
     await settle();
 
-    expect(api.calls).toContain("setDesktopShortcut:home:screen:browser:0,0");
-    expect(api.calls.some((call) => call.startsWith("setDesktopShortcut:home:screen:screen"))).toBe(false);
+    expect(api.calls).toContain("setOwnShortcut:screen:browser:0,0");
+    expect(api.calls.some((call) => call.startsWith("setOwnShortcut:screen:screen"))).toBe(false);
   });
 
-  it("draws an added or removed shortcut at once, and puts the desktop back when the shell refuses", async () => {
-    const shownApps = (): string[] =>
-      (store.getState().desktops[0]?.shortcuts ?? []).map((shortcut) => shortcut.target.app);
+  it("draws an added or removed shortcut at once, and puts the list back when the shell refuses", async () => {
+    const shownApps = (): string[] => ownerShortcuts().map((shortcut) => shortcut.target.app);
 
     openLaunchMenu("docs:new");
     chooseRow("add-to-desktop");
@@ -1283,22 +1284,41 @@ describe("the desktop shortcut rows", () => {
     ]);
   });
 
-  it("keeps a shortcut a broadcast put on the desktop while a refused add was in flight", async () => {
+  it("keeps a shortcut a broadcast put in the list while a refused add was in flight", async () => {
     api.refusal = "the answer was lost";
     void store.addShortcut("docs", "new", "focus");
-    const broadcast = homeWith([DOCS_NEW]);
-    socket.deliver().onDesktopsUpdated([broadcast]);
+    const broadcast = { [OWNER_KEY]: [DOCS_NEW] };
+    socket.deliver().onShortcutsUpdated(broadcast);
     await settle();
-    expect(store.getState().desktops[0].shortcuts).toEqual(broadcast.shortcuts);
+    expect(ownerShortcuts()).toBe(broadcast[OWNER_KEY]);
   });
 
   it("leaves a shortcut off when a broadcast says it is gone while a refused removal was in flight", async () => {
-    socket.deliver().onDesktopsUpdated([homeWith([DOCS_NEW])]);
+    socket.deliver().onShortcutsUpdated({ [OWNER_KEY]: [DOCS_NEW] });
     api.refusal = "the answer was lost";
     void store.removeShortcut("docs", "new");
-    socket.deliver().onDesktopsUpdated([homeWith([])]);
+    socket.deliver().onShortcutsUpdated({ [OWNER_KEY]: [] });
     await settle();
-    expect(store.getState().desktops[0].shortcuts).toEqual([]);
+    expect(ownerShortcuts()).toEqual([]);
+  });
+
+  it("offers to take off, on another of the viewer's desktops, a shortcut added on the first", async () => {
+    api.desktops = [...api.desktops, desktopRecord("work")];
+    socket.deliver().onDesktopsUpdated(api.desktops);
+    openLaunchMenu("docs:new");
+    chooseRow("add-to-desktop");
+    await settle();
+
+    // The shortcuts are the person's, so the other desktop draws the same icon and its menus read the same list.
+    await store.switchDesktop("work");
+    m.redraw.sync();
+    expect(document.querySelector('[data-shortcut="docs:new"]')).not.toBeNull();
+    openLaunchMenu("docs:new");
+    expect(document.querySelector('[data-menu-part="menu"] [data-menu-row="add-to-desktop"]')).toBeNull();
+    chooseRow("remove-from-desktop");
+    await settle();
+    expect(api.shortcuts[OWNER_KEY]).toEqual([]);
+    expect(document.querySelector('[data-shortcut="docs:new"]')).toBeNull();
   });
 
   it("offers the same row on a taskbar entry's menu, for the app's own shortcut", async () => {
@@ -1307,17 +1327,17 @@ describe("the desktop shortcut rows", () => {
     rightClick(entry);
     chooseRow("add-to-desktop");
     await settle();
-    expect(api.calls).toContain("setDesktopShortcut:home:docs:new:0,0");
+    expect(api.calls).toContain("setOwnShortcut:docs:new:0,0");
 
     rightClick(entry);
     chooseRow("remove-from-desktop");
     await settle();
-    expect(api.calls).toContain("removeDesktopShortcut:home:docs:new");
+    expect(api.calls).toContain("removeOwnShortcut:docs:new");
   });
 
   it("gives the icon's own menu the same plain Remove from desktop row as the other menus, taking it off at once", () => {
-    api.desktops = [homeWith([DOCS_NEW])];
-    socket.deliver().onDesktopsUpdated(api.desktops);
+    api.shortcuts = { [OWNER_KEY]: [DOCS_NEW] };
+    socket.deliver().onShortcutsUpdated(api.shortcuts);
     m.redraw.sync();
     rightClick(document.querySelector('[data-shortcut="docs:new"]') as HTMLElement);
     const row = document.querySelector('[data-menu-part="menu"] [data-menu-row="remove-from-desktop"]') as HTMLElement;
@@ -1326,7 +1346,7 @@ describe("the desktop shortcut rows", () => {
     expect(row.outerHTML).not.toContain("text-content-danger");
     expect(row.querySelector("svg")).toBeNull();
     chooseRow("remove-from-desktop");
-    expect(store.getState().desktops[0].shortcuts).toEqual([]);
+    expect(ownerShortcuts()).toEqual([]);
   });
 
   it("offers only an app's own desktop shortcut: its first launch path taking no text, focusing", async () => {
@@ -1350,7 +1370,7 @@ describe("the desktop shortcut rows", () => {
     openLaunchMenu("notes:browse");
     chooseRow("add-to-desktop");
     await settle();
-    expect(api.desktops[0].shortcuts.map((shortcut) => [shortcut.target.launch, shortcut.mode])).toEqual([
+    expect(api.shortcuts[OWNER_KEY].map((shortcut) => [shortcut.target.launch, shortcut.mode])).toEqual([
       ["browse", "focus"],
     ]);
   });
@@ -1761,6 +1781,34 @@ describe("a dialog's failed save", () => {
 describe("the switch to the phone layout", () => {
   recordResizeObservers();
 
+  // The bar draws the avatar from its first paint, before the workspace's design is read: until then it is the
+  // workspace's own character, a rig that asks the browser about motion, which jsdom cannot answer.
+  beforeEach(() => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined })),
+    );
+  });
+
+  /** A phone's store over the fake shell in hand, which a test fills before it asks for this. */
+  function phoneStore(): DesktopStore {
+    return new DesktopStore({
+      clientId: CLIENT,
+      api,
+      socket,
+      metrics: themeMetricsRecord(),
+      modes: { isPhone: true, isTouch: true },
+      redraw: () => m.redraw(),
+      reloadInterface: () => undefined,
+      soloWindowId: null,
+      outsideLinks: {
+        openInEmbedder: () => undefined,
+        openInBrowser: () => undefined,
+        launchInSystemApp: () => undefined,
+      },
+    });
+  }
+
   it("re-lays the shown page as its host shrinks under a keyboard and turns with the phone", () => {
     store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
     m.redraw.sync();
@@ -1793,12 +1841,37 @@ describe("the switch to the phone layout", () => {
     expect(rightClick().defaultPrevented).toBe(true);
   });
 
+  it("launches the chat app from the bar's avatar where no chat window is there, and opens the start sheet where there is no chat app", async () => {
+    const tapAvatar = async (): Promise<void> => {
+      (document.querySelector("[data-phone-chat]") as HTMLElement).click();
+      await settle();
+      m.redraw.sync();
+    };
+    // The desktop holds a docs window alone, and docs is the only app: there is no chat to show or to launch.
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+    await tapAvatar();
+    expect(store.getState().phone.sheet).toBe("start");
+    expect(api.calls.filter((call) => call.startsWith("launch:"))).toEqual([]);
+    pressEscape();
+
+    // A chat app with no window: the avatar launches it, as its home tile would.
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    m.redraw.sync();
+    expect(document.querySelector("[data-phone-chat]")?.getAttribute("aria-label")).toBe("Show Chat");
+    await tapAvatar();
+    expect(store.getState().phone.sheet).toBeNull();
+    expect(api.calls.filter((call) => call.startsWith("launch:home:chat:"))).toHaveLength(1);
+  });
+
   it("toasts a failed start-sheet run, drawing nothing in the sheet, and keeps a text that did not go for its next opening", async () => {
     offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
     store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
     m.redraw.sync();
     const openStartSheet = (): HTMLTextAreaElement => {
-      (document.querySelector("[data-phone-new]") as HTMLElement).click();
+      (document.querySelector("[data-phone-pill]") as HTMLElement).click();
+      m.redraw.sync();
+      (document.querySelector("[data-phone-open-something]") as HTMLElement).click();
       m.redraw.sync();
       return document.querySelector("[data-phone-start-field]") as HTMLTextAreaElement;
     };
@@ -1831,6 +1904,104 @@ describe("the switch to the phone layout", () => {
     expect(openStartSheet().value).toBe("");
   });
 
+  describe("with a pinned chat, under a chrome", () => {
+    let chrome: { postMessage: ReturnType<typeof vi.fn> };
+
+    /** What the chrome was told about its title bar, in order. */
+    function titlebarWanted(): unknown[] {
+      return chrome.postMessage.mock.calls
+        .map(([message]) => message as { type?: string; isWanted?: unknown })
+        .filter((message) => message.type === "minds:titlebar-wanted")
+        .map((message) => message.isWanted);
+    }
+
+    function tap(selector: string): void {
+      (document.querySelector(selector) as HTMLElement).click();
+      m.redraw.sync();
+    }
+
+    /** A phone over a desktop holding a docs window and the pinned chat, framed by a chrome, once it has landed. */
+    beforeEach(async () => {
+      unmountViews();
+      chrome = { postMessage: vi.fn() };
+      Object.defineProperty(window, "parent", { value: chrome, configurable: true });
+      api = new FakeDesktopApi();
+      socket = new FakeDesktopSocket();
+      api.apps = [appRecord("docs"), chatLikeAppRecord("chat")];
+      api.desktops = [
+        desktopRecord("home", {
+          windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-chat", "chat", "/", { is_pinned: true })],
+        }),
+      ];
+      store = phoneStore();
+      mountView(() =>
+        m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+      );
+      await store.start(NO_LINK);
+      m.redraw.sync();
+    });
+
+    afterEach(() => {
+      Object.defineProperty(window, "parent", { value: window, configurable: true });
+    });
+
+    it("puts the chat on screen from the bar and goes back to what was there before it", () => {
+      // With nothing recorded the phone lands on the chat, so its control is pressed and leads home.
+      expect(store.getState().phone.shown).toEqual({ kind: "window", windowId: "win-chat" });
+      expect(document.querySelector("[data-phone-chat]")?.getAttribute("data-phone-chat")).toBe("shown");
+      tap("[data-phone-chat]");
+      expect(store.getState().phone.shown).toEqual({ kind: "home" });
+      expect(document.querySelector("[data-phone-chat]")?.getAttribute("data-phone-chat")).toBe("hidden");
+
+      // From a window, the chat comes up over it and a second press returns to that window.
+      store.showOnPhone({ kind: "window", windowId: "win-1" });
+      m.redraw.sync();
+      tap("[data-phone-chat]");
+      expect(store.getState().phone.shown).toEqual({ kind: "window", windowId: "win-chat" });
+      tap("[data-phone-chat]");
+      expect(store.getState().phone.shown).toEqual({ kind: "window", windowId: "win-1" });
+
+      // From the home grid, a second press returns to the home grid.
+      tap("[data-phone-home]");
+      tap("[data-phone-chat]");
+      tap("[data-phone-chat]");
+      expect(store.getState().phone.shown).toEqual({ kind: "home" });
+    });
+
+    it("tells the chrome its title bar is wanted on the home grid alone, each change once", () => {
+      // Wanted before the page landed, and not once it landed on the chat.
+      expect(titlebarWanted()).toEqual([true, false]);
+
+      tap("[data-phone-home]");
+      expect(titlebarWanted()).toEqual([true, false, true]);
+      // A redraw that changes nothing says nothing.
+      m.redraw.sync();
+      expect(titlebarWanted()).toEqual([true, false, true]);
+
+      store.showOnPhone({ kind: "window", windowId: "win-1" });
+      m.redraw.sync();
+      expect(titlebarWanted()).toEqual([true, false, true, false]);
+      // From one window to another, the bar stays away.
+      tap("[data-phone-chat]");
+      expect(titlebarWanted()).toEqual([true, false, true, false]);
+
+      // The desktop layout, which takes over on a wider window, keeps the bar.
+      store.setThemeMetrics(themeMetricsRecord(), { isPhone: false, isTouch: false });
+      m.redraw.sync();
+      expect(titlebarWanted()).toEqual([true, false, true, false, true]);
+    });
+
+    it("opens the start sheet from the windows sheet", () => {
+      tap("[data-phone-pill]");
+      expect(document.querySelector("[data-phone-window-row]")).not.toBeNull();
+      tap("[data-phone-open-something]");
+
+      expect(store.getState().phone.sheet).toBe("start");
+      expect(document.querySelector("[data-phone-start-field]")).not.toBeNull();
+      expect(document.querySelector("[data-phone-window-row]")).toBeNull();
+    });
+  });
+
   it("draws no home grid before the phone lands, so the window it lands on is not preceded by home", async () => {
     unmountViews();
     api = new FakeDesktopApi();
@@ -1838,21 +2009,7 @@ describe("the switch to the phone layout", () => {
     api.apps = [appRecord("docs")];
     api.desktops = [desktopRecord("home")];
     const answerReads = api.holdReads();
-    store = new DesktopStore({
-      clientId: CLIENT,
-      api,
-      socket,
-      metrics: themeMetricsRecord(),
-      modes: { isPhone: true, isTouch: true },
-      redraw: () => m.redraw(),
-      reloadInterface: () => undefined,
-      soloWindowId: null,
-      outsideLinks: {
-        openInEmbedder: () => undefined,
-        openInBrowser: () => undefined,
-        launchInSystemApp: () => undefined,
-      },
-    });
+    store = phoneStore();
     const starting = store.start(NO_LINK);
     mountView(() =>
       m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
@@ -1876,21 +2033,7 @@ describe("the switch to the phone layout", () => {
     api.refusal = new HttpError(
       readFailure({ status: 504, body: null, rawText: "Gateway Timeout", requestKind: "read" }),
     );
-    store = new DesktopStore({
-      clientId: CLIENT,
-      api,
-      socket,
-      metrics: themeMetricsRecord(),
-      modes: { isPhone: true, isTouch: true },
-      redraw: () => m.redraw(),
-      reloadInterface: () => undefined,
-      soloWindowId: null,
-      outsideLinks: {
-        openInEmbedder: () => undefined,
-        openInBrowser: () => undefined,
-        launchInSystemApp: () => undefined,
-      },
-    });
+    store = phoneStore();
     await store.start(NO_LINK);
     mountView(() =>
       m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),

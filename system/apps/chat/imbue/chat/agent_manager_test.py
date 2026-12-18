@@ -1282,7 +1282,7 @@ def test_a_first_run_seed_offers_the_start_suggestions_under_the_welcomes_last_t
             after_event_id=last_event["event_id"],
             source=SuggestionSource.FIXED,
             suggestions=(
-                Suggestion(suggestion_id="start-describe", label=START_DESCRIBE_LABEL, is_recommended=False),
+                Suggestion(suggestion_id="start-describe", label=START_DESCRIBE_LABEL, is_recommended=True),
                 Suggestion(suggestion_id="start-showcase", label=START_SHOWCASE_LABEL, is_recommended=False),
                 Suggestion(suggestion_id="start-learn", label=START_LEARN_LABEL, is_recommended=False),
             ),

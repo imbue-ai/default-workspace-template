@@ -3825,6 +3825,64 @@ describe("MessageInput dictation", () => {
     expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, withDictationNote("Ship it."), expect.any(String));
   });
 
+  it("finishes the words first when a suggestion is picked while dictating, then sends both once", async () => {
+    const { render } = composer();
+    startDictating(render);
+    mocks.dictationEvents!.onFinalWords("Ship it.");
+    submitSuggestion(CHAT, "More ideas");
+    render();
+    await flushAsync();
+    expect(mocks.dictation!.stop).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    setDictationState("idle");
+    render();
+    await flushAsync();
+    render();
+    await flushAsync();
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledWith(
+      CHAT,
+      withDictationNote("Ship it.\nMore ideas"),
+      expect.any(String),
+    );
+  });
+
+  it("calls off a dictation still starting when a suggestion is picked, and sends the suggestion", async () => {
+    const { render } = composer();
+    startDictating(render, "starting");
+    submitSuggestion(CHAT, "More ideas");
+    render();
+    await flushAsync();
+    expect(mocks.dictation!.cancel).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    setDictationState("idle");
+    render();
+    await flushAsync();
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "More ideas", expect.any(String));
+  });
+
+  it("sends once when a suggestion is picked after Send was pressed while dictating", async () => {
+    const { render } = composer();
+    startDictating(render);
+    mocks.dictationEvents!.onFinalWords("Ship it.");
+    (findByAttr(render(), "aria-label", "Send message")!.attrs!.onclick as () => void)();
+    submitSuggestion(CHAT, "More ideas");
+    render();
+    await flushAsync();
+    setDictationState("idle");
+    render();
+    await flushAsync();
+    render();
+    await flushAsync();
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledWith(
+      CHAT,
+      withDictationNote("Ship it.\nMore ideas"),
+      expect.any(String),
+    );
+  });
+
   it("drops the unfinished words on Escape and keeps the final ones", () => {
     const { render } = composer();
     startDictating(render);
