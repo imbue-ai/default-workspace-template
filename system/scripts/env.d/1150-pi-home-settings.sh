@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# env.d unit: pin pi's terminal mode, cache warming and built-in extensions in the home
-# settings every pi agent reads (each agent's settings.json is a link to this file).
+# env.d unit: sets pi's terminal mode, cache warming and built-in extensions in the home
+# settings every pi agent links to, each only where the file has none, so a value the user set wins.
+# The first-boot seed runs it too.
 #
-# pi 1.0 changed three defaults: the terminal UI runs fullscreen, so the agent's tmux pane
-# keeps none of the conversation; prompt caches are kept warm with model requests for up to
-# 30 minutes after each run, billed to the user's account; and the mcp, codemode and
-# tool-search built-in extensions load. This unit keeps each of them as it was, and writes a
-# key only where the file has none, so a value the user set wins. cacheWarming is read from
-# this file only. The first-boot seed (seed_home_skeleton.sh) runs it too, so a new
-# workspace's first chat starts with these settings.
+# pi 1.x defaults to a fullscreen UI, which leaves the agent's tmux pane none of the conversation, to
+# keeping prompt caches warm with paid model requests for up to 30 minutes after each run (read from
+# this file only), and to loading the mcp, codemode and tool-search built-ins.
 #
 # env.d contract: idempotent with a fast satisfied-check -- no markers.
 set -euo pipefail
