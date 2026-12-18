@@ -39,22 +39,19 @@ overwrite (the worktree is kept).
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
+from agents_shared.scratch import scratch_parent
 from agents_shared.supervisord_boot_check import realizes_programs
 from agents_shared.validate_skill import stamp_exemptions
 
 LEDGER = "docs/VERSION_HISTORY.md"
 # `trial` names its worktree with this, so `land` and `discard` act on no other worktree.
 TRIAL_PREFIX = "merge-template-"
-# A checkout of the workspace is not for the small in-memory /tmp of a workspace. An
-# explicit TMPDIR still decides.
-_SCRATCH_PARENT = Path("/var/tmp")
 
 
 class MergeTemplateError(Exception):
@@ -113,12 +110,7 @@ def _keep_own_ledger(worktree: Path, conflicted: list[str]) -> list[str]:
 
 def trial(repo: Path, fetched: str, is_unrelated_allowed: bool) -> dict[str, str]:
     commit = _git_out(repo, "rev-parse", "--verify", f"{fetched}^{{commit}}")
-    parent = (
-        _SCRATCH_PARENT
-        if not os.environ.get("TMPDIR") and _SCRATCH_PARENT.is_dir()
-        else None
-    )
-    worktree = Path(tempfile.mkdtemp(prefix=TRIAL_PREFIX, dir=parent))
+    worktree = Path(tempfile.mkdtemp(prefix=TRIAL_PREFIX, dir=scratch_parent()))
     try:
         _git_out(repo, "worktree", "add", "-q", "--detach", str(worktree), "HEAD")
     except MergeTemplateError:

@@ -58,6 +58,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from agents_shared.scratch import scratch_parent
 from agents_shared.skill_checks import SkillTree, shared_references, skill_dirs
 from agents_shared.supervisord_boot_check import realizes_programs
 
@@ -825,7 +826,12 @@ def assemble(request: AssemblyRequest, repo: Path, live: Path | None) -> None:
 
 @contextmanager
 def scratch_directories() -> Generator[tuple[Path, Path]]:
-    with tempfile.TemporaryDirectory() as stage, tempfile.TemporaryDirectory() as tools:
+    """The stage, which holds a copy of every included path, and a directory for tools."""
+    parent = scratch_parent()
+    with (
+        tempfile.TemporaryDirectory(dir=parent) as stage,
+        tempfile.TemporaryDirectory(dir=parent) as tools,
+    ):
         yield Path(stage), Path(tools)
 
 
