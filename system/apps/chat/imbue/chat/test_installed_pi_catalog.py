@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 from typing import Final
 
+from ai_integration.account_calls import DEFAULT_PI_MODELS
+
 from imbue.chat.harnesses.pi_coding.model import build_catalog
 
 _SEED_SCRIPT: Final[Path] = Path(__file__).resolve().parents[5] / "system" / "scripts" / "seed_home_skeleton.sh"
@@ -62,3 +64,17 @@ def test_the_installed_pi_catalog_holds_the_default_model_the_workspace_seeds(
     assert seeded is not None, f"no seeded pi default model found in {_SEED_SCRIPT.name}"
 
     assert "/".join(seeded.groups()) in _catalog_tags(installed_pi_provider_data_dir)
+
+
+def test_the_installed_pi_catalog_holds_every_default_model_of_a_pi_account(
+    installed_pi_provider_data_dir: Path,
+) -> None:
+    catalog_tags = set(_catalog_tags(installed_pi_provider_data_dir))
+
+    missing = sorted(
+        f"{provider}/{model}"
+        for provider, model in DEFAULT_PI_MODELS.items()
+        if f"{provider}/{model}" not in catalog_tags
+    )
+
+    assert missing == []

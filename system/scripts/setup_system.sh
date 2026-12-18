@@ -54,7 +54,7 @@ provision_drop_inherited_pins
 : "${NODE_VERSION:=24.22.1}"
 : "${CLAUDE_CODE_VERSION:=2.1.331}"
 : "${CODEX_VERSION:=0.169.0}"
-: "${PI_VERSION:=0.87.1}"
+: "${PI_VERSION:=1.10.0}"
 : "${PLAYWRIGHT_CLI_VERSION:=0.1.18}"
 : "${OPENCODE_VERSION:=1.19.5}"
 : "${MODAL_VERSION:=1.6.2}"

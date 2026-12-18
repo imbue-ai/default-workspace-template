@@ -60,11 +60,11 @@ _PROBES: Final[dict[HarnessType, tuple[tuple[str, ...], str | None]]] = {
     # pi's lanes are file writes, so this is not asking "did a browser flow finish" -- it is
     # asking whether pi actually ACCEPTED the file we just wrote.
     #
-    # The string matters: measured against 0.83.0, 0.84.1 and 0.87.1, an empty dir, an unknown
-    # provider id and a malformed auth.json all print "No models available. Use /login ..."
-    # and exit 0. Matching anything else -- "No usable API key is configured", which pi
-    # prints when asked to take a TURN, not when asked to list -- makes NO unreachable and
-    # the probe a network round trip that always says yes.
+    # The string matters: measured against 1.10.0, an empty dir and an unknown provider id
+    # print "No models available. Use /login ..." and exit 0, and a malformed auth.json
+    # prints it and exits 1. Matching anything else -- "No usable API key is configured",
+    # which pi prints when asked to take a TURN, not when asked to list -- makes NO
+    # unreachable and the probe a network round trip that always says yes.
     HarnessType.PI_CODING: (("pi", "--list-models"), "No models available"),
 }
 

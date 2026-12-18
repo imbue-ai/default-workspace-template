@@ -12,6 +12,7 @@ import pytest
 from ai_integration.account_calls import (
     DEFAULT_GEMINI_API_MODEL,
     DEFAULT_OPENAI_API_MODEL,
+    DEFAULT_PI_MODELS,
     complete_on_account,
     run_task_on_account,
 )
@@ -1082,7 +1083,7 @@ def test_complete_on_opencode_go_is_billed_to_the_subscription(
     assert result.provider is AIProvider.OPENCODE_GO
     assert result.billing is AIBilling.SUBSCRIPTION
     assert result.cost_usd is None
-    assert result.model == "kimi-k2.6"
+    assert result.model == DEFAULT_PI_MODELS["opencode-go"]
     assert result.usage is not None and result.usage.input_tokens == 11
 
 
