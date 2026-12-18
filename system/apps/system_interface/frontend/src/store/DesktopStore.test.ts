@@ -2672,7 +2672,7 @@ describe("gestures", () => {
   }
 
   it("an internal app's shortcut is not drawn until the app is an ordinary one again", async () => {
-    // An internal app keeps a shortcut the desktop already holds, undrawn, until the app is an ordinary one.
+    // An internal app keeps a shortcut a person already holds, undrawn, until the app is an ordinary one.
     api.apps = [appRecord("docs"), appRecord("notes", { internal: true })];
     const store = await shortcutStore();
     expect(cellsByApp(store)).toEqual({ docs: "0,0" });
