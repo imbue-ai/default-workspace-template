@@ -1,6 +1,6 @@
 ---
 name: manage-routines
-description: "See, add, change, run, pause, or remove this workspace's routines -- anything that runs on a schedule and then exits, the built-in Caretaker included. Use when the user asks for anything periodic (\"every morning\", \"every 15 minutes\", \"remind me at 3pm\"), asks what runs on its own, or wants a scheduled thing turned off, retimed, run now, or fixed, and whenever something being built needs a scheduled job (a sync, a health check): that is a routine, never a supervisord program or a cron line."
+description: "See, add, change, run, pause, or remove this workspace's routines -- anything that runs on a schedule and then exits, the built-in Caretaker included. Use when the user asks for anything periodic (\"every morning\", \"once a week\", \"every 15 minutes\", \"remind me at 3pm\"), asks what runs on its own, or wants a scheduled thing turned off, retimed, run now, or fixed, and whenever something being built needs a scheduled job (a sync, a health check): that is a routine, never a supervisord program or a cron line."
 metadata:
   author: imbue
 ---
