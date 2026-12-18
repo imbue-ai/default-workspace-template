@@ -126,7 +126,7 @@ def _expression_end(source: str, start: int) -> int:
 
 
 # What ends a line, or opens the next, of an expression that carries on across the newline: an arrow whose body
-# prettier moved down, or a condition wrapped over several lines.
+# the formatter moved down, or a condition wrapped over several lines.
 _CONTINUING_LINE_ENDS = ("=>", "&&", "||", "??", "?", ":", "=", "+")
 _CONTINUING_LINE_STARTS = ("?", ":", ".", "&&", "||", "??", "+")
 
