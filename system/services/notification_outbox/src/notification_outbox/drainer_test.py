@@ -968,6 +968,19 @@ def test_an_add_carrying_members_the_contract_does_not_name_is_posted_with_its_s
     }
 
 
+def test_a_chat_read_carrying_members_the_contract_does_not_name_is_posted_with_its_two_members_only(
+    drainer: OutboxDrainer, fake_inbox: FakeInbox
+) -> None:
+    # Breaks: a script writing the socket directly sends the inbox app members its contract does not name, which can
+    # have the app refuse the chat's reads.
+    read = _chat_read("chat-7", datetime(2026, 12, 16, 11, 59, 30, tzinfo=UTC))
+    body = {**read, "padding": "x" * 300_000}
+
+    assert drainer.ingest(OutboxRoute.CHAT_READS, body) is InboxOutcome.ACCEPTED
+
+    assert [call.body for call in fake_inbox.calls] == [read]
+
+
 def test_a_drop_box_add_without_a_title_is_posted_with_the_members_it_has_and_the_drain_goes_on(
     drainer: OutboxDrainer, fake_inbox: FakeInbox, outbox_store: OutboxStore, workspace_root: Path
 ) -> None:

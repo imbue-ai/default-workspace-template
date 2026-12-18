@@ -91,8 +91,10 @@ An entry is one of two requests to the inbox app:
   `is_watched`), whatever reached the socket or the drop box, so a script that
   writes the socket directly cannot send more. One whose id is already pending
   sends nothing and answers `queued`.
-- **A chat read** (`POST .../v1/chat-reads`). When several are pending for one
-  chat, one request carries the latest `looked_at` and a 200 deletes them all.
+- **A chat read** (`POST .../v1/chat-reads`), posted with its `chat_id` and
+  `looked_at` only, as an add is with its seven members. When several are
+  pending for one chat, one request carries the latest `looked_at` and a 200
+  deletes them all.
 
 There is no entry for a permission request: those stay the pending requests
 both clients already read, and the inbox app holds agent messages only. Nothing

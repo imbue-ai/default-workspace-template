@@ -40,6 +40,8 @@ _ADD_MEMBERS: Final[tuple[str, ...]] = (
     "sent_at",
     "is_watched",
 )
+# The members of a chat read the inbox app's contract names; a chat read is posted with these alone.
+_CHAT_READ_MEMBERS: Final[tuple[str, ...]] = ("chat_id", "looked_at")
 # A surrogate, which in a decoded string is always one without its pair: it can be neither stored nor posted.
 _LONE_SURROGATE_PATTERN: Final[re.Pattern[str]] = re.compile("[\ud800-\udfff]")
 _REPLACEMENT_CHARACTER: Final[str] = "\ufffd"
@@ -164,15 +166,15 @@ def drop_box_chat_read_entry_id(file_name: str) -> str:
 
 
 def chat_read_entry(body: Mapping[str, object], entry_id: str) -> PendingEntry:
-    """The entry of a chat read, under an id of its own, made when the chat was looked at, with each lone surrogate
-    replaced; raises InvalidOutboxRequestError."""
+    """The entry of a chat read, under an id of its own, made when the chat was looked at, holding the members of
+    ``body`` the contract names and no others, with each lone surrogate replaced; raises InvalidOutboxRequestError."""
     body = _encodable_body(body)
     fields = _read_fields(_ChatReadFields, body)
     return PendingEntry(
         entry_id=entry_id,
         kind=EntryKind.CHAT_READ,
         created_at=fields.looked_at,
-        body=dict(body),
+        body={member: body[member] for member in _CHAT_READ_MEMBERS},
     )
 
 
