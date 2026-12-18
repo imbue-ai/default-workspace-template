@@ -72,7 +72,7 @@ kind of line it gets:
   each week on Monday; say if you'd rather Sunday.").
 - A problem still there that they cannot help with (a repair you could not
   make, a pass that failed): what is still wrong, and that you will try
-  again.
+  again when it changes or when they ask.
 - Everything that changed nothing they would notice: one shared line naming
   each thing, with "and <n> more" after the first three ("Fixed a small
   problem in your reading app, and made Today, CRM, Decisions and 4 more
@@ -121,7 +121,7 @@ Good morning. Three things need you.
 **Overnight**
 - All replies under your Substack notes and posts come through again. About two-thirds were being skipped.
 - Open loops and the data health check no longer flag normal mornings or switched-off jobs as problems.
-- Two Today items about Reed still point to an email that's gone. Not fixed yet; I'll try again.
+- Two Today items about Reed still point to an email that's gone. Not fixed yet; I'll try again if it changes, or now if you ask.
 - Made Today, CRM, Decisions and 4 more sturdier. Nothing about how they work changed.
 
 If you want: I can clear 737 identical copies of your TODO list that piled up (110 MB).
