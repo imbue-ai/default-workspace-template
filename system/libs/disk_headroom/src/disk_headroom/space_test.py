@@ -122,7 +122,9 @@ def test_a_path_on_another_filesystem_is_not_held_to_the_quota(tmp_path: Path) -
     diskinfo = tmp_path / ".host-diskinfo"
     _write_diskinfo(diskinfo, limit=_GIB, used=_GIB, published_at=_NOW)
 
-    space = read_disk_space(_OTHER_FILESYSTEM, host_diskinfo=diskinfo, clock=lambda: _NOW)
+    space = read_disk_space(
+        _OTHER_FILESYSTEM, host_diskinfo=diskinfo, clock=lambda: _NOW
+    )
 
     assert space.quota_free is None
     assert space.free == space.filesystem_free
