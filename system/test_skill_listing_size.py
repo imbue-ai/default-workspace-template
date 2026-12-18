@@ -35,7 +35,6 @@ _CLAUDE_CODE_BUDGETED_WINDOW_CHARS = 3_000_000
 _CLAUDE_CODE_DEFAULT_LISTING_FRACTION = 0.01
 _CLAUDE_CODE_MAX_DESCRIPTION_CHARS = 1_536
 _CLAUDE_CODE_OTHER_SKILLS_CHARS = 10_000
-_CLAUDE_CODE_UNLISTED_OVERRIDES = frozenset({"user-invocable-only", "off"})
 
 _CODEX_LISTING_TOKENS = 10_000
 _CODEX_BYTES_PER_TOKEN = 4
@@ -59,11 +58,18 @@ def _claude_settings() -> dict[str, Any]:
 
 
 def _claude_code_listing_line(name: str, description: str, override: str) -> str:
-    if override == "name-only":
-        return f"- {name}\n"
-    if override in _CLAUDE_CODE_UNLISTED_OVERRIDES:
-        return ""
-    return f"- {name}: {description[:_CLAUDE_CODE_MAX_DESCRIPTION_CHARS]}\n"
+    match override:
+        case "on":
+            return f"- {name}: {description[:_CLAUDE_CODE_MAX_DESCRIPTION_CHARS]}\n"
+        case "name-only":
+            return f"- {name}\n"
+        case "user-invocable-only" | "off":
+            return ""
+        case _:
+            raise AssertionError(
+                f"skillOverrides in {_CLAUDE_SETTINGS_PATH.relative_to(_REPO_ROOT)} gives {name} the "
+                f"state {override!r}; Claude Code knows only on, name-only, user-invocable-only and off"
+            )
 
 
 def _claude_code_listing_chars(skills: list[tuple[str, str]]) -> int:
