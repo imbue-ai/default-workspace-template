@@ -1,0 +1,1 @@
+The design system's docs say users' apps are built on it by default (and never held to its checks), and how an app serves the theme, workspace colour and fonts the page kit loads through the app SDK (`register_workspace_theme_routes`). `themeable-apps.md` is now for apps with a look of their own.

@@ -8,6 +8,10 @@ on and off from its window menu (Theming, On or Off); while it is off, the shell
 standard theme to that app's pages, which puts nothing on them. The design is
 `docs/system/blueprint/workspace-themes/plan-workspace-themes.md`, section 5.3.
 
+An app the `build-app` skill makes today is built on the design system from the start
+(`[theming] mode = "tokens"`, the whole page kit loaded): every theme reaches it already. This page
+is for an app with a look of its own, made before that or given one at the user's request.
+
 Making an app themeable means writing its look so every theme reaches it, while it keeps the look
 it has today when theming is off. A literal color or font the app sets is one no theme can change.
 
@@ -30,9 +34,10 @@ The page reaches both on its own origin, never the shell's:
 - `/_static/workspace_theme.js`, the page kit's script, which the shell builds. An app on the
   app SDK already serves it: `register_shell_module_routes(app)` from
   `imbue.app_sdk.shell_modules` fetches the page kit from the shell beside the app contract.
-- `/_static/themes/`, the theme files the kit loads: call
-  `register_workspace_theme_route(app)` from `workspace_themes.flask_routes`, and add
-  `**THEME_STATIC_ROUTE_TABLE` from the same module to the app's `ROUTE_TABLE`.
+- `/_static/themes/`, `/_static/workspace_color.css` and `/_static/fonts/`, the theme files,
+  colour and fonts the kit loads: an app the `build-app` skill made already serves them. Any
+  other app calls `register_workspace_theme_routes(app)` from `imbue.app_sdk.workspace_theme`,
+  and adds `**WORKSPACE_THEME_ROUTE_TABLE` from the same module to its `ROUTE_TABLE`.
 
 Then load the kit in the page's `<head>`, after the app's own stylesheet:
 

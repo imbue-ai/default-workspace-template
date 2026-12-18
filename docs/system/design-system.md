@@ -104,7 +104,9 @@ If something is repeated across apps and isn't here, add it to the library rathe
 
 ### Plain-HTML apps
 
-A page built as plain HTML loads the page kit (`/_static/workspace_theme.css` and `.js`; see `themeable-apps.md`).
+A page built as plain HTML loads the page kit (`/_static/workspace_theme.css` and `.js`), which the app SDK serves
+from the app's own origin (`register_shell_module_routes`), with the theme, workspace colour and fonts the kit loads
+(`register_workspace_theme_routes`). An app the `build-app` skill makes starts that way.
 It reads the same tokens and fonts, and draws plain controls as the system's components: `<button data-variant="...">`,
 text inputs, selects, checkboxes, and elements marked `data-part="tile"`, `"list-row"`, `"badge"` (with
 `data-tone`), `"menu"`, `"menu-item"`, `"dialog"` and `"tooltip"`, plus the `.banner` and `.toast` classes and the
@@ -192,9 +194,10 @@ raw colour, arbitrary look value, off-scale number, inline look style or unknown
 built-in app. A value that is truly outside the system goes in `system/libs/workspace_ui/design-allowlist.json` with
 its reason: app artwork, the terminal's palette, colours that encode data. "It was like that" isn't a reason.
 
-**Users' apps are not held to it yet.** The guidance for building and changing an app (build-app's frontend
-defaults) does not require the system while it is compared against other approaches; the tokens, components and
-page kit are there for any app that uses them. These checks never run in a workspace's test gate.
+**Users' apps are built on it by default, and never held to it.** A new app's page loads the page kit and declares
+`[theming] mode = "tokens"`, and build-app's frontend defaults
+(`.agents/shared/references/apps/frontend-choices.md`) teach the kit's controls and the tokens. When the user
+asks for a look of their own, the agent gives it to them. These checks never run in a workspace's test gate.
 
 A plain page written against contract 1's custom properties (`--c-*`) keeps working: the page kit's
 stylesheet gives each old name its contract-2 value, and a theme's bundle does the same for the tokens the theme
