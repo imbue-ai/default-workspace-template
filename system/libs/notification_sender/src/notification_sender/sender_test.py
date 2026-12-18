@@ -1,6 +1,7 @@
 """Tests for the sender: the notification's two bodies, what one send posts to the desktop and hands to the outbox,
 what it counts as sent, and the chat read report."""
 
+import json
 import re
 import threading
 from collections.abc import Mapping
@@ -233,6 +234,31 @@ def test_a_message_over_the_limit_is_cut_to_2000_code_points_counting_one_outsid
 
     assert inbox_message(over) == "\U0001f600" + "m" * 1998 + "…"
     assert inbox_message(at_the_limit) == at_the_limit
+
+
+def test_lone_surrogates_in_the_text_become_replacement_characters_in_both_bodies() -> (
+    None
+):
+    # Breaks: argv holding bytes that are not UTF-8 gives the text lone surrogates, which strict UTF-8 cannot encode,
+    # so neither copy can be posted as the receiving app reads it.
+    notification = new_agent_message(
+        chat_id="agent-chat",
+        title="R\udce9sum\udce9",
+        message="Saved \ud800",
+        destination={"type": "minds:focus-chat", "page\udfff": "v\udc80"},
+    )
+
+    inbox_body = notification.inbox_body()
+    desktop_body = notification.desktop_body()
+
+    for body in (inbox_body, desktop_body):
+        assert body["title"] == "R\ufffdsum\ufffd"
+        assert body["message"] == "Saved \ufffd"
+        assert body["destination"] == {
+            "type": "minds:focus-chat",
+            "page\ufffd": "v\ufffd",
+        }
+        json.dumps(body, ensure_ascii=False).encode("utf-8")
 
 
 # The desktop body

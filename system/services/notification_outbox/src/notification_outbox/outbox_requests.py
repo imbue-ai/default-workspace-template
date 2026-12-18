@@ -5,6 +5,7 @@ to the inbox's id rule before it names a file, and every time the service reads 
 """
 
 import json
+import math
 import re
 import uuid
 from collections.abc import Mapping
@@ -39,6 +40,9 @@ _ADD_MEMBERS: Final[tuple[str, ...]] = (
     "sent_at",
     "is_watched",
 )
+# A surrogate, which in a decoded string is always one without its pair: it can be neither stored nor posted.
+_LONE_SURROGATE_PATTERN: Final[re.Pattern[str]] = re.compile("[\ud800-\udfff]")
+_REPLACEMENT_CHARACTER: Final[str] = "\ufffd"
 # What may follow an entry id's prefix and still name a plain file.
 _ENTRY_ID_SUFFIX_PATTERN: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9._:-]+")
 
@@ -84,6 +88,32 @@ class _ChatReadFields(_RequestFields):
 _FieldsT = TypeVar("_FieldsT", bound=_RequestFields)
 
 
+def _encodable(value: object) -> object:
+    """``value`` with each lone surrogate in its text, keys included, replaced by U+FFFD, as the inbox app replaces
+    one; raises InvalidOutboxRequestError for a number JSON cannot carry (NaN or an infinity), anywhere in it."""
+    if isinstance(value, str):
+        return _LONE_SURROGATE_PATTERN.sub(_REPLACEMENT_CHARACTER, value)
+    if isinstance(value, float) and not math.isfinite(value):
+        raise InvalidOutboxRequestError("the request holds a number JSON cannot carry")
+    if isinstance(value, dict):
+        return {_encodable(key): _encodable(member) for key, member in value.items()}
+    if isinstance(value, list):
+        return [_encodable(item) for item in value]
+    return value
+
+
+def _encodable_body(body: Mapping[str, object]) -> dict[str, object]:
+    """``body`` as the outbox can store and post it; raises InvalidOutboxRequestError when it cannot be."""
+    try:
+        return {
+            _LONE_SURROGATE_PATTERN.sub(_REPLACEMENT_CHARACTER, key): _encodable(member)
+            for key, member in body.items()
+        }
+    # A body nested deeper than the walk goes.
+    except RecursionError:
+        raise InvalidOutboxRequestError("the request is nested too deeply") from None
+
+
 def _read_fields(fields_type: type[_FieldsT], body: Mapping[str, object]) -> _FieldsT:
     """Raises InvalidOutboxRequestError naming the fields that are missing or malformed, never their values."""
     try:
@@ -107,7 +137,9 @@ def parse_request(route: OutboxRoute, body: Mapping[str, object], chat_read_entr
 
 def add_entry(body: Mapping[str, object]) -> PendingEntry:
     """The entry of an add, under the notification's own id, made when the notification was sent, holding the members
-    of ``body`` the contract names and no others."""
+    of ``body`` the contract names and no others, with each lone surrogate replaced; raises
+    InvalidOutboxRequestError."""
+    body = _encodable_body(body)
     fields = _read_fields(_AddFields, body)
     return PendingEntry(
         entry_id=fields.notification_id,
@@ -130,7 +162,9 @@ def drop_box_chat_read_entry_id(file_name: str) -> str:
 
 
 def chat_read_entry(body: Mapping[str, object], entry_id: str) -> PendingEntry:
-    """The entry of a chat read, under an id of its own, made when the chat was looked at."""
+    """The entry of a chat read, under an id of its own, made when the chat was looked at, with each lone surrogate
+    replaced; raises InvalidOutboxRequestError."""
+    body = _encodable_body(body)
     fields = _read_fields(_ChatReadFields, body)
     return PendingEntry(
         entry_id=entry_id,

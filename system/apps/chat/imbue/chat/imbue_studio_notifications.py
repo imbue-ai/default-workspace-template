@@ -1,5 +1,6 @@
-"""What the chat app tells the Imbue Studio app's notification feed and the account's inbox: that the user has just
-read a chat, that they were mentioned in one, and that a chat could not reply because its AI account is signed out.
+"""What the chat app tells the Imbue Studio app's notification feed and the workspace's inbox app: that the user has
+just read a chat, that they were mentioned in one, and that a chat could not reply because its AI account is signed
+out.
 
 Everything goes through ``notification_sender``, the workspace's one sender: it posts to the desktop through the
 latchkey gateway's ``minds-api-proxy`` as the chat's current agent (the app files a chat's notifications by the

@@ -44,6 +44,52 @@ def test_a_notification_the_inbox_app_takes_is_answered_accepted(
     ]
 
 
+def test_a_message_holding_a_lone_surrogate_is_delivered_with_a_replacement_character_in_its_place(
+    served_socket_path: Path, fake_inbox: FakeInbox, fake_clock: FakeClock
+) -> None:
+    # Breaks: a message with a lone surrogate (from argv holding bytes that are not UTF-8) is refused, or reaches the
+    # store or the post, neither of which can encode it.
+    body = {**add_body("n-0c4d1e", chat_id="chat-5f1c", sent_at=fake_clock.now()), "message": "Saved r\udce9sum\udce9"}
+
+    answer = post_to_outbox_socket(served_socket_path, "/notifications", json.dumps(body).encode("utf-8"))
+
+    assert (answer.status, json.loads(answer.body)) == (200, {"inbox": "accepted"})
+    assert [call.body["message"] for call in fake_inbox.calls] == ["Saved r\ufffdsum\ufffd"]
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        pytest.param(
+            "/notifications",
+            b'{"notification_id": "n-71b0aa", "chat_id": "", "title": NaN, "message": "Done", '
+            b'"destination": null, "sent_at": "2026-12-16T12:00:00+00:00", "is_watched": false}',
+            id="NaN as a title",
+        ),
+        pytest.param(
+            "/notifications",
+            b'{"notification_id": "n-71b0ab", "chat_id": "", "title": "", "message": "Done", '
+            b'"destination": {"page": [Infinity]}, "sent_at": "2026-12-16T12:00:00+00:00", "is_watched": false}',
+            id="Infinity deep in a destination",
+        ),
+        pytest.param(
+            "/chat-reads",
+            b'{"chat_id": "chat-5f1c", "looked_at": "2026-12-16T12:00:00+00:00", "weight": -Infinity}',
+            id="-Infinity in a chat read",
+        ),
+    ],
+)
+def test_a_body_holding_a_number_json_cannot_carry_is_refused_and_nothing_is_sent(
+    served_socket_path: Path, fake_inbox: FakeInbox, outbox_store: OutboxStore, path: str, body: bytes
+) -> None:
+    # Breaks: the number reaches the inbox client, whose post raises, or is stored as null and posted as such.
+    answer = post_to_outbox_socket(served_socket_path, path, body)
+
+    assert answer.status == 400
+    assert fake_inbox.calls == []
+    assert outbox_store.list_pending() == []
+
+
 def test_the_librarys_client_is_answered_accepted_on_every_route(
     served_socket_path: Path, workspace_root: Path, fake_inbox: FakeInbox, fake_clock: FakeClock
 ) -> None:

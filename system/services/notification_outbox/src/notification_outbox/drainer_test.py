@@ -78,6 +78,18 @@ def test_a_request_ingested_with_no_inbox_is_not_sent_and_not_queued(
     assert len(fake_inbox.calls) == 1
 
 
+def test_an_ingest_answered_not_sent_for_want_of_an_inbox_is_logged_at_debug_only(
+    drainer: OutboxDrainer, fake_inbox: FakeInbox, loguru_records: list[str]
+) -> None:
+    # Breaks: a workspace without the inbox app logs an info line for every notification it sends.
+    fake_inbox.default_status = 404
+
+    assert drainer.ingest(OutboxRoute.NOTIFICATIONS, _message("msg-1d")) is InboxOutcome.NOT_SENT
+
+    assert any(record.startswith("DEBUG ") and "msg-1d" in record and "404" in record for record in loguru_records)
+    assert not any(record.startswith("INFO ") for record in loguru_records)
+
+
 def test_a_queued_add_that_meets_no_inbox_later_is_deleted_and_never_tried_again(
     drainer: OutboxDrainer, fake_inbox: FakeInbox, fake_clock: FakeClock, outbox_store: OutboxStore
 ) -> None:
@@ -255,9 +267,12 @@ def test_a_drop_box_add_is_judged_by_when_it_was_sent_not_when_it_was_ingested(
 _REFUSED_REQUESTS: Final[list[tuple[OutboxRoute, dict[str, object]]]] = [
     (OutboxRoute.NOTIFICATIONS, {**_message("msg-15a"), "notification_id": "../x"}),
     (OutboxRoute.NOTIFICATIONS, {**_message("msg-15b"), "chat_id": "a/b"}),
+    (OutboxRoute.NOTIFICATIONS, {**_message("msg-15f"), "notification_id": "msg-15\udc80"}),
+    (OutboxRoute.NOTIFICATIONS, {**_message("msg-15c"), "chat_id": "chat-\ud800"}),
     (OutboxRoute.NOTIFICATIONS, {**_message("msg-15d"), "sent_at": "2026-12-16T12:00:00"}),
     (OutboxRoute.NOTIFICATIONS, {key: value for key, value in _message("msg-15e").items() if key != "sent_at"}),
     (OutboxRoute.CHAT_READS, {"chat_id": "a/b", "looked_at": TEST_NOON.isoformat()}),
+    (OutboxRoute.CHAT_READS, {"chat_id": "chat-\udfff", "looked_at": TEST_NOON.isoformat()}),
     (OutboxRoute.CHAT_READS, {"chat_id": "chat-7", "looked_at": "noon"}),
 ]
 
@@ -296,6 +311,89 @@ def test_a_drop_box_request_with_an_unsafe_id_or_a_malformed_field_is_deleted_wi
     assert list((outbox_store.root / "incoming").iterdir()) == []
     assert not (outbox_store.root / "pending").exists() or list((outbox_store.root / "pending").iterdir()) == []
     assert any("WARNING" in record and route.value in record for record in loguru_records)
+
+
+def test_a_drop_box_add_holding_lone_surrogates_is_delivered_with_replacement_characters_and_the_drain_goes_on(
+    drainer: OutboxDrainer, fake_inbox: FakeInbox, outbox_store: OutboxStore, workspace_root: Path
+) -> None:
+    # Breaks: the add is dropped as malformed, or reaches the store or the post, neither of which can encode it, so it
+    # fails every drain pass until it is 72 hours old.
+    writer = drop_box_writer_for(workspace_root)
+    unencodable = {
+        **_message("msg-15i"),
+        "title": "R\udce9sum\udce9",
+        "message": "Saved \ud800",
+        "destination": {"kind": "chat", "chat\udfff": "v\udc80"},
+    }
+    writer.deliver(OutboxRoute.NOTIFICATIONS, unencodable)
+    writer.deliver(OutboxRoute.NOTIFICATIONS, _message("msg-15j"))
+
+    drainer.drain_due()
+
+    assert [call.body for call in fake_inbox.calls] == [
+        {
+            **_message("msg-15i"),
+            "title": "R\ufffdsum\ufffd",
+            "message": "Saved \ufffd",
+            "destination": {"kind": "chat", "chat\ufffd": "v\ufffd"},
+        },
+        _message("msg-15j"),
+    ]
+    assert outbox_store.list_pending() == []
+    assert outbox_store.list_incoming() == []
+
+
+@pytest.mark.parametrize(
+    ("route", "body"),
+    [
+        pytest.param(OutboxRoute.NOTIFICATIONS, {**_message("msg-15k"), "title": float("nan")}, id="NaN as a title"),
+        pytest.param(
+            OutboxRoute.NOTIFICATIONS,
+            {**_message("msg-15l"), "destination": {"page": [float("inf")]}},
+            id="Infinity deep in a destination",
+        ),
+        pytest.param(
+            OutboxRoute.CHAT_READS,
+            {**_chat_read("chat-7", TEST_NOON), "weight": float("-inf")},
+            id="-Infinity in a chat read",
+        ),
+    ],
+)
+def test_a_drop_box_request_holding_a_number_json_cannot_carry_is_deleted_unsent_and_the_drain_goes_on(
+    drainer: OutboxDrainer,
+    fake_inbox: FakeInbox,
+    outbox_store: OutboxStore,
+    workspace_root: Path,
+    loguru_records: list[str],
+    route: OutboxRoute,
+    body: dict[str, object],
+) -> None:
+    # Breaks: the number reaches the inbox client, whose post raises on every pass, or is posted as null.
+    writer = drop_box_writer_for(workspace_root)
+    writer.deliver(route, body)
+    writer.deliver(OutboxRoute.NOTIFICATIONS, _message("msg-15m"))
+
+    drainer.drain_due()
+
+    assert [call.body for call in fake_inbox.calls] == [_message("msg-15m")]
+    assert outbox_store.list_pending() == []
+    assert outbox_store.list_incoming() == []
+    assert any("WARNING" in record and route.value in record for record in loguru_records)
+
+
+def test_an_add_nested_deeper_than_the_outbox_reads_is_refused_as_an_invalid_request(
+    drainer: OutboxDrainer, fake_inbox: FakeInbox
+) -> None:
+    # Breaks: the walk that replaces surrogates raises RecursionError, which answers 500 and sends the request to the
+    # drop box, where it fails every pass.
+    nested: object = "deep"
+    for _ in range(5000):
+        nested = [nested]
+
+    with pytest.raises(InvalidOutboxRequestError):
+        drainer.ingest(OutboxRoute.NOTIFICATIONS, {**_message("msg-15n"), "destination": nested})
+
+    assert fake_inbox.calls == []
 
 
 def test_an_add_with_no_chat_is_accepted_and_sent_with_its_empty_chat_id(
@@ -358,9 +456,10 @@ def test_a_drop_box_request_that_cannot_be_written_gets_an_attempt_and_its_file_
 
 
 def test_a_drop_box_request_that_cannot_be_written_and_meets_no_inbox_is_discarded_and_never_tried_again(
-    workspace_root: Path, fake_inbox: FakeInbox, fake_clock: FakeClock
+    workspace_root: Path, fake_inbox: FakeInbox, fake_clock: FakeClock, loguru_records: list[str]
 ) -> None:
-    # Breaks: on a full disk, a drop box file the missing inbox can never take is tried for 72 hours.
+    # Breaks: on a full disk, a drop box file the missing inbox can never take is tried for 72 hours, or is dropped
+    # with nothing but a debug line.
     drainer = _drainer_over_a_full_disk(workspace_root, fake_inbox, fake_clock)
     drop_box_writer_for(workspace_root).deliver(OutboxRoute.NOTIFICATIONS, _message("msg-16o"))
     fake_inbox.default_status = 404
@@ -371,10 +470,11 @@ def test_a_drop_box_request_that_cannot_be_written_and_meets_no_inbox_is_discard
 
     assert fake_inbox.operations() == [_ADDS]
     assert _drop_box_files(workspace_root) == []
+    assert any(record.startswith("INFO ") and "msg-16o" in record and "404" in record for record in loguru_records)
 
 
 @pytest.mark.parametrize(
-    ("route", "body", "path"),
+    ("route", "body", "operation"),
     [
         (OutboxRoute.NOTIFICATIONS, _message("msg-16i"), _ADDS),
         (OutboxRoute.CHAT_READS, _chat_read("chat-9", TEST_NOON), _CHAT_READS),
@@ -387,7 +487,7 @@ def test_a_drop_box_request_kept_after_a_failed_attempt_is_tried_again_on_its_sc
     loguru_records: list[str],
     route: OutboxRoute,
     body: dict[str, object],
-    path: str,
+    operation: InboxOperation,
 ) -> None:
     drainer = _drainer_over_a_full_disk(workspace_root, fake_inbox, fake_clock)
     drop_box_writer_for(workspace_root).deliver(route, body)
@@ -396,7 +496,7 @@ def test_a_drop_box_request_kept_after_a_failed_attempt_is_tried_again_on_its_sc
 
     attempts = _drain_each_second_until(drainer, fake_inbox, fake_clock, until_seconds=15)
 
-    assert attempts == [(15, path)]
+    assert attempts == [(15, operation)]
     assert len(_drop_box_files(workspace_root)) == 1
     assert any("WARNING" in record and "drop box file is kept" in record for record in loguru_records)
 
@@ -464,16 +564,16 @@ def test_a_new_drainer_sends_every_entry_a_previous_one_left_on_its_first_drain(
 
 def _drain_each_second_until(
     drainer: OutboxDrainer, fake_inbox: FakeInbox, fake_clock: FakeClock, until_seconds: int
-) -> list[tuple[int, str]]:
+) -> list[tuple[int, InboxOperation]]:
     """Drain once a second up to ``until_seconds`` past noon, answering each request it made as the seconds past
-    noon its pass started at and its path."""
-    attempts: list[tuple[int, str]] = []
+    noon its pass started at and its operation."""
+    attempts: list[tuple[int, InboxOperation]] = []
     while fake_clock.now() < TEST_NOON + timedelta(seconds=until_seconds):
         fake_clock.advance(timedelta(seconds=1))
         before = len(fake_inbox.calls)
         seconds = int((fake_clock.now() - TEST_NOON).total_seconds())
         drainer.drain_due()
-        attempts.extend((seconds, path) for path in fake_inbox.operations()[before:])
+        attempts.extend((seconds, operation) for operation in fake_inbox.operations()[before:])
     return attempts
 
 
@@ -486,7 +586,7 @@ def test_an_entry_that_keeps_failing_is_tried_on_the_backoff_schedule_then_every
     attempts = _drain_each_second_until(drainer, fake_inbox, fake_clock, until_seconds=525 + 2 * 900)
 
     # +15 s, +45 s, +1 min 45 s, +3 min 45 s, +8 min 45 s, then 15 minutes apart.
-    assert [seconds for seconds, _path in attempts] == [15, 45, 105, 225, 525, 525 + 900, 525 + 2 * 900]
+    assert [seconds for seconds, _operation in attempts] == [15, 45, 105, 225, 525, 525 + 900, 525 + 2 * 900]
 
 
 def test_a_429_holds_every_add_for_15_minutes_but_not_a_chat_read(
@@ -559,6 +659,37 @@ def test_a_failing_inbox_app_gets_one_request_a_pass_on_the_backoff_schedule(
     # Held 15 seconds after the first pass, then 30 more.
     assert attempts == [(15, _ADDS), (45, _ADDS)]
     assert len(outbox_store.list_pending()) == 5
+
+
+def test_an_entry_the_inbox_app_answers_500_waits_its_own_backoff_after_the_hold_so_the_next_entry_is_delivered(
+    drainer: OutboxDrainer, fake_inbox: FakeInbox, fake_clock: FakeClock, outbox_store: OutboxStore
+) -> None:
+    # Breaks: an entry the app always answers 5xx is first in every pass once the hold ends, so no entry behind it
+    # is ever sent until they all age out.
+    outbox_store.put(add_entry(_message_sent_at("msg-5j", TEST_NOON - timedelta(minutes=2))))
+    outbox_store.put(add_entry(_message_sent_at("msg-5k", TEST_NOON - timedelta(minutes=1))))
+    fake_inbox.status_by_notification_id = {"msg-5j": 500}
+
+    drainer.drain_due()
+    attempts = _drain_each_second_until(drainer, fake_inbox, fake_clock, until_seconds=75)
+
+    # msg-5j fails at 0 s: the outbox is held until 15 s, and msg-5j waits its own 15 s after that, until 30 s. So
+    # msg-5k goes at 15 s. msg-5j fails again at 30 s: held until 45 s, then its second wait of 30 s, until 75 s.
+    assert [call.body["notification_id"] for call in fake_inbox.calls] == ["msg-5j", "msg-5k", "msg-5j", "msg-5j"]
+    assert [seconds for seconds, _operation in attempts] == [15, 30, 75]
+    assert [entry.entry_id for entry in outbox_store.list_pending()] == ["msg-5j"]
+
+
+def test_a_failing_inbox_app_is_logged_with_its_status_not_as_one_that_cannot_be_reached(
+    drainer: OutboxDrainer, fake_inbox: FakeInbox, loguru_records: list[str]
+) -> None:
+    # Breaks: an app whose disk is full looks in the log like one that is down.
+    fake_inbox.default_status = 507
+
+    assert drainer.ingest(OutboxRoute.NOTIFICATIONS, _message("msg-5g")) is InboxOutcome.QUEUED
+
+    assert any("507" in record and "msg-5g" in record for record in loguru_records)
+    assert not any("Failed to reach" in record for record in loguru_records)
 
 
 def test_an_ingest_while_the_inbox_app_is_held_as_unreachable_is_queued_at_once_with_no_request(
@@ -747,6 +878,53 @@ def test_an_add_sent_before_the_inbox_app_has_registered_is_queued_and_delivered
     assert outbox_store.list_pending() == []
 
 
+@pytest.mark.parametrize(
+    ("no_inbox_answer", "reason"),
+    [
+        pytest.param(
+            httpx.Response(404, json={"detail": "no such route", "code": "NOT_FOUND"}), "answered 404", id="404"
+        ),
+        pytest.param(
+            httpx.Response(403, json={"detail": "inside the workspace only", "code": "IN_WORKSPACE_ONLY"}),
+            "answered 403",
+            id="403 IN_WORKSPACE_ONLY",
+        ),
+        pytest.param(None, "no app named inbox is registered", id="no app registered"),
+    ],
+)
+def test_a_queued_entry_deleted_for_want_of_an_inbox_is_logged_at_info_with_its_id_and_the_reason(
+    outbox_store: OutboxStore,
+    fake_clock: FakeClock,
+    loguru_records: list[str],
+    no_inbox_answer: httpx.Response | None,
+    reason: str,
+) -> None:
+    # Breaks: queued inbox copies vanish with only a debug line, so nobody can tell why the inbox missed them.
+    is_app_down = True
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if is_app_down:
+            raise httpx.ConnectError("Connection refused", request=request)
+        assert no_inbox_answer is not None
+        return no_inbox_answer
+
+    resolver = StandInResolver()
+    drainer = _drainer_over_the_inbox_app(outbox_store, fake_clock, resolver, httpx.MockTransport(answer))
+    assert drainer.ingest(OutboxRoute.NOTIFICATIONS, _message_sent_at("msg-19c", fake_clock.now())) is (
+        InboxOutcome.QUEUED
+    )
+    is_app_down = False
+    if no_inbox_answer is None:
+        resolver.error = AppNotRegisteredError("no app named 'inbox'")
+    # Past the boot grace, so a missing app is no inbox.
+    fake_clock.advance(timedelta(minutes=6))
+
+    drainer.drain_due()
+
+    assert outbox_store.list_pending() == []
+    assert any(record.startswith("INFO ") and "msg-19c" in record and reason in record for record in loguru_records)
+
+
 def test_an_add_whose_app_is_slow_to_find_and_never_answers_is_answered_queued_within_7_seconds(
     socket_path: Path, outbox_store: OutboxStore, fake_clock: FakeClock
 ) -> None:
@@ -818,3 +996,32 @@ def test_an_ingests_attempt_is_given_what_is_left_of_6_seconds_after_the_time_sp
 
     # 6 seconds from the request's arrival, 2 of them spent listing the drop box.
     assert [call.deadline_seconds for call in fake_inbox.calls] == [4.0]
+
+
+def test_an_ingest_admits_a_waiting_drop_box_request_without_attempting_it_and_answers_within_6_seconds(
+    workspace_root: Path, fake_clock: FakeClock
+) -> None:
+    # Breaks: an ingest first attempts each drop box request a full disk left unwritten, each with a drain's
+    # deadline, so the socket's answer outlasts the 8 seconds the library waits.
+    posted: list[str] = []
+
+    def never_answering(request: httpx.Request) -> httpx.Response:
+        posted.append(json.loads(request.content)["notification_id"])
+        fake_clock.advance(timedelta(seconds=request.extensions["timeout"]["read"]))
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    # Each read of the shell's inventory takes 4 seconds.
+    resolver = StandInResolver(clock=fake_clock, seconds_per_call=4.0)
+    store = UnwritableOutboxStore(root=workspace_root / OUTBOX_DIR)
+    drainer = _drainer_over_the_inbox_app(store, fake_clock, resolver, httpx.MockTransport(never_answering))
+    drop_box_writer_for(workspace_root).deliver(OutboxRoute.NOTIFICATIONS, _message("msg-23a"))
+    assert len(_drop_box_files(workspace_root)) == 1
+    requested_at = fake_clock.now()
+
+    outcome = drainer.ingest(OutboxRoute.NOTIFICATIONS, _message_sent_at("msg-23b", fake_clock.now()))
+
+    # 4 seconds finding the app, then what is left of 6, which is 2.
+    assert fake_clock.now() - requested_at == timedelta(seconds=6)
+    assert posted == ["msg-23b"]
+    assert outcome is InboxOutcome.NOT_SENT
+    assert len(_drop_box_files(workspace_root)) == 1

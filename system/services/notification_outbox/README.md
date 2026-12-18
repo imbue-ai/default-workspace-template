@@ -43,8 +43,8 @@ README, "What a sender does with each answer"):
 | 200 | Accepted: the entry is deleted. |
 | 400, 413, 422 | Refused: the entry can never be accepted, so it is deleted, logged with its id and the status. |
 | 429 on an add | The workspace's cap of 500 entries in 24 hours: the entry is kept, and every pending add is held for 15 minutes. Chat reads are not held. |
-| 404 with any code, 403 `IN_WORKSPACE_ONLY`, or no app named `inbox` in the inventory (once the boot grace below is over) | No inbox: the entry is deleted and the send answers `not_sent`, so the workspace keeps desktop-only delivery. A 403 is also logged as a warning, since it means the call went through a proxy, which is a fault. |
-| The shell cannot be reached, a refused or reset connection, a connection dropped mid-answer, a timeout, or any 5xx (a `STORAGE_FAILED` 500 among them) | Unreachable: the pass ends and the whole outbox waits on one schedule, so a failing app gets one request per pass, not one per entry. |
+| 404 with any code, 403 `IN_WORKSPACE_ONLY`, or no app named `inbox` in the inventory (once the boot grace below is over) | No inbox: the entry is deleted and the send answers `not_sent`, so the workspace keeps desktop-only delivery. An entry that was waiting in the outbox, or a drop box request that could not be written, is logged at info with its id and the reason; a send answered `not_sent` is logged only at debug, so a workspace without the app does not log a line per send. A 403 is also logged as a warning, since it means the call went through a proxy, which is a fault. |
+| The shell cannot be reached, a refused or reset connection, a connection dropped mid-answer, a timeout, or any 5xx (a `STORAGE_FAILED` 500 among them) | Unreachable: the pass ends and the whole outbox waits on one schedule, so a failing app gets one request per pass, not one per entry. A 5xx is logged with its status, and the entry that got it also waits its own schedule, counted from the end of the outbox's wait, so the next pass sends the entries behind it first. |
 | Any other status (a 403 with a code other than `IN_WORKSPACE_ONLY` or none, or a 429 on a chat read, which the contract says never happens), or a request that fails with no status, such as an app URL that cannot be used | Retry: the entry alone waits on its own schedule, logged with the status. It holds no adds. |
 
 **Boot grace.** The inbox app is listed in the inventory only once its own
@@ -58,15 +58,20 @@ missing app is no inbox.
 the app can take 5 of them (the shell client's fixed timeout), so the attempt at
 ingest has a 6 second deadline counted from when the socket request arrived:
 the post waits that deadline less the time already spent, and at least 1
-second, which leaves 2 seconds of the library's 8 second wait for the answer to reach it. An attempt
-made by a drain pass keeps a 5 second post timeout. Without this deadline a slow
+second, which leaves 2 seconds of the library's 8 second wait for the answer to
+reach it. That attempt is the only one an ingest makes: it admits what waits in
+the drop box without attempting any of it, and leaves those attempts to the
+drain pass. An attempt made by a drain pass keeps a 5 second post timeout. Without this deadline a slow
 attempt would make the sender fall back to the drop box and report "queued" for
 a copy the app took, which would be harmless (a repeated id answers `is_new:
 false`) but misleading.
 
 After a failure an entry (or, when the app is unreachable, the whole outbox)
-waits 15 s, 30 s, 1 min, 2 min, 5 min, then 15 min between attempts. The
-schedule is kept in memory, so after a restart every entry is due at once.
+waits 15 s, 30 s, 1 min, 2 min, 5 min, then 15 min between attempts. After a
+5xx both wait: the outbox on its schedule, and then the entry that got the 5xx
+for its own next wait, so an entry the app always fails on cannot keep the
+entries behind it from being sent. The schedule is kept in memory, so after a
+restart every entry is due at once.
 
 ## The outbox
 
@@ -97,7 +102,7 @@ reports a view either, since no sender in the workspace has one to report.
 
 A sender POSTs JSON over HTTP on the Unix socket
 `/tmp/imbue-notification-outbox.sock`, to `/notifications` or `/chat-reads`.
-The service ingests the drop box first, so a request is never judged before one
+The service admits the drop box first, so a request is never judged before one
 written there earlier, queues the request and makes one attempt to send it at
 once, then answers `{"inbox": ...}`:
 
@@ -107,9 +112,15 @@ once, then answers `{"inbox": ...}`:
   hours ago, the app refused it, or it could not be written and its one attempt
   was not taken).
 
-A body that is not a JSON object, or whose ids or times break the inbox's
-rules, answers 400, an unknown route 404, and any other failure 500. A body
-over 1 MiB is refused, and a sender that sends nothing for 10 seconds is let go.
+A body that is not a JSON object, whose ids or times break the inbox's rules,
+or that holds a number JSON cannot carry (`NaN` or an infinity) anywhere,
+answers 400, an unknown route 404, and any other failure 500. A body over 1 MiB
+is refused, and a sender that sends nothing for 10 seconds is let go. A lone
+surrogate in the body's text (argv holding bytes that are not UTF-8 gives one)
+can be neither stored nor posted, so the service replaces each with U+FFFD, as
+the inbox app does; an id that holds one breaks the id rule and is refused. If a
+body that cannot be encoded reaches the inbox client anyway, its post answers as
+a refusal and the entry is deleted.
 
 When the socket is missing, does not answer within the sender's 8 seconds, or
 answers anything but 200 or 400, the sender writes the request to the drop box,
@@ -120,8 +131,9 @@ order (the order the files were written) at start, on every pass and before
 every socket request, without sending. A file is deleted once its request is
 held in `pending/`, dropped (a request it would refuse, with a warning; one made
 72 hours ago), or answered: one whose entry cannot be written, as on a full
-disk, keeps its file and gets attempts on the entry's schedule until the app
-takes or refuses it, or the workspace turns out to have no inbox.
+disk, keeps its file and gets attempts on the entry's schedule, made at start
+and by the drain pass, never by a socket request, until the app takes or
+refuses it, or the workspace turns out to have no inbox.
 
 A queued entry that meets "no inbox" at a later attempt is deleted too, so
 a send that was queued during the boot grace is dropped if the app never
@@ -153,7 +165,9 @@ values for the same reason.
 
 `testing.py` holds `FakeInbox` (answers a chosen status per operation, records
 each request, and can hold one open), `FakeClock`, `StandInResolver` (stands in
-for `resolve_app_url`), `post_to_outbox_socket` (a raw client for the socket),
+for `resolve_app_url`), `loopback_inbox` and `loopback_shell` (a stand-in app
+and a stand-in shell inventory on loopback ports, for the tests that find the
+app as the service does), `post_to_outbox_socket` (a raw client for the socket),
 `drop_box_writer_for` (the library's client with no service, so it writes the
 drop box), and the real inbox app served in process through
 `httpx.WSGITransport`, so the outbox's tests can post to the app itself and

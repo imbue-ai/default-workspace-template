@@ -22,6 +22,7 @@ from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
 from notification_outbox.errors import InvalidOutboxRequestError
 from notification_outbox.errors import OutboxStoreError
+from notification_outbox.inbox_client import INBOX_APP_NAME
 from notification_outbox.inbox_client import InboxAnswer
 from notification_outbox.inbox_client import InboxClientInterface
 from notification_outbox.inbox_client import InboxOperation
@@ -126,6 +127,15 @@ def _queued_unless_reserved(admission: _Admission, reserved_entry_ids: Set[str])
 
 
 @pure
+def _no_inbox_reason(status: int | None) -> str:
+    """Why an answer meant the workspace has no inbox: the app's 404 or 403, or no answer, when no app is
+    registered."""
+    if status is None:
+        return f"no app named {INBOX_APP_NAME} is registered"
+    return f"the inbox app answered {status}"
+
+
+@pure
 def _is_too_old_to_send(entry: PendingEntry, now: datetime) -> bool:
     return now - entry.created_at >= GIVE_UP_AFTER
 
@@ -167,10 +177,13 @@ class OutboxDrainer(MutableModel):
 
     def ingest(self, route: OutboxRoute, body: Mapping[str, object]) -> InboxOutcome:
         """Queue a request a sender handed over and make one attempt to send it, answering what became of it. The
-        drop box is ingested first, so a request is never judged before one written there earlier."""
+        drop box is admitted first, so a request is never judged before one written there earlier; a drop box
+        request that could not be written is left for the drain pass to attempt, so this ingest's attempt alone
+        spends its deadline."""
         arrived_at = self.clock()
         entry = parse_request(route, body, chat_read_entry_id=new_chat_read_entry_id())
-        self.ingest_drop_box()
+        with self._lock:
+            self._admit_drop_box(self.clock())
         now = self.clock()
         # The new entry is reserved as it is admitted, so no drain pass sends what this ingest will try.
         with ExitStack() as reservations:
@@ -183,7 +196,9 @@ class OutboxDrainer(MutableModel):
             if admission.held_outcome is not None:
                 return admission.held_outcome
             seconds_since_arrival = (self.clock() - arrived_at).total_seconds()
-            answer = self._attempt(admission, now, INGEST_DEADLINE_SECONDS - seconds_since_arrival)
+            answer = self._attempt(
+                admission, now, INGEST_DEADLINE_SECONDS - seconds_since_arrival, is_from_an_ingest=True
+            )
             if not admission.is_persisted:
                 # Nothing holds it, so it gets no retry.
                 with self._lock:
@@ -212,22 +227,31 @@ class OutboxDrainer(MutableModel):
         One whose write fails keeps its file and, when due, gets an attempt; the file goes once the inbox app takes
         or refuses the request, or the workspace has no inbox."""
         now = self.clock()
-        unwritten_by_file_name: dict[str, _Admission] = {}
+        due_by_file_name: dict[str, _Admission] = {}
         with ExitStack() as reservations:
             with self._lock:
-                for request in self.store.list_incoming():
-                    unwritten = self._admit_drop_box_request(request, now)
-                    if unwritten is None:
-                        self.store.discard_incoming(request.file_name)
-                        continue
+                for file_name, unwritten in self._admit_drop_box(now).items():
                     # A request nothing but its file holds waits for its turn.
                     if self._is_inbox_held(now) or not self._is_due(unwritten.entry, now):
                         continue
                     # Its entry is due, so no other request has it in flight.
                     if reservations.enter_context(self._reserving([unwritten.entry.entry_id])):
-                        unwritten_by_file_name[request.file_name] = unwritten
-            for file_name, admission in unwritten_by_file_name.items():
+                        due_by_file_name[file_name] = unwritten
+            for file_name, admission in due_by_file_name.items():
                 self._attempt_unwritten_drop_box_request(file_name, admission, now)
+
+    def _admit_drop_box(self, now: datetime) -> dict[str, _Admission]:
+        """Admit every request in the drop box, in the order it was written, deleting each file once the outbox holds
+        its request or drops it, answering the admission of each that could not be written by its file's name. Under
+        the lock."""
+        unwritten_by_file_name: dict[str, _Admission] = {}
+        for request in self.store.list_incoming():
+            unwritten = self._admit_drop_box_request(request, now)
+            if unwritten is None:
+                self.store.discard_incoming(request.file_name)
+            else:
+                unwritten_by_file_name[request.file_name] = unwritten
+        return unwritten_by_file_name
 
     def _admit_drop_box_request(self, request: IncomingRequest, now: datetime) -> _Admission | None:
         """Admit a drop box request, answering its admission when it could not be written and still needs an
@@ -246,7 +270,7 @@ class OutboxDrainer(MutableModel):
         """Try the entry of a drop box request that could not be written, reserved, deleting its file once the inbox
         app took or refused it or the workspace has no inbox; otherwise the file waits for the next scan, on the
         entry's schedule."""
-        answer = self._attempt(admission, now, DRAIN_DEADLINE_SECONDS)
+        answer = self._attempt(admission, now, DRAIN_DEADLINE_SECONDS, is_from_an_ingest=False)
         if answer in (InboxAnswer.ACCEPTED, InboxAnswer.REFUSED, InboxAnswer.NO_INBOX):
             with self._lock:
                 self.store.discard_incoming(file_name)
@@ -271,10 +295,13 @@ class OutboxDrainer(MutableModel):
             return _Admission(entry=entry, held_outcome=None, is_persisted=False)
         return _Admission(entry=entry, held_outcome=None, is_persisted=True)
 
-    def _attempt(self, admission: _Admission, now: datetime, deadline_seconds: float) -> InboxAnswer | None:
+    def _attempt(
+        self, admission: _Admission, now: datetime, deadline_seconds: float, is_from_an_ingest: bool
+    ) -> InboxAnswer | None:
         """Make one attempt to send a new entry the caller reserved, answering the inbox app's answer, or None when
-        the app or adds are being held and nothing was sent. A chat read carries with it each other read of its chat
-        that no other request has in flight."""
+        the app or adds are being held and nothing was sent; ``is_from_an_ingest`` when the entry is the one a socket
+        request is answered for. A chat read carries with it each other read of its chat that no other request has in
+        flight."""
         entry = admission.entry
         with ExitStack() as reservations:
             with self._lock:
@@ -288,7 +315,7 @@ class OutboxDrainer(MutableModel):
                     )
                 )
                 group = _narrowed_to(listed_group, carried_entry_ids | {entry.entry_id})
-            return self._send(group, deadline_seconds)
+            return self._send(group, deadline_seconds, entry.entry_id if is_from_an_ingest else None)
 
     def drain_due(self) -> None:
         """Ingest the drop box, give up what is too old or beyond the cap, then send every entry that is due, oldest
@@ -320,7 +347,7 @@ class OutboxDrainer(MutableModel):
                 if not group.entries:
                     continue
                 claimed_entry_ids.update(member.entry_id for member in group.entries)
-                if self._send(group, DRAIN_DEADLINE_SECONDS) is InboxAnswer.UNREACHABLE:
+                if self._send(group, DRAIN_DEADLINE_SECONDS, None) is InboxAnswer.UNREACHABLE:
                     return
 
     def _give_up_old_entries_beyond_the_cap(
@@ -350,14 +377,15 @@ class OutboxDrainer(MutableModel):
         retry = self._retry_by_entry_id.get(entry.entry_id)
         return retry is None or retry.next_attempt_at <= now
 
-    def _send(self, group: _SendGroup, deadline_seconds: float) -> InboxAnswer:
-        """Post a group the caller reserved, outside the lock, and settle its entries by the answer."""
+    def _send(self, group: _SendGroup, deadline_seconds: float, ingested_entry_id: str | None) -> InboxAnswer:
+        """Post a group the caller reserved, outside the lock, and settle its entries by the answer;
+        ``ingested_entry_id`` names the group's entry a socket request is answered for, if any."""
         reply = self.inbox.post(group.operation, group.body, deadline_seconds)
         with self._lock:
-            self._settle(group, reply)
+            self._settle(group, reply, ingested_entry_id)
         return reply.answer
 
-    def _settle(self, group: _SendGroup, reply: InboxReply) -> None:
+    def _settle(self, group: _SendGroup, reply: InboxReply, ingested_entry_id: str | None) -> None:
         """Act on the inbox app's answer to a group; under the lock."""
         now = self.clock()
         entry_ids = ", ".join(entry.entry_id for entry in group.entries)
@@ -371,16 +399,31 @@ class OutboxDrainer(MutableModel):
                 self._unreachable_retry = None
                 for entry in group.entries:
                     self._forget_entry(entry.entry_id)
-                logger.warning(
-                    "Deleted outbox entries {}, which the inbox app refused with {}", entry_ids, reply.status
-                )
+                if reply.status is None:
+                    logger.warning("Deleted outbox entries {}, whose body cannot be posted", entry_ids)
+                else:
+                    logger.warning(
+                        "Deleted outbox entries {}, which the inbox app refused with {}", entry_ids, reply.status
+                    )
             case InboxAnswer.NO_INBOX:
                 self._unreachable_retry = None
                 for entry in group.entries:
                     self._forget_entry(entry.entry_id)
-                logger.debug(
-                    "Deleted outbox entries {} unsent, since the workspace has no inbox ({})", entry_ids, reply.status
-                )
+                reason = _no_inbox_reason(reply.status)
+                # A request answered not_sent says so to its sender, so only what was waiting is worth an info line.
+                waiting_entry_ids = [entry.entry_id for entry in group.entries if entry.entry_id != ingested_entry_id]
+                if waiting_entry_ids:
+                    logger.info(
+                        "Deleted outbox entries {} unsent, since the workspace has no inbox: {}",
+                        ", ".join(waiting_entry_ids),
+                        reason,
+                    )
+                if ingested_entry_id is not None:
+                    logger.debug(
+                        "Sent nothing of the new outbox entry {}, since the workspace has no inbox: {}",
+                        ingested_entry_id,
+                        reason,
+                    )
             case InboxAnswer.RETRY | InboxAnswer.CAP_REACHED:
                 self._unreachable_retry = None
                 if reply.answer is InboxAnswer.CAP_REACHED:
@@ -392,10 +435,25 @@ class OutboxDrainer(MutableModel):
                 logger.debug("Kept outbox entries {}, which the inbox app answered with {}", entry_ids, reply.status)
             case InboxAnswer.UNREACHABLE:
                 self._unreachable_retry = _retry_after_failure(self._unreachable_retry, now)
-                logger.debug(
-                    "Failed to reach the inbox app, so the outbox waits until {}",
-                    self._unreachable_retry.next_attempt_at,
-                )
+                if reply.status is None:
+                    logger.debug(
+                        "Failed to reach the inbox app for outbox entries {}, so the outbox waits until {}",
+                        entry_ids,
+                        self._unreachable_retry.next_attempt_at,
+                    )
+                else:
+                    # An app that answers may be failing on these entries alone: each also waits its own backoff,
+                    # counted from the end of the hold, so the next pass sends what is behind it first.
+                    for entry in group.entries:
+                        self._retry_by_entry_id[entry.entry_id] = _retry_after_failure(
+                            self._retry_by_entry_id.get(entry.entry_id), self._unreachable_retry.next_attempt_at
+                        )
+                    logger.debug(
+                        "The inbox app answered outbox entries {} with {}, so the outbox waits until {}",
+                        entry_ids,
+                        reply.status,
+                        self._unreachable_retry.next_attempt_at,
+                    )
             case _ as unreachable:
                 assert_never(unreachable)
 

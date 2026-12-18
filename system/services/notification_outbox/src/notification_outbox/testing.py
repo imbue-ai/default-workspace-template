@@ -2,11 +2,13 @@
 package's tests."""
 
 import http.client
+import json
 import socket
 import socketserver
 import threading
 from collections.abc import Generator
 from collections.abc import Mapping
+from collections.abc import Sequence
 from contextlib import contextmanager
 from datetime import UTC
 from datetime import datetime
@@ -47,6 +49,8 @@ TEST_NOON: Final[datetime] = datetime(2026, 12, 16, 12, 0, 0, tzinfo=UTC)
 TEST_INBOX_URL: Final[str] = "http://127.0.0.1:8471"
 # The inbox app's owner listing, which also answers a caller inside the workspace.
 _OWNER_LISTING_PATH: Final[str] = "/api/notifications/v1/entries"
+# Where the workspace shell answers its inventory of apps.
+_INVENTORY_PATH: Final[str] = "/api/inventory"
 # How long a held request waits to be released before it answers anyway, so a broken test cannot hang.
 _HELD_REQUEST_TIMEOUT_SECONDS: Final[float] = 5.0
 # How long a test waits for the outbox service's answer.
@@ -104,6 +108,40 @@ def loopback_inbox() -> Generator[LoopbackInbox, None, None]:
     server = _LoopbackInboxServer()
     with served_on_a_thread(server):
         yield server.inbox
+
+
+class _LoopbackShellHandler(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        assert isinstance(self.server, _LoopbackShellServer)
+        if self.path != _INVENTORY_PATH:
+            self.send_error(404)
+            return
+        answer = json.dumps({"apps": self.server.inventory_apps}).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+
+
+class _LoopbackShellServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, inventory_apps: Sequence[Mapping[str, str]]) -> None:
+        super().__init__(("127.0.0.1", 0), _LoopbackShellHandler)
+        self.inventory_apps = [dict(app) for app in inventory_apps]
+
+
+@contextmanager
+def loopback_shell(inventory_apps: Sequence[Mapping[str, str]]) -> Generator[str, None, None]:
+    """A stand-in for the workspace shell on a loopback port, served on a thread for the block, whose inventory
+    lists ``inventory_apps`` (each a ``name`` and a ``url``); yields its base URL."""
+    server = _LoopbackShellServer(inventory_apps)
+    with served_on_a_thread(server):
+        yield f"http://127.0.0.1:{server.server_address[1]}"
 
 
 class SocketAnswer(FrozenModel):
@@ -247,8 +285,9 @@ class RecordedInboxCall(FrozenModel):
 
 
 class FakeInbox(InboxClientInterface):
-    """A stand-in for the inbox app: answers each operation with the status ``status_by_operation`` gives it, else
-    ``default_status``, and records every request. A status of None stands for an app that cannot be reached or does
+    """A stand-in for the inbox app: answers an add with the status ``status_by_notification_id`` gives its id, else
+    each operation with the status ``status_by_operation`` gives it, else ``default_status``, and records every
+    request. A status of None stands for an app that cannot be reached or does
     not answer in time.
 
     A request to ``held_operation`` is answered only once ``release`` is called, which is how a test keeps a request
@@ -261,6 +300,9 @@ class FakeInbox(InboxClientInterface):
     default_status: int | None = Field(default=200, description="The status of an operation with none of its own")
     status_by_operation: dict[InboxOperation, int | None] = Field(
         default_factory=dict, description="Statuses by operation"
+    )
+    status_by_notification_id: dict[str, int | None] = Field(
+        default_factory=dict, description="Statuses by the add's notification id, before those by operation"
     )
     held_operation: InboxOperation | None = Field(default=None, description="The operation whose requests wait")
     clock: FakeClock | None = Field(default=None, description="A clock each request moves on")
@@ -302,7 +344,9 @@ class FakeInbox(InboxClientInterface):
             self._release.wait(timeout=_HELD_REQUEST_TIMEOUT_SECONDS)
         if self.clock is not None:
             self.clock.advance(timedelta(seconds=self.seconds_per_request))
-        status = self.status_by_operation.get(operation, self.default_status)
+        status = self.status_by_notification_id.get(
+            str(body.get("notification_id")), self.status_by_operation.get(operation, self.default_status)
+        )
         if status is None:
             return InboxReply(answer=InboxAnswer.UNREACHABLE, status=None)
         return InboxReply(answer=answer_for_status(operation, status), status=status)

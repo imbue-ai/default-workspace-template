@@ -1,13 +1,17 @@
 import socket
 import threading
 import time
+import tomllib
 from datetime import UTC
 from datetime import datetime
 from pathlib import Path
+from typing import Final
 from uuid import uuid4
 
+import pytest
 from pydantic import Field
 
+from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 from imbue.imbue_common.mutable_model import MutableModel
 from notification_outbox.drainer import OutboxDrainer
 from notification_outbox.runner import build_drainer
@@ -20,10 +24,15 @@ from notification_outbox.testing import FakeInbox
 from notification_outbox.testing import UnwritableOutboxStore
 from notification_outbox.testing import add_body
 from notification_outbox.testing import drop_box_writer_for
+from notification_outbox.testing import loopback_inbox
+from notification_outbox.testing import loopback_shell
 from notification_sender.outbox_client import InboxOutcome
 from notification_sender.outbox_client import OUTBOX_DIR
 from notification_sender.outbox_client import OutboxRoute
 from notification_sender.outbox_client import SocketOutboxClient
+
+# The inbox app's manifest, which names what it registers as in the shell's inventory.
+_INBOX_APP_MANIFEST_PATH: Final[Path] = Path(__file__).resolve().parents[4] / "apps" / "inbox" / "app.toml"
 
 
 def test_a_drop_box_request_is_ingested_before_the_socket_accepts_a_request(
@@ -161,6 +170,26 @@ def test_the_service_drainer_keeps_the_outbox_under_the_workspace_root(
 
     assert [entry.entry_id for entry in outbox_store.list_pending()] == ["n-c61f08"]
     assert outbox_store.list_incoming() == []
+
+
+def test_the_service_drainer_finds_the_inbox_app_by_the_name_it_registers_and_delivers_to_it(
+    workspace_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Breaks: the name the service looks the app up by drifts from the one the app registers, or the service is
+    # built without the shell's inventory, so once the boot grace is over every send is delivered desktop-only.
+    registered_name = tomllib.loads(_INBOX_APP_MANIFEST_PATH.read_text())["name"]
+    # The shell is on loopback, as the inbox app is, so no proxy in the environment may carry the inventory read.
+    for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    with loopback_inbox() as inbox, loopback_shell([{"name": registered_name, "url": inbox.url}]) as shell_url:
+        monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, shell_url)
+
+        outcome = build_drainer(workspace_root).ingest(
+            OutboxRoute.NOTIFICATIONS, add_body("n-2e7a90", chat_id="chat-5f1c", sent_at=datetime.now(UTC))
+        )
+
+    assert outcome is InboxOutcome.ACCEPTED
+    assert inbox.paths == ["/api/notifications/v1/entries"]
 
 
 def test_the_next_pass_comes_once_the_interval_has_passed_while_the_service_runs() -> None:

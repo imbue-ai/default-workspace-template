@@ -9,6 +9,7 @@ Stdlib-only: the notify skill imports it under a bare ``python3`` with no venv.
 
 import http.client
 import json
+import re
 import urllib.error
 import urllib.request
 import uuid
@@ -42,6 +43,10 @@ _PERMISSIONS_OVERRIDE_HEADER: Final = "X-Latchkey-Gateway-Permissions-Override"
 _DESKTOP_TIMEOUT_SECONDS: Final = 10.0
 # How much of the desktop's answer a caller's log line carries.
 _DESKTOP_DETAIL_LENGTH: Final = 200
+# A surrogate, which in a decoded string is always one without its pair (argv holding bytes that are not UTF-8
+# gives one): strict UTF-8 cannot encode it.
+_LONE_SURROGATE_PATTERN: Final = re.compile("[\ud800-\udfff]")
+_REPLACEMENT_CHARACTER: Final = "\ufffd"
 # Why a request that never left was not sent, in words that name none of its values.
 _UNSENDABLE_REQUEST_REASON: Final = (
     "the request could not be sent (a header or the URL is malformed)"
@@ -221,6 +226,11 @@ def new_message_id() -> str:
     return f"msg-{uuid.uuid4().hex}"
 
 
+def _without_lone_surrogates(text: str) -> str:
+    """``text`` with each lone surrogate replaced by U+FFFD, as the inbox app replaces one."""
+    return _LONE_SURROGATE_PATTERN.sub(_REPLACEMENT_CHARACTER, text)
+
+
 def new_agent_message(
     *,
     chat_id: str,
@@ -230,8 +240,9 @@ def new_agent_message(
     watched_by: Sequence[str] = (),
     notification_id: str | None = None,
 ) -> Notification:
-    """An agent message sent now, under a fresh id unless the sender gives the one it sent it under before; raises
-    InvalidNotificationError for an empty message or an id the inbox would refuse."""
+    """An agent message sent now, under a fresh id unless the sender gives the one it sent it under before, its
+    title, message and destination with each lone surrogate replaced by U+FFFD; raises InvalidNotificationError for
+    an empty message or an id the inbox would refuse."""
     if not message.strip():
         raise InvalidNotificationError("the message is empty")
     if notification_id is None:
@@ -241,9 +252,14 @@ def new_agent_message(
     return Notification(
         notification_id=notification_id,
         chat_id=chat_id,
-        title=(title or "").strip(),
-        message=message.strip(),
-        destination=destination,
+        title=_without_lone_surrogates((title or "").strip()),
+        message=_without_lone_surrogates(message.strip()),
+        destination=None
+        if destination is None
+        else {
+            _without_lone_surrogates(key): _without_lone_surrogates(value)
+            for key, value in destination.items()
+        },
         sent_at=datetime.now(UTC),
         watched_by=tuple(watched_by),
     )

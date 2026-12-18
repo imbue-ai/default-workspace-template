@@ -251,6 +251,27 @@ def test_the_app_is_found_again_for_every_post_so_a_moved_app_is_followed(fake_c
     ]
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({**_ADD_BODY, "message": "Saved \ud800"}, id="a lone surrogate"),
+        pytest.param({**_ADD_BODY, "title": float("nan")}, id="NaN"),
+        pytest.param({**_ADD_BODY, "destination": {"page": [float("inf")]}}, id="Infinity"),
+    ],
+)
+def test_a_body_json_cannot_encode_is_refused_without_a_request(
+    fake_clock: FakeClock, body: Mapping[str, object]
+) -> None:
+    # Breaks: the post raises, against the client's promise never to, and the pass that made it fails.
+    requests: list[httpx.Request] = []
+    client = _client(_recording(requests), StandInResolver(), fake_clock)
+
+    reply = client.post(InboxOperation.ENTRIES, body, deadline_seconds=6.0)
+
+    assert reply == InboxReply(answer=InboxAnswer.REFUSED, status=None)
+    assert requests == []
+
+
 @pytest.mark.parametrize("variable", ["HTTP_PROXY", "http_proxy", "ALL_PROXY"])
 def test_a_proxy_in_the_environment_is_not_used_for_the_app_on_loopback(
     fake_clock: FakeClock, monkeypatch: pytest.MonkeyPatch, variable: str

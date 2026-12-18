@@ -1,4 +1,4 @@
-"""What the chat app tells the Imbue Studio app and the account's inbox: chat reads, mentions, sign-in notices;
+"""What the chat app tells the Imbue Studio app and the workspace's inbox app: chat reads, mentions, sign-in notices;
 their shape and headers, and that every failure is dropped and logged at the
 level it calls for."""
 

@@ -1,6 +1,7 @@
 """The client of the workspace's inbox app: its v1 sender routes, found by name on every attempt, and what each
 answer means for the outbox entry it carried (the app's README, "What a sender does with each answer")."""
 
+import json
 import time
 from abc import ABC
 from abc import abstractmethod
@@ -38,6 +39,7 @@ _NO_INBOX_STATUS: Final[int] = 404
 _FORBIDDEN_STATUS: Final[int] = 403
 # What the app answers a sender's call that carries an identity header: one that came through a proxy.
 _IN_WORKSPACE_ONLY_CODE: Final[str] = "IN_WORKSPACE_ONLY"
+_JSON_HEADERS: Final[Mapping[str, str]] = {"Content-Type": "application/json"}
 
 
 class InboxOperation(LowerCaseStrEnum):
@@ -99,6 +101,16 @@ class HttpInboxClient(InboxClientInterface):
     def post(self, operation: InboxOperation, body: Mapping[str, object], deadline_seconds: float) -> InboxReply:
         attempt_started_at = self.monotonic()
         try:
+            content = _encoded_json(body)
+        # A lone surrogate (UnicodeEncodeError) or a number JSON cannot carry: no request could ever carry the body.
+        except ValueError as e:
+            logger.warning(
+                "Refused to post {} to the inbox app, since its body cannot be encoded as JSON ({})",
+                operation.value,
+                type(e).__name__,
+            )
+            return InboxReply(answer=InboxAnswer.REFUSED, status=None)
+        try:
             url = self.resolve_url()
         except AppNotRegisteredError:
             if self.monotonic() - self.started_at < BOOT_GRACE_SECONDS:
@@ -115,7 +127,9 @@ class HttpInboxClient(InboxClientInterface):
         # which it refuses.
         with httpx.Client(transport=self.transport, timeout=timeout, trust_env=False) as client:
             try:
-                response = client.post(f"{url}{_SENDER_ROUTES_PREFIX}{operation.value}", json=dict(body))
+                response = client.post(
+                    f"{url}{_SENDER_ROUTES_PREFIX}{operation.value}", content=content, headers=_JSON_HEADERS
+                )
             # A refused or reset connection, one dropped mid-answer, or a timeout: the app is down, restarting or was
             # cut off.
             except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as e:
@@ -135,6 +149,12 @@ class HttpInboxClient(InboxClientInterface):
             )
             return InboxReply(answer=InboxAnswer.NO_INBOX, status=response.status_code)
         return InboxReply(answer=answer_for_status(operation, response.status_code), status=response.status_code)
+
+
+@pure
+def _encoded_json(body: Mapping[str, object]) -> bytes:
+    """``body`` as strict JSON in UTF-8; raises ValueError for a lone surrogate or a number JSON cannot carry."""
+    return json.dumps(dict(body), ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
 def _refusal_code(response: httpx.Response) -> str | None:
