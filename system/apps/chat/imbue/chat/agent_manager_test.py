@@ -2680,6 +2680,56 @@ def _agent_state(manager: AgentManager, agent_id: str) -> str:
     return agent.state
 
 
+def test_a_main_chat_being_stopped_is_started_again_only_once_its_stop_ends(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """``mngr stop`` ends the agent's process and then its session. The observer reads the agent between the two,
+    as DONE, and a ``mngr start`` run then finds the session still up, starts nothing and succeeds: the agent would
+    be listed alive while it is not."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    mngr.hold("stop", "stop Main")
+    manager = AgentManager.build(broadcaster, mngr_binary=mngr.binary, keeps_main_chat_awake=True)
+    agent_id, host_id = MngrAgentId(), HostId()
+    chat_id = ChatId(str(agent_id))
+    labels = {"user_created": "true"}
+    waiting = _agent_details(
+        "Main", agent_id=agent_id, host_id=host_id, state=AgentLifecycleState.WAITING, labels=labels
+    )
+    exited = _agent_details("Main", agent_id=agent_id, host_id=host_id, state=AgentLifecycleState.DONE, labels=labels)
+    stopping = threading.Thread(target=manager.stop_chat, args=(chat_id,))
+    try:
+        manager._handle_observe_event(make_full_agent_state_event([waiting]))
+        assert manager.make_main_chat(chat_id) is True
+        stopping.start()
+        wait_until_true(lambda: "stop Main" in mngr.lines(), 10, "the stop to reach mngr")
+
+        manager._handle_observe_event(make_agent_state_event(exited))
+        # A start made during the stop runs on a thread of its own, so it is given a moment to show.
+        deadline = time.monotonic() + 2.0
+        is_given_up = threading.Event()
+        while _agent_state(manager, str(agent_id)) == "DONE" and time.monotonic() < deadline:
+            is_given_up.wait(0.05)
+        calls_during_the_stop = mngr.lines()
+        state_during_the_stop = _agent_state(manager, str(agent_id))
+
+        mngr.release("stop")
+        stopping.join(timeout=10)
+        wait_until_true(
+            lambda: _agent_state(manager, str(agent_id)) != "DONE",
+            10,
+            "the main chat's agent to be reflected as started",
+        )
+    finally:
+        if stopping.is_alive():
+            mngr.release("stop")
+            stopping.join(timeout=10)
+        manager.stop()
+
+    assert calls_during_the_stop == ["stop Main"]
+    assert state_during_the_stop == "DONE"
+    assert mngr.lines() == ["stop Main", "start Main --no-resume"]
+
+
 def test_a_manager_not_asked_to_keep_the_main_chat_awake_starts_nothing(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
