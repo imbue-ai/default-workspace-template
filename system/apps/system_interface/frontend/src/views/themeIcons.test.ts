@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ThemeIcons } from "../model/themes";
 import { themeRecord } from "../testing/records";
 import { appGlyph } from "./glyphs";
@@ -126,6 +126,145 @@ describe("themedIconFor", () => {
 
     expect(host.querySelector("script")).toBeNull();
     expect(host.querySelector("image")?.getAttribute("href")).toBe('/icon.png?a=1&b="x"><script>');
+  });
+});
+
+describe("an icon the shell serves that fails to load", () => {
+  const FILES_URL = "/api/themes/paper/icons/files.png";
+
+  class FakeImage {
+    static made: FakeImage[] = [];
+    static isDecodable = true;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    src = "";
+    constructor() {
+      FakeImage.made.push(this);
+    }
+    decode(): Promise<void> {
+      return FakeImage.isDecodable ? Promise.resolve() : Promise.reject(new Error("not an image"));
+    }
+  }
+
+  type Answer = number | "unanswered";
+  let answers: Answer[] = [];
+  const fetchedUrls: string[] = [];
+  let objectUrlCount = 0;
+  const revokedUrls: string[] = [];
+
+  function answerFetches(...queued: Answer[]): void {
+    answers = queued;
+  }
+
+  beforeEach(() => {
+    FakeImage.made = [];
+    FakeImage.isDecodable = true;
+    answers = [];
+    fetchedUrls.length = 0;
+    revokedUrls.length = 0;
+    objectUrlCount = 0;
+    vi.useFakeTimers();
+    vi.stubGlobal("Image", FakeImage);
+    vi.stubGlobal("fetch", (url: string) => {
+      fetchedUrls.push(url);
+      const answer = answers.shift() ?? "unanswered";
+      if (answer === "unanswered") return Promise.reject(new TypeError("Failed to fetch"));
+      return Promise.resolve({ status: answer, ok: answer < 300, blob: () => Promise.resolve(new Blob(["icon"])) });
+    });
+    URL.createObjectURL = () => `blob:icon-${++objectUrlCount}`;
+    URL.revokeObjectURL = (url: string) => void revokedUrls.push(url);
+  });
+
+  function failFirstLoad(url: string): void {
+    const image = FakeImage.made.find((made) => made.src === url);
+    image?.onerror?.();
+  }
+
+  const settle = (): Promise<void> => vi.advanceTimersByTimeAsync(0).then(() => undefined);
+  const drawnFiles = (): string | undefined => themedIconFor("files", () => STANDARD_MARKUP)?.url;
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the app's standard icon while it is fetched again, then the fetched icon", async () => {
+    setIconTheme(themeRecord("paper", { icons: icons({}) }));
+    answerFetches(200);
+
+    expect(drawnFiles()).toBe(FILES_URL);
+    failFirstLoad(FILES_URL);
+    expect(drawnFiles()).toBeUndefined();
+    expect(appGlyph({ name: "files", icon: STANDARD_MARKUP }, 20)).toContain('data-icon-source="standard"');
+
+    await settle();
+    expect(fetchedUrls).toEqual([FILES_URL]);
+    expect(drawnFiles()).toBe("blob:icon-1");
+  });
+
+  it("retries a fetch the shell did not answer a few times, then again with the next catalog", async () => {
+    const paper = themeRecord("paper", { icons: icons({}) });
+    setIconTheme(paper);
+    answerFetches("unanswered", 503, 502, "unanswered", 200);
+
+    drawnFiles();
+    failFirstLoad(FILES_URL);
+    await settle();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetchedUrls.length).toBe(4);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(fetchedUrls.length).toBe(4);
+    expect(drawnFiles()).toBeUndefined();
+
+    setIconTheme(paper);
+    await settle();
+    expect(fetchedUrls.length).toBe(5);
+    expect(drawnFiles()).toBe("blob:icon-1");
+  });
+
+  it("never asks again for an icon the shell refuses or that cannot be decoded", async () => {
+    const paper = themeRecord("paper", { icons: icons({}) });
+    setIconTheme(paper);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    answerFetches(404, 200);
+
+    drawnFiles();
+    themedIconFor("notes", () => STANDARD_MARKUP);
+    failFirstLoad(FILES_URL);
+    await settle();
+    FakeImage.isDecodable = false;
+    failFirstLoad("/api/themes/paper/icons/app.png");
+    await settle();
+    expect(fetchedUrls.length).toBe(2);
+
+    setIconTheme(paper);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(fetchedUrls.length).toBe(2);
+    expect(drawnFiles()).toBeUndefined();
+    expect(themedIconFor("notes", () => STANDARD_MARKUP)).toBeNull();
+    expect(revokedUrls).toEqual(["blob:icon-1"]);
+  });
+
+  it("lets go of a fetched icon once its theme's revision changes", async () => {
+    setIconTheme(themeRecord("paper", { icons: icons({}) }));
+    answerFetches(200);
+    drawnFiles();
+    failFirstLoad(FILES_URL);
+    await settle();
+    expect(drawnFiles()).toBe("blob:icon-1");
+
+    setIconTheme(themeRecord("paper", { icons: icons({ apps: { files: `${FILES_URL}?v=2` } }) }));
+    expect(revokedUrls).toEqual(["blob:icon-1"]);
+    expect(drawnFiles()).toBe(`${FILES_URL}?v=2`);
+  });
+
+  it("loads each served icon once, however often it is drawn", () => {
+    setIconTheme(themeRecord("paper", { icons: icons({}) }));
+    appGlyph({ name: "files", icon: "" }, 20);
+    appGlyph({ name: "files", icon: "" }, 48);
+    expect(FakeImage.made.length).toBe(1);
   });
 });
 
