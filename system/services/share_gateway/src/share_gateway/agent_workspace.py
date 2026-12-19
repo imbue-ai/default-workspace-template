@@ -11,10 +11,14 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
+from share_gateway.caddyfile import LOOPBACK_HOSTS
 from share_gateway.caddyfile import RegisteredApp
 from share_gateway.log import log
+from share_gateway.web_client import MACHINE_ORIGIN_APP_NAME
 
 _WORKSPACE_DISPLAY_NAME_LABEL = "workspace_display_name"
+_LAUNCH_MODE_LABEL = "launch_mode"
+_IMBUE_CLOUD_LAUNCH_MODE = "IMBUE_CLOUD"
 
 
 class WorkspaceCoordinates:
@@ -56,13 +60,13 @@ def _host_id_from_record(host_dir: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _display_name_from_record(agent_state_dir: str) -> str:
+def _label_from_record(agent_state_dir: str, label: str) -> str:
     if not agent_state_dir:
         return ""
     labels = _read_json_object(Path(agent_state_dir) / "data.json").get("labels")
     if not isinstance(labels, dict):
         return ""
-    value = labels.get(_WORKSPACE_DISPLAY_NAME_LABEL)
+    value = labels.get(label)
     return value if isinstance(value, str) else ""
 
 
@@ -71,12 +75,35 @@ def read_workspace_coordinates(
     fallback_display_name: str,
 ) -> WorkspaceCoordinates:
     """Resolve the coordinates from the environment and the records it points at; missing pieces read as ''."""
-    display_name = _display_name_from_record(environ.get("MNGR_AGENT_STATE_DIR", "")) or fallback_display_name
+    display_name = (
+        _label_from_record(environ.get("MNGR_AGENT_STATE_DIR", ""), _WORKSPACE_DISPLAY_NAME_LABEL)
+        or fallback_display_name
+    )
     return WorkspaceCoordinates(
         host_id=_host_id_from_record(environ.get("MNGR_HOST_DIR", "")),
         workspace_id=environ.get("MNGR_AGENT_ID", ""),
         display_name=display_name,
     )
+
+
+def read_launch_mode(environ: "os._Environ[str] | dict[str, str]") -> str:
+    """Where Imbue Studio created the workspace, as the ``launch_mode`` label on the services agent names it
+    (``IMBUE_CLOUD``, ``DOCKER``, ...); '' for a workspace created before the label was stamped."""
+    return _label_from_record(environ.get("MNGR_AGENT_STATE_DIR", ""), _LAUNCH_MODE_LABEL)
+
+
+def is_restarted_only_from_the_desktop(launch_mode: str, apps: Sequence[RegisteredApp]) -> bool:
+    """Whether only the Imbue Studio desktop app can restart this workspace.
+
+    The web client restarts an Imbue Cloud workspace through the connector; every other kind runs on the user's own
+    computer or cloud account, which only the desktop app reaches. Without a ``launch_mode`` the machine origin is
+    the evidence: a doorway on this container's loopback means the user's own computer serves the workspace, and
+    anything else could be Imbue Cloud, so it does not count as desktop-only.
+    """
+    if launch_mode:
+        return launch_mode != _IMBUE_CLOUD_LAUNCH_MODE
+    machine = next((app for app in apps if app.name == MACHINE_ORIGIN_APP_NAME), None)
+    return machine is not None and machine.backend_host in LOOPBACK_HOSTS
 
 
 def app_origins_for(

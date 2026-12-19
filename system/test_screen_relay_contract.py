@@ -22,7 +22,11 @@ from share_gateway.connect_info import RELAY_QUERY_PARAMETER
 from share_gateway.handoff import JwksCache, SingleUseJtiRegistry
 from share_gateway.materials import ShareMaterials
 from share_gateway.runner import ShareStack
-from share_gateway.server import PendingLoginRegistry, build_gateway_app
+from share_gateway.server import (
+    PendingLoginRegistry,
+    UnansweredAddressWaits,
+    build_gateway_app,
+)
 from share_gateway.testing import (
     TURN_MINT_PATH,
     FakeConnector,
@@ -96,9 +100,11 @@ def test_the_screen_broker_gets_candidates_without_a_mint_and_relay_servers_from
             jwks_cache=JwksCache(f"{materials.broker_url}/share/jwks.json"),
             jti_registry=SingleUseJtiRegistry(),
             pending_logins=PendingLoginRegistry(),
+            unanswered_waits=UnansweredAddressWaits(),
             auth_label="auth-label",
             get_registered_apps=lambda: [],
             get_connect_info=stack.connect_info,
+            launch_mode="",
         )
         with serve_wsgi(gateway_app, is_threaded=True) as gateway_url:
             broker = ShareGatewayBroker(url=f"{gateway_url}/connect-info")
