@@ -1,8 +1,8 @@
 # system-monitor
 
 The System Monitor app: how much CPU, memory and disk this workspace is using,
-on one page with an overview and a view per resource, refreshed every five
-seconds. The design is `docs/system/specs/system-monitor.md`.
+on one page with an overview, a view per resource and a view of the user's
+apps, refreshed every five seconds. The design is `docs/system/specs/system-monitor.md`.
 
 - **Overview** (`/`): three tiles, CPU as a share of the cores, memory and
   disk as a share of their totals, the first two with the last 10 minutes
@@ -29,6 +29,12 @@ seconds. The design is `docs/system/specs/system-monitor.md`.
   the venvs, and the rest of the machine's disk), as of when
   it ran; and the state of the backups (read from the backup service's events
   and settings, never by running restic), with a link to that service's README.
+- **Apps** (`/apps`, reached by "Manage your apps" under the overview's
+  breakdown): the apps the user built or installed, each with what it holds
+  in memory while it runs and what its folder and its saved data take on
+  disk (`apps.py`; one `du` reused for a minute), and an Uninstall button
+  that asks first, then starts a chat that removes the app. The built-in
+  apps are not listed.
 
 Moving between views is a plain navigation, so the shell reopens a window on
 the view it was on.
@@ -153,8 +159,8 @@ The app describes its own HTTP API at `GET /api/schema` (the manifest's
 `api_schema_path`), an OpenAPI document built from its routes by
 the app SDK (`imbue.app_sdk`): `/api/stats` (the overview's reading),
 `/api/history?span=1h|24h` (the longer graphs), `/api/disk` (the disk view),
-`POST /api/disk/scan` (start the walk), and `POST /api/stop` (a Stop button's
-request).
+`POST /api/disk/scan` (start the walk), `/api/apps` (the Apps view), and
+`POST /api/stop` (a Stop button's request).
 
 The page is a Mithril frontend (`frontend/`, a member of the npm workspace at
 `system/package.json`) built from the shared components of

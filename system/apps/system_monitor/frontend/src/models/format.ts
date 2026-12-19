@@ -1,9 +1,9 @@
 /**
  * How the views say what the API answers: sizes, shares, times, the breakdown's tags and rows, the memory
- * view's advice, and the backups' summary lines.
+ * view's advice, the backups' summary lines, and the message that asks a chat to remove an app.
  */
 
-import type { BackupSummary, StatsResponse, StopKind, UsageRow } from "./api";
+import type { AppEntry, BackupSummary, StatsResponse, StopKind, UsageRow } from "./api";
 
 /** Above this share of memory in use, the memory guard stops programs (the mark on the bar, the graph's line). */
 export const GUARD_PERCENT = 90;
@@ -209,4 +209,10 @@ export function backupSchedule(backups: BackupSummary): string {
     ? ` ${backups.failures_last_day} backup${backups.failures_last_day > 1 ? "s" : ""} failed in the last 24 hours.`
     : "";
   return `The whole workspace is backed up ${every}, encrypted.${failures}`;
+}
+
+/** The message an Uninstall button starts a chat with: the app by the name the user knows and the name its removal
+ * takes. */
+export function uninstallRequest(app: AppEntry): string {
+  return `Uninstall the ${app.display_name} app (${app.name}).`;
 }

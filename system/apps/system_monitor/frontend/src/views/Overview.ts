@@ -1,6 +1,6 @@
 /**
- * The overview: a tile per resource (each a way to its view), what is using the workspace, and the events of the
- * last 24 hours.
+ * The overview: a tile per resource (each a way to its view), what is using the workspace with a way to the Apps
+ * view, and the events of the last 24 hours.
  *
  * The Tailwind scanner reads utility names from the literals in this file: keep every utility name a contiguous
  * literal.
@@ -11,6 +11,7 @@ import m from "mithril";
 import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { meter } from "@imbue/workspace-ui/src/components/meter";
+import { LINK_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
 
 import type { StatsResponse, StopTarget } from "../models/api";
@@ -98,6 +99,11 @@ export const Overview: m.Component<OverviewAttrs> = {
           hasHeader: true,
           onStop,
         }),
+        m(
+          "a",
+          { class: `apps-link mt-3 block w-fit type-body no-underline ${LINK_CLASS}`, href: "/apps" },
+          "Manage your apps ›",
+        ),
       ]),
       section({}, [
         sectionHeading("Recent events", "last 24 hours"),

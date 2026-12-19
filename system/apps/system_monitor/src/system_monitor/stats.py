@@ -122,3 +122,8 @@ class SharedSnapshot:
                 self._value = self._compute()
                 self._taken = self._clock()
             return self._value
+
+    def forget(self) -> None:
+        """Drop the kept value, so the next ``get`` takes a fresh one."""
+        with self._lock:
+            self._value = None
