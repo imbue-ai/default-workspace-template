@@ -4655,6 +4655,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "app-manifest", extra = ["testing"] },
     { name = "httpx" },
     { name = "imbue-app-sdk", extra = ["testing"] },
     { name = "imbue-mngr" },
@@ -4678,6 +4679,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "app-manifest", extras = ["testing"], editable = "system/libs/app_manifest" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=85e02d29b38c5da5ee77fb1978dfe29a0690cb52" },
     { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=85e02d29b38c5da5ee77fb1978dfe29a0690cb52" },
