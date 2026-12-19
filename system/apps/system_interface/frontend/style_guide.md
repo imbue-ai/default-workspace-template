@@ -109,6 +109,37 @@ safelist it with `@source inline("...")`.
 
 Whatever is hand-written reads tokens with `var(--...)`, never a literal.
 
+## Nothing repaints while the shell sits still
+
+The shell stays on screen around every app, so anything in it that is redrawn
+on every frame is redrawn for as long as the workspace is open. Each such frame
+re-rasterizes tiles of the page from the browser's tile memory, which every
+app in the shell's page shares; where that runs short, the layer that must be
+redrawn is starved and flickers. It also costs CPU in the page's renderer and
+the GPU process for as long as it runs.
+
+So, in the shell and in what it draws from the library, something that keeps
+moving moves only in ways the compositor can run without repainting:
+
+- **An endless animation animates `transform` or `opacity`**, nothing else: a
+  spinner turns, a dot pulses. Never an endless animation of a colour, a
+  gradient's angle or position, a size, or a custom property a paint reads.
+  To turn a gradient, turn a layer that carries it (the tour's outline,
+  `.tour-sheet`).
+- **A drawing that changes every frame is a `<canvas>`**, as the imbue
+  character is, never DOM or SVG rewritten every frame. A canvas is a layer of
+  its own, drawn outside the tile memory.
+- **Something out of sight holds still**: a component kept mounted but hidden
+  stops its loop (`ImbueCharacter`'s `isShown`).
+
+Motion that ends (a hover, a press, a window travelling, a card sliding in) is
+not what this is about. The browser test
+`test_the_still_shell_rasterizes_nothing_frame_after_frame` in
+`imbue/system_interface/test_e2e.py` counts the tiles the compositor rasterizes
+while the shell sits still, with the character as the avatar, idle and while
+an agent works, and with the tour's card and ring up; a new thing that stays on
+screen is staged there too.
+
 ## What is enforced, and for whom
 
 **The template's own apps are held to the design system.** The design check

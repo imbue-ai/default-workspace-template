@@ -28,6 +28,9 @@ export interface AvatarImageAttrs {
   readonly isAttending?: boolean;
   /** Raised when the character lands as this avatar (a page's character flown here); only the character answers it. */
   readonly landingCount?: number;
+  /** False while the avatar is kept out of sight (held until a flight lands it): the character holds still rather
+   *  than run for nobody. Shown when omitted. */
+  readonly isShown?: boolean;
   readonly class: string;
 }
 
@@ -47,6 +50,7 @@ export const AvatarImage: m.ClosureComponent<AvatarImageAttrs> = () => {
           isAttending: vnode.attrs.isAttending === true,
           isArriving: isSwitch,
           landingCount: vnode.attrs.landingCount,
+          isShown: vnode.attrs.isShown,
           class: vnode.attrs.class,
         });
       }
@@ -95,13 +99,15 @@ export interface EntryStyleParts {
   readonly image: m.Children;
 }
 
-/** ``landingCount`` is raised as a page's character lands as the avatar (the floating entry's alone). */
+/** ``landingCount`` is raised as a page's character lands as the avatar, and ``isShown`` is false while the avatar is
+ *  held out of sight for that landing (the floating entry's alone). */
 export function entryStyleParts(
   entry: TaskbarEntry,
   avatar: AvatarState,
   glyphSize: number,
   imageClass: string,
   landingCount = 0,
+  isShown = true,
 ): EntryStyleParts {
   const isAvatar = entry.look?.style === "avatar";
   // The entry stands for the app, not for whichever page its window is on (the chat's window is titled after the
@@ -121,6 +127,7 @@ export function entryStyleParts(
           mood: avatar.status.mood,
           isAttending: isUserAtWindow(entry),
           landingCount,
+          isShown,
           class: imageClass,
         })
       : m.trust(appGlyph(entry.app, glyphSize)),

@@ -1,0 +1,3 @@
+The shared frontend library's imbue character (`system/libs/workspace_ui/src/character/`) paints on two canvases, the body and its shadow, instead of rewriting an SVG path every frame, and takes `isShown` (hold the last frame while it is out of sight) and `magnification` (draw with more pixels where a transform enlarges it). The rig's frame carries its shift and tilt as numbers. The library's jsdom test helpers add a no-op ResizeObserver and a 2D canvas that records what was painted (`src/testing/canvas.ts`).
+
+The design system's Motion row points at the frontend style guide's new rule that motion which never ends animates only `transform` or `opacity`.

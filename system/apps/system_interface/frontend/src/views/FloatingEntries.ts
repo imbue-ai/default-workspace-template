@@ -54,6 +54,7 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
           FLOATING_GLYPH_MARKUP_SIZE,
           "size-full",
           attrs.avatarLandingCount,
+          !attrs.isAvatarHeld,
         );
         const { isAvatar, tooltip } = parts;
         return m(

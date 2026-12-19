@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "../testing/dom";
+import { paintCount } from "@imbue/workspace-ui/src/testing/canvas";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -189,6 +190,40 @@ describe("the avatar held out of sight", () => {
     const other = layer.querySelector('[data-pinned-entry="notes"]') as HTMLElement;
     expect(other.classList.contains("invisible")).toBe(false);
     expect(other.getAttribute("data-held")).toBeNull();
+  });
+
+  it("holds the imbue character still while it is held, and lets it move once let go", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    );
+    vi.useFakeTimers();
+    try {
+      let isAvatarHeld = true;
+      const root = mountView(() =>
+        m(FloatingEntries, {
+          avatar: avatarStateRecord({ design: "imbue-character" }),
+          entries: [pinnedEntry({ look: avatarLook })],
+          isAvatarHeld,
+          avatarLandingCount: 0,
+          rectOf: () => ({ x: 500, y: 400, width: 56, height: 56 }),
+          openMenuWindowId: null,
+          onClick: vi.fn(),
+          onContextMenu: vi.fn(),
+        }),
+      );
+      const held = paintCount(root);
+      await vi.advanceTimersByTimeAsync(16 * 30);
+      expect(paintCount(root)).toBe(held);
+
+      isAvatarHeld = false;
+      m.redraw.sync();
+      await vi.advanceTimersByTimeAsync(16 * 30);
+      expect(paintCount(root)).toBeGreaterThan(held + 10);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("is seen once let go", () => {

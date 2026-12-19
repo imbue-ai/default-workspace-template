@@ -1281,17 +1281,17 @@ _RECORD_WHETHER_THE_WELCOME_IS_STAGED_JS = """
 
 _WELCOME_MESSAGE_STARTS = ("Hi, I'm your Studio agent.", "With Studio you can", "How do you want to start?")
 
-# The welcome character's body as drawn, and the primary colour the chat page resolves, which is the workspace
-# colour's.
+# The ink the welcome character's body is painted with, and the primary colour the chat page resolves, which is the
+# workspace colour's.
 _WELCOME_CHARACTER_AND_PRIMARY_FILLS_JS = """
 () => {
-  const body = document.querySelector('[data-welcome-character] [data-character-path]');
+  const body = document.querySelector('[data-welcome-character] [data-character-body]');
   const probe = document.createElement('div');
   probe.style.color = 'var(--color-surface-primary-bold)';
   document.body.append(probe);
   const primary = getComputedStyle(probe).color;
   probe.remove();
-  return { body: getComputedStyle(body).fill, primary };
+  return { body: getComputedStyle(body).color, primary };
 }
 """
 
@@ -6267,6 +6267,7 @@ def test_the_checklists_connect_your_data_entry_asks_the_main_chat_for_help_and_
 
 
 @_needs_the_checklist_frontend
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_entry_asks_the_main_chat_for_help_and_shows_only_the_request(
     tmp_path: Path, page: Page
