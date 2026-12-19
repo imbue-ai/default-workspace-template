@@ -1,1 +1,0 @@
-The changelog check on a pull request in a GitHub stack now diffs only that pull request's own commits, so it no longer asks for entries in projects that changed on `main` since the stack branched off.
