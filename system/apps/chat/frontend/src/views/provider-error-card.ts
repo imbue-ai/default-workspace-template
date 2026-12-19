@@ -25,6 +25,7 @@ import {
   limitRetryRequestError,
 } from "../models/LimitRetry";
 import { hasRepliedSince, isUsageLimitFailure, messagesToSendAgain } from "./auth-recovery";
+import { renderTooLongActions } from "./failed-turn-remedies";
 import { openReauthTab, prepareReauthTab } from "./ProviderChooserModal";
 import { providerMark } from "./providerMarks";
 import { beginSwitchToAccountId } from "./SwitchDialog";
@@ -238,8 +239,8 @@ function renderRetryButton(event: AssistantMessageEvent, chatId: string): m.Vnod
 
 /** The ways forward, the first primary and the rest secondary: a sign-in failure offers signing in again (an expired
  *  login is fixable) and the switch (a spent balance mostly is not); a spent plan offers the switch and a retry once it
- *  resets, since signing in would not lift it; a conversation too long for the model offers none here, since another
- *  provider meets the same limit; any other failure offers the switch, its account named current rather than
+ *  resets, since signing in would not lift it; a conversation too long for the model offers a new chat and, where the
+ *  agent can compact, a compaction, since another provider meets the same limit; any other failure offers the switch, its account named current rather than
  *  failing. Every switch but the sign-in's lasts only until the agent replies again, which says the provider answers.
  *  All wait for the chat list, which can land after the transcript: the move needs the chat, and the retry is
  *  reported on it. */
@@ -258,8 +259,8 @@ function renderActions(event: AssistantMessageEvent, chatId: string): m.Vnode[] 
     const retry = renderRetryButton(event, chatId);
     return [renderSwitchButton(chatId, accountId, "limited", true), ...(retry === null ? [] : [retry])];
   }
-  // Another provider meets the same limit on how much a conversation can hold.
-  if (event.api_error_kind === CONTEXT_TOO_LONG_KIND) return [];
+  // Another provider meets the same limit on how much a conversation can hold, so a new chat or a compaction.
+  if (event.api_error_kind === CONTEXT_TOO_LONG_KIND) return renderTooLongActions(chatId, canChatCompact(chatId));
   // The card's one way forward, so its primary.
   return [renderSwitchButton(chatId, accountId, "current", true)];
 }

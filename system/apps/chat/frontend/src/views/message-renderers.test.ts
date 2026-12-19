@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 import type { ToolCall, TranscriptEvent } from "../models/Response";
 import type { AssistantMessageEvent } from "../models/Response";
@@ -46,12 +46,20 @@ const switching = vi.hoisted(() => {
     // When each signed-in account last finished a sign-in; absent reads as never stamped.
     signedInAtById: new Map<string, string>(),
     areAccountsLoaded: true,
+    // The account a new chat would start on; none at rest.
+    selectedAccount: null as { id: string } | null,
+    // What a sibling of the composer handed its failure notice; the rest of the composer's module is real.
+    raiseFailureNotice: vi.fn(),
     // The tab a click opens for the page of an account's sign-in, or null where the click opens none.
     reauthTab: null as { show: () => void; close: () => void } | null,
     prepareReauthTab: vi.fn(),
   };
 });
 vi.mock("./SwitchDialog", () => ({ beginSwitchToAccountId: switching.beginSwitchToAccountId }));
+vi.mock("./MessageInput", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./MessageInput")>()),
+  raiseFailureNotice: switching.raiseFailureNotice,
+}));
 vi.mock("./ProviderChooserModal", () => ({
   openReauthTab: () => switching.reauthTab,
   prepareReauthTab: switching.prepareReauthTab,
@@ -63,6 +71,7 @@ vi.mock("../models/Providers", async (importOriginal) => ({
       ? { id: accountId, signed_in_at: switching.signedInAtById.get(accountId) ?? null }
       : null,
   areAccountsLoaded: () => switching.areAccountsLoaded,
+  getSelectedAccount: () => switching.selectedAccount,
 }));
 // The retry's requests go to the chat app; whether one is armed comes back on the chat's snapshot.
 const limitRetries = vi.hoisted(() => ({ arm: vi.fn(async () => {}), disarm: vi.fn(async () => {}) }));
@@ -1256,5 +1265,194 @@ describe("the failed-turn card's switch button", () => {
 
     expect(findButton(children, "Switch to another provider")).toBeNull();
     expect(findButton(children, "Sign in again")).not.toBeNull();
+  });
+});
+
+describe("the ways out under a failed turn", () => {
+  const OPENAI_ID = "acct-openai";
+  const ANTHROPIC_ID = "acct-anthropic";
+  const TOO_LONG =
+    'API Error: 400 {"type":"error","error":{"message":"prompt is too long: 214332 tokens > 200000 maximum"}}';
+
+  interface FailureNotice {
+    tone?: "neutral";
+    describe: (error: unknown) => { body: readonly (string | null)[]; details: string | null; isHelpOwed: boolean };
+    error: unknown;
+    retry?: () => Promise<void>;
+  }
+
+  /** A refusal as mithril rejects with it: the parsed body, its status as ``code``, and the raw body as the message. */
+  function refusal(status: number, body: Record<string, unknown>): Error {
+    return Object.assign(new Error(JSON.stringify(body)), { code: status, response: body });
+  }
+
+  function findRemedy(node: unknown, label: string): { attrs: { onclick: () => void; disabled?: boolean } } | null {
+    const found = findVnode(node, (v) => v.tag === Button && allText(v).trim() === label);
+    return found === null ? null : (found as { attrs: { onclick: () => void; disabled?: boolean } });
+  }
+
+  function render(event: AssistantMessageEvent): unknown {
+    return renderAssistantMessageChildren(event, new Map(), "chat-1");
+  }
+
+  function raisedNotice(): FailureNotice {
+    expect(switching.raiseFailureNotice).toHaveBeenCalledOnce();
+    const [chatId, notice] = switching.raiseFailureNotice.mock.calls[0] as [string, FailureNotice];
+    expect(chatId).toBe("chat-1");
+    return notice;
+  }
+
+  async function flushAsync(): Promise<void> {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  }
+
+  beforeEach(() => {
+    closeProviderChooser();
+    switching.beginSwitchToAccountId.mockClear();
+    switching.raiseFailureNotice.mockClear();
+    vi.mocked(startChatOnAccount).mockReset();
+    vi.mocked(startChatOnAccount).mockResolvedValue(undefined);
+    transcript.sendMessage.mockReset();
+    transcript.sendMessage.mockResolvedValue("ok");
+    switching.chat = chatSnapshotFixture("chat-1", { active_agent: { harness: "codex", account_id: OPENAI_ID } });
+    switching.signedInAccountIds = new Set([OPENAI_ID, ANTHROPIC_ID]);
+    switching.areAccountsLoaded = true;
+    switching.selectedAccount = null;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  describe("a conversation too long for the model", () => {
+    const tooLong = (): AssistantMessageEvent => apiErrorEvent(TOO_LONG, "context_too_long", false);
+
+    it("makes Start a new chat the primary and Compact secondary", () => {
+      const variantOf = (label: string): unknown =>
+        (findRemedy(render(tooLong()), label) as { attrs: { variant?: unknown } } | null)?.attrs.variant;
+
+      expect(variantOf("Start a new chat")).toBe("primary");
+      expect(variantOf("Compact")).toBe("secondary");
+    });
+
+    it("offers a new chat and a compaction, and neither for any other failure", () => {
+      const children = render(tooLong());
+      expect(findRemedy(children, "Start a new chat")).not.toBeNull();
+      expect(findRemedy(children, "Compact")).not.toBeNull();
+
+      const rateLimited = render(apiErrorEvent("API Error: 429 rate_limit_error", "rate_limit", false));
+      expect(findRemedy(rateLimited, "Start a new chat")).toBeNull();
+      expect(findRemedy(rateLimited, "Compact")).toBeNull();
+    });
+
+    it("starts a new chat on the account a new chat would start on", async () => {
+      switching.selectedAccount = { id: ANTHROPIC_ID };
+
+      findRemedy(render(tooLong()), "Start a new chat")!.attrs.onclick();
+      await flushAsync();
+
+      expect(startChatOnAccount).toHaveBeenCalledExactlyOnceWith(ANTHROPIC_ID);
+      expect(transcript.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("starts one new chat however often Start a new chat is pressed while it is on its way", async () => {
+      switching.selectedAccount = { id: ANTHROPIC_ID };
+      let finishCreate: () => void = () => undefined;
+      vi.mocked(startChatOnAccount).mockImplementationOnce(
+        () => new Promise<void>((resolve) => (finishCreate = resolve)),
+      );
+
+      findRemedy(render(tooLong()), "Start a new chat")!.attrs.onclick();
+      findRemedy(render(tooLong()), "Start a new chat")!.attrs.onclick();
+
+      expect(startChatOnAccount).toHaveBeenCalledOnce();
+      finishCreate();
+      await flushAsync();
+
+      findRemedy(render(tooLong()), "Start a new chat")!.attrs.onclick();
+      await flushAsync();
+      expect(startChatOnAccount).toHaveBeenCalledTimes(2);
+    });
+
+    it("sends /compact to the chat, once, however often Compact is pressed while it is on its way", async () => {
+      let accept: (status: string) => void = () => undefined;
+      transcript.sendMessage.mockImplementationOnce(() => new Promise<string>((resolve) => (accept = resolve)));
+
+      findRemedy(render(tooLong()), "Compact")!.attrs.onclick();
+      const sending = findRemedy(render(tooLong()), "Sending /compact\u2026");
+      expect(sending?.attrs.disabled).toBe(true);
+      sending!.attrs.onclick();
+
+      expect(transcript.sendMessage).toHaveBeenCalledExactlyOnceWith("chat-1", "/compact", expect.any(String));
+      accept("ok");
+      await flushAsync();
+
+      expect(findRemedy(render(tooLong()), "Compact")?.attrs.disabled).toBe(false);
+      expect(switching.raiseFailureNotice).not.toHaveBeenCalled();
+    });
+
+    it("says why a /compact the chat app declined was not sent, and keeps both ways out on screen", async () => {
+      const declined = refusal(409, {
+        detail: "Nothing to compact yet.",
+        user_facing_message: "Nothing to compact yet.",
+        kind: "nothing_to_compact",
+      });
+      transcript.sendMessage.mockRejectedValueOnce(declined);
+
+      findRemedy(render(tooLong()), "Compact")!.attrs.onclick();
+      await flushAsync();
+
+      const notice = raisedNotice();
+      expect(notice.tone).toBe("neutral");
+      expect(notice.describe(notice.error).body).toEqual(["/compact wasn't sent.", "Nothing to compact yet."]);
+      expect(notice.retry).toBeUndefined();
+      const after = render(tooLong());
+      expect(findRemedy(after, "Start a new chat")).not.toBeNull();
+      expect(findRemedy(after, "Compact")?.attrs.disabled).toBe(false);
+    });
+
+    it("tells a /compact that failed, with a way to send it again", async () => {
+      transcript.sendMessage.mockRejectedValueOnce(refusal(500, { detail: "mngr message exited 1" }));
+
+      findRemedy(render(tooLong()), "Compact")!.attrs.onclick();
+      await flushAsync();
+
+      const notice = raisedNotice();
+      expect(notice.describe(notice.error)).toMatchObject({
+        body: ["This conversation couldn't be compacted. Try again."],
+        isHelpOwed: true,
+      });
+      expect(notice.describe(notice.error).details).toContain("mngr message exited 1");
+      expect(findRemedy(render(tooLong()), "Start a new chat")).not.toBeNull();
+
+      await notice.retry!();
+      expect(transcript.sendMessage).toHaveBeenCalledTimes(2);
+      expect(transcript.sendMessage).toHaveBeenLastCalledWith("chat-1", "/compact", expect.any(String));
+    });
+
+    it("offers no second send of a /compact nothing answered, which may be compacting already", async () => {
+      transcript.sendMessage.mockRejectedValueOnce(Object.assign(new Error("null"), { code: 0, response: null }));
+
+      findRemedy(render(tooLong()), "Compact")!.attrs.onclick();
+      await flushAsync();
+
+      const notice = raisedNotice();
+      expect(notice.describe(notice.error).body).toEqual([
+        "The workspace didn't answer. /compact may not have been sent.",
+      ]);
+      expect(notice.retry).toBeUndefined();
+    });
+  });
+
+  it("offers none of them in a side conversation's view, where they would act on the chat it came from", () => {
+    vi.stubGlobal("document", {
+      querySelector: (selector: string) =>
+        selector.includes("system-interface-chat-session-id") ? { getAttribute: () => "session-1" } : null,
+    });
+
+    const tooLong = render(apiErrorEvent(TOO_LONG, "context_too_long", false));
+
+    expect(findRemedy(tooLong, "Start a new chat")).toBeNull();
+    expect(findRemedy(tooLong, "Compact")).toBeNull();
   });
 });
