@@ -5722,6 +5722,23 @@ _WINDOW_IS_IN_FRONT_JS = """
 }
 """
 
+# Resolves once the window's page has kept the same box for several animation frames running.
+_WINDOW_PAGE_IS_AT_REST_JS = """
+(windowId) => new Promise((resolve) => {
+  let lastBox = null;
+  let stillFrames = 0;
+  const check = () => {
+    const box = document.querySelector(`iframe[data-live-page="${windowId}"]`)?.getBoundingClientRect();
+    const said = box === undefined ? null : [box.x, box.y, box.width, box.height].join();
+    stillFrames = said !== null && said === lastBox ? stillFrames + 1 : 0;
+    lastBox = said;
+    if (stillFrames >= 5) resolve(true);
+    else requestAnimationFrame(check);
+  };
+  check();
+})
+"""
+
 # Every window's box by its id.
 _WINDOW_BOXES_JS = """
 () => Object.fromEntries([...document.querySelectorAll('[data-window-id]')].map((element) => {
@@ -5899,6 +5916,13 @@ def _wait_for_checklist_fitted_to_its_list(page: Page, window_id: str) -> None:
         return content_area is not None and listed is not None and abs(content_area["height"] - listed["height"]) <= 2
 
     wait_until_true(is_fitted, 15.0, "the checklist's window fitting its list")
+
+
+def _wait_for_checklist_at_rest(page: Page, window_id: str) -> None:
+    """Wait until the checklist's window has fitted its list and stopped moving. Chromium can give a press on a page
+    whose frame is still moving to the frame's element, and the button under the pointer then gets no click."""
+    _wait_for_checklist_fitted_to_its_list(page, window_id)
+    page.wait_for_function(_WINDOW_PAGE_IS_AT_REST_JS, arg=window_id, timeout=15000)
 
 
 def _wait_for_window_in_front(page: Page, window_id: str) -> None:
@@ -6253,6 +6277,7 @@ def test_the_checklists_connect_your_data_entry_asks_the_main_chat_for_help_and_
         connect_data = checklist.locator('button[data-checklist-item="connect_data"]')
         expect(connect_data).to_have_text(_CHECKLIST_LABELS[2], timeout=15000)
         _wait_for_window_in_front(page, checklist_id)
+        _wait_for_checklist_at_rest(page, checklist_id)
 
         connect_data.click()
 
@@ -6285,6 +6310,7 @@ def test_the_checklists_build_an_app_entry_asks_the_main_chat_for_help_and_shows
         build_app = _page_of_window(page, checklist_id).locator('button[data-checklist-item="build_app"]')
         expect(build_app).to_have_text(_CHECKLIST_LABELS[1], timeout=15000)
         _wait_for_window_in_front(page, checklist_id)
+        _wait_for_checklist_at_rest(page, checklist_id)
 
         build_app.click()
 

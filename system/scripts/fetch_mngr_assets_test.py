@@ -16,6 +16,7 @@ _ASSETS = {
     "style_guide.md": "# style\n",
     "skill_authoring_guide.md": "# skills\n",
     "apps/minds/imbue/minds/desktop_client/workspace_profile_contract.json": "{}\n",
+    "apps/minds/imbue/minds/workspace_programs/workspace_command_contract.json": "{}\n",
 }
 
 

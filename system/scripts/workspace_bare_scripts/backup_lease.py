@@ -11,6 +11,10 @@ outlast a reboot, after which nothing that held it is running; it is not under `
 backup would carry away and a restore put back. It lasts ten minutes from when it was taken or last
 renewed, and one past its expiry is free, so a holder that died does not block for ever.
 
+Imbue Studio runs this script: its path, arguments, output and exit codes are the app's workspace
+command contract. ``system/test_studio_command_contract.py`` checks the path and arguments but little
+of the output or exit codes; change any of them upstream only.
+
 Usage, from the repo root (the cwd ``mngr exec`` gives every command there)::
 
     python3 system/scripts/backup_lease.py take --holder restore
