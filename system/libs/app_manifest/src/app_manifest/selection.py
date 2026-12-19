@@ -1114,11 +1114,11 @@ def _browser_run_reasons(
     """The reasons of every run that may drive a browser, which needs the bundles built first:
     a run of an own-root suite with an npm package beneath it that includes its browser-marked
     tests, or one of its files named on their own (those tests skip, rather than fail, when the
-    bundles are missing). A user package is no npm workspace package, so the shared build makes
-    nothing its run uses, and its tests run from its own directory, where nothing reads this
-    tree's built modules. When the tree lacks the shell's built modules, as a fresh worktree
-    does, also every root-collected run of an app and the full root suite: an app's pages
-    import those modules, so its browser tests fail or hang without them."""
+    bundles are missing). When the tree lacks the shell's built modules, as a fresh worktree
+    does, also every root-collected run of an app, every run of a user-built app (a user
+    package under ``system/apps``), and the full root suite: an app's pages import those
+    modules, so a browser test of its real right-click menu needs them built
+    (``app_manifest.testing.serving_built_shell_modules``)."""
     runs_browser = [
         request
         for request in requests
@@ -1128,12 +1128,18 @@ def _browser_run_reasons(
     ]
     if layout.has_shell_modules:
         return _unique_reasons(runs_browser)
-    root_app_runs = [
+    user_app_directories = {
+        str(member.directory)
+        for member in layout.user_package_members
+        if is_path_covered_by(_APPS_DIRECTORY, member.directory)
+    }
+    app_runs = [
         request
         for request in requests
-        if request.root == ROOT_DIRECTORY and is_path_covered_by(_APPS_DIRECTORY, request.group)
+        if (request.root == ROOT_DIRECTORY and is_path_covered_by(_APPS_DIRECTORY, request.group))
+        or request.root in user_app_directories
     ]
-    return tuple(dict.fromkeys((*_unique_reasons([*runs_browser, *root_app_runs]), *full_root_reasons)))
+    return tuple(dict.fromkeys((*_unique_reasons([*runs_browser, *app_runs]), *full_root_reasons)))
 
 
 def select_tests(
