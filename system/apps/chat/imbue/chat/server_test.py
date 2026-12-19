@@ -110,6 +110,7 @@ from imbue.chat.chat_transcript import agent_switch_event_id
 from imbue.chat.config import Config
 from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
+from imbue.chat.first_run import note_provider_step_shown
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import START_LEARN_LABEL
 from imbue.chat.first_run_tree import START_SHOWCASE_LABEL
@@ -4912,6 +4913,8 @@ def test_a_first_run_chat_with_an_apps_turn_and_first_message_plays_the_arrival_
     client = create_application(build_test_state(agent_manager=manager)).test_client()
     try:
         chat_id = _first_run_chat_with_an_apps_turn(manager, _SEED_FIRST_MESSAGE)
+        # The signed-in account stands for one the owner connected on the provider page, which was on screen first.
+        note_provider_step_shown(manager.chat_files_root)
 
         assert _seeded_texts(client, chat_id) == [*(turn.text for turn in FIRST_RUN_WELCOME), _APP_TURN.text]
         suggestions = manager.get_chat_suggestions(ChatId(chat_id))
