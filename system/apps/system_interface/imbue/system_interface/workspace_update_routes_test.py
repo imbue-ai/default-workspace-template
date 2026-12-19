@@ -30,6 +30,7 @@ from workspace_update_control.testing import write_event_lines
 
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_context import state_of
+from imbue.system_interface.workspace_routes import UPDATE_CHECK_ROUTE
 from imbue.system_interface.workspace_routes import UPDATE_DISMISSALS_ROUTE
 from imbue.system_interface.workspace_routes import UPDATE_ROUTE
 from imbue.system_interface.workspace_routes import UPDATE_SCHEDULE_ROUTE
@@ -822,3 +823,26 @@ def test_a_client_that_names_its_newest_version_is_served_as_before_and_recorded
     recorded = staged_update_workspace.read_state("client-ceiling.json")
     assert recorded is not None
     assert recorded["ceiling"] == "minds-v0.11.0"
+
+
+def test_a_check_reads_the_channel_within_the_hour_and_answers_the_version_it_found(
+    update_workspace_app: Flask, staged_update_workspace: StagedUpdateWorkspace
+) -> None:
+    client = _client(update_workspace_app)
+    feed = _stand_in_for_the_feed(update_workspace_app, "minds-v0.12.0")
+    client.put(UPDATE_SETTINGS_ROUTE, json=update_settings_document())
+    client.put(UPDATE_SCHEDULE_ROUTE, json={})
+    feed.template_ref = "minds-v0.12.1"
+
+    checked = client.post(UPDATE_CHECK_ROUTE)
+
+    assert checked.status_code == 200
+    assert checked.get_json()["outcome"] == "CHECKED"
+    assert checked.get_json()["state"]["channel_version"]["template_ref"] == "minds-v0.12.1"
+    assert len(feed.asked) == 2
+
+    feed.template_ref = None
+    unreadable = client.post(UPDATE_CHECK_ROUTE).get_json()
+
+    assert (unreadable["outcome"], unreadable["detail"]) == ("CHANNEL_UNREADABLE", "the feed is down")
+    assert unreadable["state"]["channel_version"]["template_ref"] == "minds-v0.12.1"
