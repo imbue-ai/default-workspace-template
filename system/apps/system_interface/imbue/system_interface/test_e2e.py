@@ -5142,11 +5142,13 @@ def _run_layout_command(server: E2EServer, args: list[str], agent_id: str, cwd: 
 
 
 @pytest.mark.timeout(90, func_only=False)
-def test_an_agents_show_of_its_own_chat_lands_in_the_pinned_window(tmp_path: Path, page: Page) -> None:
+def test_an_agents_show_of_its_own_chat_lands_in_the_pinned_window_and_a_second_never_replaces_it_unseen(
+    tmp_path: Path, page: Page
+) -> None:
     """The command the caretaker and manage-desktop give an agent for surfacing its own chat
     (``show`` at the chat root on the chat, the chat's own page counting as showing it, the root page repointable)
-    points the user's pinned window at the chat and brings it on screen; a second agent's moves that same window. No
-    second window of the app opens, as an ``open`` at the path would."""
+    points the user's pinned window at the chat and brings it on screen. A second agent's show while nobody has
+    clicked in that window opens a window of its own and leaves the first chat where it is."""
     sandbox = tmp_path / "sandbox"
     sandbox.mkdir()
     with _running_e2e_server(tmp_path, pin=("plain", "independent", "bar")) as server:
@@ -5165,8 +5167,8 @@ def test_an_agents_show_of_its_own_chat_lands_in_the_pinned_window(tmp_path: Pat
             error_message="the shell never registered the page's socket",
         )
 
-        for agent_id in ("agent-1", "agent-2"):
-            shown = _run_layout_command(
+        def show_chat_of(agent_id: str) -> str:
+            return _run_layout_command(
                 server,
                 [
                     "show",
@@ -5180,14 +5182,20 @@ def test_an_agents_show_of_its_own_chat_lands_in_the_pinned_window(tmp_path: Pat
                 ],
                 agent_id,
                 sandbox,
-            )
-            assert shown.strip() == pinned["id"]
-            _wait_for_own_window_path(server.base_url, client_id, pinned["id"], f"/?chat={agent_id}")
-            expect(_window(page, pinned["id"])).to_be_visible(timeout=15000)
-            expect(_page_frame(page, pinned["id"]).locator("#where")).to_have_text(f"/?chat={agent_id}", timeout=15000)
-        assert [window["id"] for window in _windows(server.base_url) if window["app"] == _PINNED_APP_NAME] == [
-            pinned["id"]
-        ]
+            ).strip()
+
+        assert show_chat_of("agent-1") == pinned["id"]
+        _wait_for_own_window_path(server.base_url, client_id, pinned["id"], "/?chat=agent-1")
+        expect(_window(page, pinned["id"])).to_be_visible(timeout=15000)
+        expect(_page_frame(page, pinned["id"]).locator("#where")).to_have_text("/?chat=agent-1", timeout=15000)
+
+        second_id = show_chat_of("agent-2")
+
+        assert second_id != pinned["id"]
+        expect(_window(page, second_id)).to_be_visible(timeout=15000)
+        expect(_page_frame(page, second_id).locator("#where")).to_have_text("/?chat=agent-2", timeout=15000)
+        assert _own_window_path(server.base_url, client_id, pinned["id"]) == "/?chat=agent-1"
+        expect(_page_frame(page, pinned["id"]).locator("#where")).to_have_text("/?chat=agent-1")
 
 
 @pytest.mark.timeout(90, func_only=False)

@@ -593,14 +593,13 @@ def _presence_heartbeat_endpoint() -> Response:
     if identity.agent_id is not None:
         return Response(status=204)
     now = utc_now()
+    input_at = reported_input_moment(now, heartbeat.input_age_seconds, heartbeat.last_input_at)
     try:
-        get_state().presence_announcer.record_heartbeat(
-            identity, now, reported_input_moment(now, heartbeat.input_age_seconds, heartbeat.last_input_at)
-        )
+        get_state().presence_announcer.record_heartbeat(identity, now, input_at)
     except (InvalidShellValueError, InvalidIdentityValueError) as e:
         return error_response(str(e), 400)
     if heartbeat.client_id is not None:
-        _shell().record_window_input(heartbeat.client_id, heartbeat.input_windows)
+        _shell().record_window_input(heartbeat.client_id, heartbeat.input_windows, now, input_at)
     return model_response(HeartbeatResponse(identity=identity, participant=participant_key_of(identity)))
 
 

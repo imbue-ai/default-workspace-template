@@ -1034,11 +1034,13 @@ def choose_show_target(
     path: WindowPath,
     showing: AbstractSet[WindowPath],
     repoint: AbstractSet[WindowPage],
+    unattended: AbstractSet[WindowId],
 ) -> ShowChoice:
     """Where a ``show`` op puts ``path`` for one client (desktop contracts.md section 8): a window of ``app`` already at
     ``path`` or a path in ``showing``, on the client's active desktop before its ``others`` and frontmost first; else
     the frontmost on-screen window of ``app`` on the active desktop whose page is in ``repoint``; else the app's pinned
-    window on the active desktop; else a new window there."""
+    window on the active desktop; else a new window there. A window in ``unattended`` holds something shown for the
+    person that they have not touched yet, so it is never repointed."""
     shown_paths = {path, *showing}
     for view in (active, *others):
         for window, _placement in stacked_windows(view):
@@ -1048,13 +1050,23 @@ def choose_show_target(
         (
             window
             for window, placement in stacked_windows(active)
-            if window.app == app and is_placement_on_screen(placement) and page_of_path(window.path) in repoint
+            if window.app == app
+            and window.id not in unattended
+            and is_placement_on_screen(placement)
+            and page_of_path(window.path) in repoint
         ),
         None,
     )
     if repointable is not None:
         return ShowChoice(outcome=ShowOutcome.NAVIGATED, desktop_id=active.desktop.id, window=repointable)
-    pinned = next((window for window in active.seen_windows if window.app == app and window.is_pinned), None)
+    pinned = next(
+        (
+            window
+            for window in active.seen_windows
+            if window.app == app and window.is_pinned and window.id not in unattended
+        ),
+        None,
+    )
     if pinned is not None:
         return ShowChoice(outcome=ShowOutcome.PINNED, desktop_id=active.desktop.id, window=pinned)
     return ShowChoice(outcome=ShowOutcome.OPENED, desktop_id=active.desktop.id, window=None)

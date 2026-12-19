@@ -208,8 +208,9 @@ def test_show_raises_a_window_already_showing_the_page_and_moves_only_what_repoi
     layout_server: PipelineHarness, connected_client: "queue.Queue[str | None]", tmp_path: Path
 ) -> None:
     """``show`` opens a window only when none shows the page: a second ``show`` of the page, or of another page
-    that names it with ``--showing``, raises the same window; ``--repoint`` lets it move that window, and without
-    it another page gets a window of its own."""
+    that names it with ``--showing``, raises the same window; ``--repoint`` lets it move that window once the person
+    has clicked in it (until then it holds what the shows put up for them), and without it another page gets a window
+    of its own."""
     sandbox = _sandbox(tmp_path)
 
     def show(*argv: str) -> subprocess.CompletedProcess[str]:
@@ -226,6 +227,7 @@ def test_show_raises_a_window_already_showing_the_page_and_moves_only_what_repoi
     assert showing.stdout.strip() == window_id and showing.stderr.startswith("raised window")
     assert [window["path"] for window in _windows(layout_server, sandbox)] == ["/a"]
 
+    _click_in(layout_server, window_id)
     repointed = show("--path", "/b", "--repoint", "/a")
     assert repointed.stdout.strip() == window_id and repointed.stderr.startswith("navigated window")
     assert [window["path"] for window in _windows(layout_server, sandbox)] == ["/b"]
@@ -438,6 +440,25 @@ def test_the_command_runs_without_a_registry_file_for_read_ops(layout_server: Pi
     )
     assert result.returncode == 0, f"stderr={result.stderr!r}"
     assert [desktop["id"] for desktop in json.loads(result.stdout)["desktops"]] == [PIPELINE_DEFAULT_DESKTOP_ID]
+
+
+def _click_in(harness: PipelineHarness, window_id: str) -> None:
+    """The connected client's heartbeat reporting a click in ``window_id`` just now."""
+    body = {
+        "input_age_seconds": 0.0,
+        "client_id": PIPELINE_CLIENT_ID,
+        "input_windows": [
+            {"window_id": window_id, "app": PIPELINE_STUB_APP_NAME, "kind": "input", "input_age_seconds": 0.0}
+        ],
+    }
+    request = urllib.request.Request(
+        f"{harness.base_url}/api/presence/heartbeat",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        assert response.status == 200
 
 
 def _get_json(harness: PipelineHarness, path: str) -> dict[str, Any]:

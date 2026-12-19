@@ -131,8 +131,9 @@ are refused.
 Pages worth knowing:
 
 - **Your own chat**: `show chat --path "/?chat=${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --showing "/${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --repoint /`
-  shows it in the chat's pinned window. An `open` at that path would open a
-  second chat window, since the pinned window stays at `/`.
+  shows it in the chat's pinned window unless it holds an unclicked show. An
+  `open` at that path would open a second chat window, since the pinned window
+  stays at `/`.
 - **A folder**: `open files --path /home/user/workspace/data/notes/` (Files
   serves the filesystem root, so the path is absolute). `--param path=...` lands
   in the same folder as a window at `/home/user/workspace/?path=...`, and a

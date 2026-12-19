@@ -336,6 +336,11 @@ class PlacementsSaveRequest(FrozenModel):
     placements: tuple[WindowPlacement, ...] = Field(description="The whole layout, back to front")
 
 
+# The oldest input age a heartbeat may report: a page's age is at most its own lifetime, and the bound keeps the
+# moment the shell stamps from it inside what a datetime can hold (an age of Infinity or 1e300 would overflow).
+MAX_INPUT_AGE_SECONDS: Final[float] = 100 * 365 * 24 * 60 * 60
+
+
 class WindowInputReport(FrozenModel):
     """One window a shell page's heartbeat reports a person's input in (the app-usage-signals spec, section 6.3)."""
 
@@ -344,6 +349,16 @@ class WindowInputReport(FrozenModel):
     kind: WindowInputKind = Field(
         default=WindowInputKind.INPUT,
         description="The page's own report, or focus landing in a page that reports none",
+    )
+    input_age_seconds: Annotated[float, Field(ge=0, le=MAX_INPUT_AGE_SECONDS)] | None = Field(
+        default=None,
+        description="For an input report, or a focus that reached the window, how many seconds before the heartbeat "
+        "the newest was; absent from a page from before the age was sent, and for any other focus",
+    )
+    is_reached: bool = Field(
+        default=False,
+        description="For focus, that it landed with no raise or message of the shell's behind it: a person reached the "
+        "window, the one such sign from a page that reports no input",
     )
 
 

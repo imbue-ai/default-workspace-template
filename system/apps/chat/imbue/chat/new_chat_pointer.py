@@ -66,7 +66,9 @@ class NewChatPointerResponse(FrozenModel):
 def show_new_chat_pointer_args(client_id: ClientId) -> ShowArgs:
     """The ``show`` that puts the chat root on the client's screen asking for the pointer: a chat root window on
     screen is pointed at the asking path, and no other page of the app counts as already showing it."""
-    return chat_show_args(NEW_CHAT_POINTER_PATH, showing=(), repoint=(CHAT_ROOT_PAGE,), client_id=client_id)
+    return chat_show_args(
+        NEW_CHAT_POINTER_PATH, showing=(), repoint=(CHAT_ROOT_PAGE,), client_id=client_id, is_asked_by_person=True
+    )
 
 
 def show_new_chat_pointer_endpoint() -> Response:
