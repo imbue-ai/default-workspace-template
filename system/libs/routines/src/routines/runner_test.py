@@ -60,6 +60,7 @@ from routines.run_results import read_result
 from routines.run_results import report_chat_failure
 from routines.run_results import report_failure
 from routines.runner import INTERRUPTED_SUMMARY
+from routines.runner import NEXT_DUE_CEILING
 from routines.runner import RESUMES_RUN_ID_ENV
 from routines.runner import RUNNER_FAILED_SUMMARY
 from routines.runner import Runner
@@ -536,6 +537,33 @@ def test_the_tick_starts_a_routine_an_app_owns_by_the_schedule_its_user_gave_it(
     assert runner.tick().started == (SYNC,)
     # The run it spawned is waited for so nothing leaks.
     wait_for_last_run(states, SYNC, 30)
+
+
+def _recorded_next_due(runner: Runner) -> datetime:
+    return datetime.fromisoformat(json.loads(runner.paths.next_due_path.read_text())["next_due"])
+
+
+def test_the_tick_records_when_it_next_has_work(
+    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, clock: FakeClock
+) -> None:
+    _command_routine(definitions, "true", every="1h", enabled=False)
+    runner.tick()
+    assert _recorded_next_due(runner) == clock.now() + NEXT_DUE_CEILING
+
+    states.update(
+        SYNC,
+        lambda state: state.model_copy_update(
+            to_update(state.field_ref().is_enabled, True),
+            to_update(state.field_ref().last_started_at, clock.now() - timedelta(minutes=55)),
+            to_update(state.field_ref().last_succeeded_at, clock.now() - timedelta(minutes=55)),
+        ),
+    )
+    runner.tick()
+    assert _recorded_next_due(runner) == clock.now() + timedelta(minutes=5)
+
+    _record_current_run(states, RunId.generate(), os.getpid(), clock.now(), trigger=RunTrigger.MANUAL)
+    runner.tick()
+    assert _recorded_next_due(runner) == clock.now()
 
 
 def test_the_tick_keeps_house_once_a_day(runner: Runner, definitions: FileDefinitionStore, clock: FakeClock) -> None:

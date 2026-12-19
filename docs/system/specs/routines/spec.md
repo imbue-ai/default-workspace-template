@@ -187,10 +187,18 @@ The bootstrap writes one code-owned entry into `/etc/cron.d/routines` at every b
 
 ```
 MNGR_HOST_DIR=/home/user/.mngr
-* * * * *   root   /home/user/workspace/system/libs/routines/with_agent_env.sh uv run --no-sync routines tick >> /var/log/supervisor/routines-tick.log 2>&1
+PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+* * * * * root { python3 /home/user/workspace/system/libs/routines/tick_gate.py /home/user/workspace; [ $? -eq 3 ] || /home/user/workspace/system/libs/routines/with_agent_env.sh uv run --no-sync routines tick; } >> /var/log/supervisor/routines-tick.log 2>&1
 ```
 
 The first line is the boot's own `MNGR_HOST_DIR`, which cron would otherwise scrub: the wrapper reads the agent environment from files inside that directory, and a host need not keep it at the container's `/home/user/.mngr`.
+The second is a full `PATH`, since cron's own `/usr/bin:/bin` misses the image's `python3`, which runs the gate.
+
+`tick_gate.py` runs first, on the system `python3` with the standard library only, because the tick's own Python start costs most of a second of CPU under gVisor.
+Each tick ends by writing `next-due.json` in the state directory: the soonest due moment of a switched-on routine, the tick's own moment while any defined routine's state names a `current_run` or cannot be read, and never more than 15 minutes ahead.
+The file's modification time is set to the tick's start, so a file changed while the tick was reading counts as newer than the record.
+The gate exits 3, and the tick is skipped, only while that moment is ahead by no more than those 15 minutes (a clock set back since the tick cannot stretch the wait), no definition file, directory listing them, routine state or zone file (`/etc/timezone`, `/etc/localtime`) is newer than the record, no pause for the update is on file (`update-pause.json`, which the tick may have to lift, section 6.6), and the housekeeping stamp names today's UTC date.
+Any other exit, a failure included, runs the tick; the 15-minute ceiling bounds the wait for a change the gate cannot see, such as a time zone set only in the agent environment.
 
 `routines tick`:
 
