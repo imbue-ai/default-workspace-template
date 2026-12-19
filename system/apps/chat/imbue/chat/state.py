@@ -308,6 +308,8 @@ class ChatAppState(MutableModel):
                     self.agent_manager.unregister_watcher_callbacks(agent_info.id)
             if is_evicted or not is_started:
                 watcher.stop()
+            else:
+                self.wake_reply_draft_publisher()
         return watcher
 
     def stream_agent_events(self, agent_id: str, events: list[dict[str, Any]]) -> None:
@@ -426,6 +428,11 @@ class ChatAppState(MutableModel):
                 broadcast_to_chat=self.event_queues.broadcast,
             )
         self._reply_draft_publisher.start()
+
+    def wake_reply_draft_publisher(self) -> None:
+        """Something that can bring a chat into view happened."""
+        if self._reply_draft_publisher is not None:
+            self._reply_draft_publisher.wake()
 
     def list_watched_agents(self) -> list[tuple[str, str, ReplyDraftReader]]:
         """``(chat id, agent id, watcher)`` for every running watcher whose agent's events a chat a user is looking at
