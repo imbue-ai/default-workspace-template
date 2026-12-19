@@ -26,7 +26,10 @@ from typing import Final
 from uuid import uuid4
 
 import pytest
+from chat_background_tasks import markers
 from chat_background_tasks.markers import TaskSource
+from chat_background_tasks.testing import runner_task
+from chat_background_tasks.testing import stand_in_runner
 from latchkey_access.gateway import GatewayAccess
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 from onboarding_activity.markers import MARKER_DIR_ENV
@@ -8625,6 +8628,30 @@ def test_stopping_a_chat_lets_go_of_the_sends_kept_for_resending(
     assert agent_id not in manager._unrecorded_sends_by_agent
 
 
+def test_stopping_a_chat_ends_its_background_commands_first_and_keeps_them_for_its_agent_to_be_told_of(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A runner left running would report its command's end into the stopped chat, which would start it again."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    reader = BackgroundTaskReader(root=tmp_path / "background_tasks")
+    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, background_tasks=reader)
+    agent_id = f"agent-{uuid4().hex}"
+    seed_agent_state(manager, agent_id, name="Waiting-Chat")
+    try:
+        with stand_in_runner() as runner:
+            task = runner_task("wait", "2026-12-16T19:30:00+00:00", pid=runner.process.pid)
+            markers.write_marker(reader.root, agent_id, task)
+
+            manager.stop_chat(ChatId(agent_id))
+
+            assert runner.process.wait(timeout=10) == -signal.SIGTERM
+            assert runner.has_command_exited(10)
+    finally:
+        manager.stop()
+    assert argv_log.read_text().splitlines() == ["stop Waiting-Chat"]
+    assert [ended.id for ended in reader.claim_unreported_runner_ends(ChatId(agent_id))] == ["wait"]
+
+
 def test_an_agent_the_stream_reports_removed_takes_its_kept_sends_with_it(broadcaster: WebSocketBroadcaster) -> None:
     chat = _LostSendChat(broadcaster)
     try:
@@ -16520,6 +16547,30 @@ def test_a_worker_whose_stop_fails_after_a_recurrence_is_logged_and_the_rest_of_
     assert any(line.startswith("WARNING") and deeper_worker_id in line for line in loguru_records)
     assert record.member_agent_ids == (chat.chat_id, started.answer.agent_id)
     assert chat.pointer_store.read().chats[_DIGEST_KEY].in_flight is None
+
+
+def test_a_worker_stopped_after_a_recurrence_has_its_background_commands_ended_and_kept_for_it_to_be_told_of(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A runner left running would report its command's end into the stopped worker, which would start it again."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    reader = BackgroundTaskReader(root=tmp_path / "background_tasks")
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=0, background_tasks=reader)
+    worker_id, worker = _seed_worker(chat.manager, chat.chat_id)
+    try:
+        with stand_in_runner() as runner:
+            markers.write_marker(
+                reader.root, worker_id, runner_task("wait", "2026-12-16T19:30:00+00:00", pid=runner.process.pid)
+            )
+
+            _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+            _wait_until_logged(mngr, f"stop {worker}")
+
+            assert runner.process.wait(timeout=5) == -signal.SIGTERM
+            assert runner.has_command_exited(5)
+    finally:
+        chat.manager.stop()
+    assert [ended.id for ended in reader.claim_unreported_runner_ends(ChatId(worker_id))] == ["wait"]
 
 
 class _TranscriptsWithPendingRequests(MutableModel):

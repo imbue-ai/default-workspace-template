@@ -9,7 +9,10 @@ names. Any other one that names an agent, by the agent's state dir on its comman
 (mngr's per-agent activity loop) or by ``MNGR_AGENT_ID`` in its environment, belongs to that agent while the agent
 runs, and is left behind once the agent has stopped or is gone. An agent whose process ended by itself (``DONE``)
 still has its terminal, and what waits on it is cleaned up with the agent (``stopping.clean_up``), so it is not
-counted here.
+counted here. A ``run_in_background.py`` runner names its agent and its chat on its command line
+(``background_runners``), and drops the agent's id from its environment: it outlives a stop of its agent on purpose,
+to report how its command ended to the chat's next agent, and may retry that delivery for hours, so it is left
+behind only once the chat app no longer lists its chat.
 
 A zombie has exited but its parent never collected its exit status. Nothing can kill it: only its parent can
 collect it, or its parent's exit hands it to pid 1, which does. Under gVisor the memory guard can also keep
@@ -22,6 +25,7 @@ from collections.abc import Mapping, Set
 from pathlib import Path
 from typing import Final, NamedTuple
 
+from oom_priority.background_runners import read_runner
 from oom_priority.processes import chat_agent_id
 
 INIT_PID: Final[int] = 1
@@ -35,7 +39,8 @@ _INTERPRETERS: Final[frozenset[str]] = frozenset({"bash", "sh", "python3", "pyth
 
 
 class ProcessFacts(NamedTuple):
-    """One process, as far as whether it was left behind goes."""
+    """One process, as far as whether it was left behind goes: the agent it names, and for a background
+    command's runner, the chat it reports to."""
 
     pid: int
     ppid: int
@@ -43,6 +48,7 @@ class ProcessFacts(NamedTuple):
     comm: str
     argv: tuple[str, ...]
     agent_id: str | None
+    runner_chat_id: str | None = None
 
 
 class Leftover(NamedTuple):
@@ -89,13 +95,17 @@ def _read_facts(entry: Path) -> ProcessFacts | None:
         ),
         None,
     )
+    runner = read_runner(argv)
     return ProcessFacts(
         pid=int(entry.name),
         ppid=int(fields[1]),
         state=fields[0],
         comm=comm,
         argv=argv,
-        agent_id=chat_agent_id(" ".join(argv)) or env_agent or None,
+        agent_id=chat_agent_id(" ".join(argv))
+        or env_agent
+        or (runner.agent_id if runner is not None else None),
+        runner_chat_id=runner.chat_id if runner is not None else None,
     )
 
 
@@ -120,8 +130,8 @@ def command_name(argv: tuple[str, ...], comm: str) -> str:
 
 
 def describe(fact: ProcessFacts, width: int = 100) -> str:
-    """A process's command line, cut to ``width``, or its ``comm`` when it has none."""
-    text = " ".join(fact.argv) or fact.comm
+    """A process's command line on one line, cut to ``width``, or its ``comm`` when it has none."""
+    text = " ".join(" ".join(fact.argv).split()) or fact.comm
     return text if len(text) <= width else text[: width - 3] + "..."
 
 
@@ -129,15 +139,22 @@ def find_leftovers(
     facts: Mapping[int, ProcessFacts],
     running_agent_ids: Set[str] | None,
     ended_agent_ids: Set[str],
+    listed_chat_ids: Set[str],
 ) -> list[Leftover]:
     """The processes whose parent is pid 1 and that neither the container nor a running agent accounts for, by
     pid. ``running_agent_ids`` is None when nothing could say which agents run, and then a process that names an
-    agent is not judged; one naming an agent in ``ended_agent_ids`` is that agent's, cleaned up with it."""
+    agent is not judged; one naming an agent in ``ended_agent_ids`` is that agent's, cleaned up with it. A
+    background command's runner is its chat's while the chat app lists the chat (``listed_chat_ids``), in any
+    state."""
     leftovers: list[Leftover] = []
     for fact in sorted(facts.values(), key=lambda fact: fact.pid):
         if fact.ppid != INIT_PID or fact.state == _ZOMBIE_STATE:
             continue
         if command_name(fact.argv, fact.comm) in CONTAINER_OWN_COMMANDS:
+            continue
+        if fact.runner_chat_id is not None and (
+            running_agent_ids is None or fact.runner_chat_id in listed_chat_ids
+        ):
             continue
         if fact.agent_id is not None and (
             running_agent_ids is None

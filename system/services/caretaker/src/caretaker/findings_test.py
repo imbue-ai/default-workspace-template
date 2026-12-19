@@ -240,14 +240,17 @@ def test_processes_left_behind_and_zombies_are_each_one_finding_fingerprinted_by
     write_fake_process(proc, 500, 500, comm="python3", ppid=1, argv=["python3", "-m", "browser.service"])
     write_fake_process(proc, 501, 501, comm="pulseaudio", ppid=500, state="Z", argv=[])
 
-    findings = find_process_findings(read_process_facts(proc), frozenset(), frozenset())
+    findings = find_process_findings(read_process_facts(proc), frozenset(), frozenset(), frozenset())
 
     assert [(finding.key, finding.kind, finding.fingerprint) for finding in findings] == [
         ("processes:leftover", FindingKind.LEFTOVER_PROCESSES, "401 500"),
         ("processes:zombies", FindingKind.ZOMBIE_PROCESSES, "500:501"),
     ]
-    assert findings[1].summary == (
-        "1 finished processes were never collected by their parent: 501 pulseaudio (parent 500: python3 -m "
-        "browser.service)"
+    assert findings[0].summary == (
+        "2 processes are still running after what started them is gone: 401 mngr observe; 500 python3 -m "
+        "browser.service"
     )
-    assert not find_process_findings(read_process_facts(tmp_path / "no-proc"), frozenset(), frozenset())
+    assert findings[1].summary == (
+        "1 finished process was never collected by its parent: 501 pulseaudio (parent 500: python3 -m browser.service)"
+    )
+    assert not find_process_findings(read_process_facts(tmp_path / "no-proc"), frozenset(), frozenset(), frozenset())

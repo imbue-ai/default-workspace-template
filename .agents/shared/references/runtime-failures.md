@@ -16,7 +16,7 @@ These failures come from the workspace itself, not from what you ran. Each secti
 
 A background OOM-prevention daemon (earlyoom) kills ("sheds") memory-heavy processes under sustained memory pressure, most expendable first: an agent's build, test and browser subprocesses before the agent itself. If a command of yours died with exit 137 (or SIGKILL/SIGTERM) and you did not kill it, confirm by looking for a record naming it (by pid or process name) in the shed ledger, `/home/user/workspace/data/.state/oom_priority/events/shed.jsonl`.
 
-If it was shed, do NOT blindly re-run a memory-heavy command: it will likely be shed again. Find a lower-memory approach (smaller batches, streaming, releasing data you no longer need), and retry only if you can.
+If it was shed, do NOT blindly re-run a memory-heavy command: it will likely be shed again. Find a lower-memory approach (smaller batches, streaming, releasing data you no longer need), and retry only if you can. The workspace ran short, so also follow the `free-workspace-memory` skill: it reads the free memory the guard acts on (`free`, `ps` and `/proc/meminfo` read it wrong here) and offers the user what could be stopped to make room.
 
 That is for your own ad-hoc commands. A shed command of a worker's test gate follows the gate's own shed handling, in the worker's guide, and memory pressure is never a reason to skip one.
 
