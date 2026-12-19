@@ -17,6 +17,7 @@ from playwright.sync_api import Playwright
 from playwright.sync_api import sync_playwright
 
 from imbue.chat.agent_manager import AgentManager
+from imbue.chat.harnesses.pi_coding.model import find_provider_data_dir
 from imbue.chat.testing import FORTRESS_CHROMIUM_PATH
 from imbue.chat.testing import private_tmux_server
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
@@ -314,3 +315,15 @@ def isolated_tmux(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None
     """A tmux server of the test's own, for a real ``mngr create`` and everything it starts."""
     with private_tmux_server(monkeypatch):
         yield
+
+
+@pytest.fixture
+def installed_pi_provider_data_dir() -> Path:
+    """The bundled provider data dir of the ``pi`` on PATH; the test skips where there is none."""
+    executable = shutil.which("pi")
+    if executable is None:
+        pytest.skip("pi not on PATH")
+    data_dir = find_provider_data_dir(Path(executable))
+    if data_dir is None:
+        pytest.skip("the pi on PATH has no bundled provider data")
+    return data_dir
