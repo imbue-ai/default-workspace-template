@@ -113,7 +113,8 @@ Read `lead-proxy.md` ("Deciding: answer gate yourself vs. escalate") before
 the first report. Where it says to ask the user, you answer instead:
 
 - A `question`, or an outline's question: pick the option you would recommend
-  and reply with it. Keep a note of each for the summary.
+  and reply with it. Keep a note of each; `summary.md` says which reach the
+  summary.
 - A design that changes what the user sees or what the creation does, which an
   update pass with the committed origin should not raise: reply that the pass
   only verifies what is there, and changes nothing the user would notice.
@@ -243,7 +244,8 @@ check resumes it. Otherwise:
 
 If the worker is gone (no agent has its name), there is nothing to resume:
 record the pass as failed, and it is started fresh once its creations change
-or the user asks. If its branch holds commits, say so in the summary.
+or the user asks. If its branch holds commits, the failed pass's line in the
+summary (`summary.md`, "Overnight") adds that the work done so far is kept.
 
 ## A pass that holds a critical app
 

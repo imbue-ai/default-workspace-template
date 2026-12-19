@@ -243,12 +243,20 @@ never ask them to approve it. What else the line carries comes from the
   line with an offer to put it back ("I can put any of that back").
 - **A change marked "not asked for"**: name it as one they did not ask for.
   The offer to put it back covers it too.
-- **`Decisions made:` lists a choice**: name each choice and the alternative
-  on offer, in the user's terms. A summary such as "it is tested now" does not
-  carry them. Never offer an alternative that would delete records the user
-  has nowhere else.
-- **`User will notice: nothing`, and no decisions**: say only that the thing
-  is now tested and sturdier, with no offer to put anything back.
+- **`Decisions made:` lists a choice the user would notice** (in what the
+  thing shows or does for them, or in what it keeps): name each such choice
+  and the alternative on offer, in the user's terms. A summary such as "it is
+  tested now" does not carry them. Never offer an alternative that would
+  delete records the user has nowhere else.
+- **A choice that changes only how the thing works inside** (how a log is
+  trimmed, how long a lookup is cached): leave it out. The user can ask.
+- **`User will notice: nothing`, and no choice they would notice**: say only
+  that the thing is now tested and sturdier, with no offer to put anything
+  back. Several such creations share that one clause.
+
+Say nothing of how the pass found, fixed or checked anything, or of what you
+left alone. A choice the worker left for the user to make goes first, as a
+question, before what changed.
 
 > Your roadmap sync is tested now and keeps working when Linear is slow.
 > Nothing else about it changed.
