@@ -266,7 +266,6 @@ function taskbar(state: GalleryState): m.Children {
           },
           isMenuOpen: false,
           onClick: () => undefined,
-          onContextMenu: () => undefined,
         }),
       ),
     ],

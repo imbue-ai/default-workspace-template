@@ -130,6 +130,11 @@ The rules that follow from it:
 - **Write plain `<a href>` links** and no link handling of your own. A
   `window.open` to any of the workspace's own addresses is routed the same way
   and returns `null`.
+- **Give an element's own right-click rows to the installer's `extraRows`**
+  (Rename, Delete, a "Move to" submenu, each with an icon if you like), never
+  to a right-click menu the page draws itself: the element menu already draws
+  them in the workspace's look, beside the rows every app gets
+  (`.agents/shared/references/right-click-menus.md`).
 
 ## Markup an element reference can name
 
