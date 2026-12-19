@@ -5,6 +5,16 @@ matches. Most apps just work: the app owns its own browser origin (`code.md`,
 "The app owns its origin"), on shares too, and the scaffolder's defaults
 sidestep the remaining traps.
 
+## Contents
+
+- "The window is stuck on the loading page"
+- "The app flickers, or parts of it go blank"
+- A registration fails loudly at startup
+- Don't hardcode `localhost:<port>` in browser-facing code
+- WebSockets
+- Multiple ports per app
+- Port already in use
+
 ## "The window is stuck on the loading page"
 
 Symptom: the user opens the app's window and sees the forwarder's
@@ -25,6 +35,18 @@ One of:
 Fix: check that the app binds `127.0.0.1` on the port in
 `system/supervisord.conf.d/<name>.conf` and that the registered name is the
 window's app, then run the checks in `verify.md`.
+
+## "The app flickers, or parts of it go blank"
+
+Symptom: parts of the app's window blink, go blank or show stale content,
+often while something in it animates or the window is resized.
+
+Likely cause: the page asks the browser for more memory to draw its layers
+than a window gets.
+
+Fix: `verify_app.py <name> --graphics` (`verify.md`) says whether it does, and
+which layers ask for it. What to change is in `code.md`, "A page that is
+mostly visual effect".
 
 ## A registration fails loudly at startup
 

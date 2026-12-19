@@ -33,6 +33,9 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker 
 
 # Render the page and fail on a script error, or a request to the app that fails, while it loads:
 uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker "<expected-heading-or-text>" --loads-cleanly
+
+# Report how much of the browser's memory for drawing the page takes (a page that flickers, or is mostly visual effect):
+uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --graphics
 ```
 
 - `--restart` asks supervisord to stop the program and start it again *without*
@@ -46,6 +49,13 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker 
   own routes: it waits for the page's requests to go quiet, and looks for the
   marker in the page as rendered, where text a script draws is too. Without
   it the marker must be in the page as the server sends it.
+- `--graphics` adds a report of how much of the memory the browser gives a
+  window for drawing the page takes as it loads and, when the page is close to
+  it or over it, which of its layers take it. It is for a page that flickers
+  or is mostly visual effect, and it takes some seconds, so leave it off any
+  other check. The report is advice: whatever it says, the call passes, and
+  with `--open` or `--refresh` the page is shown before it is measured. A page
+  that could not be measured fails the call with the reason.
 - `--open` opens the window only after the checks pass, beside the chat that
   asked (`workspace-layout open <name> --beside`; with no chat on that desktop
   `--beside` changes nothing). The open waits a few seconds for a freshly

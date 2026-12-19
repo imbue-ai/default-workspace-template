@@ -339,3 +339,37 @@ def test_a_page_whose_script_raises_as_it_loads_does_not_load_cleanly() -> None:
         _check_loads_cleanly(
             _serving_books(200, {"title": "Dune", "is_broken": True}), marker="Dune"
         )
+
+
+@pytest.mark.browser
+@pytest.mark.timeout(120, func_only=False)
+def test_checking_an_app_with_graphics_prints_the_report_after_the_page_checks(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    server = socketserver.TCPServer(("127.0.0.1", 0), _MockHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    try:
+        verify_app.check_app(
+            url, marker="Welcome to My App", is_reporting_graphics=True
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[0].startswith(f"OK: {url} responding (HTTP 200)")
+    assert printed[-1].startswith("Graphics: fits the tile-memory budget, using ")
+
+
+@pytest.mark.browser
+@pytest.mark.timeout(120, func_only=False)
+def test_a_page_whose_graphics_cannot_be_measured_fails_the_call() -> None:
+    server = socketserver.TCPServer(("127.0.0.1", 0), _MockHandler)
+    url_nothing_answers = f"http://127.0.0.1:{server.server_address[1]}/"
+    server.server_close()
+
+    with pytest.raises(
+        SystemExit, match=r"^error: the page's graphics could not be measured: "
+    ):
+        verify_app._graphics_report(url_nothing_answers, timeout=5.0)
