@@ -1,0 +1,1 @@
+The browser tests that click "Build an app" and "Connect your data" in the onboarding checklist wait for its window to fit its list first: a click during that resize could miss the entry, which failed about 1 run in 25.
