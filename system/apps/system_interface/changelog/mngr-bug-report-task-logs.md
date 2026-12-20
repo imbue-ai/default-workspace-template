@@ -1,0 +1,1 @@
+`profiles_test.py::test_resolve_many_fetches_again_after_a_background_fetch_raised` no longer fails intermittently. The background refresh writes the profile before it tells its listeners, so `resolve_many` could return the profile while the test's refresh event was still unset; the test now waits on the event.
