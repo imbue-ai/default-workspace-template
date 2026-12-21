@@ -4,6 +4,30 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-20
+
+### .agents
+
+The `datalib` skill now installs Datalib v0.64.0 (was v0.63.0). Every row of a raw store's `problems` is now an `error` or a `warning`: the rows that said nothing was lost are gone, and so are the columns `stage`, `outcome` and `render_version`, which the skill's own queries never named. A Beeper source can fetch messages older than the ones Beeper had downloaded, when its config asks for it. In the Datalib app, a tab is a row of panes and the Library tree is the only sidebar, with Manage in it; bookmarks are kept under Annotations. A store an older Datalib wrote is brought up to date in place, and nothing is downloaded again.
+
+### system
+
+The Datalib app's README no longer calls v0.63.0 the pinned release: it says that `datalib-http` answers any name, when the request carries its token, from v0.63.0 on. Nothing about the app changed.
+
+A bug report's logs now include the recent `.log` files under `data/.tasks/`, from the workspace and from each agent's own worktree, as `task-logs/<owner>/<path>`. This brings in the tail of each backgrounded command's output and of an update worker's test-gate logs, which before reached a report only as whatever excerpt the agent had read. Each file is secret-scanned and released or withheld on its own, within a byte budget of its own.
+
+### system/apps/chat
+
+`test_send_revives_shed_daemon_real_codex.py` finds the codex daemon when pytest runs without a terminal, as in an update's test gate. pytest's readline import exported `COLUMNS=80`, so `ps` cut every line before the daemon's `--listen` argument and the test failed with "not enough values to unpack". It now reads `ps` at unlimited width, as does `test_chat_system.py`'s list of `mngr observe` processes. The checklist's "Build an app" e2e test and the folder-link e2e test are marked flaky until their intermittent failures are fixed.
+
+### system/apps/screen
+
+The acceptance test's cleanup reads `ps` at unlimited width, so it still finds a leftover process whose run name sits past column 80 when pytest runs without a terminal (pytest's readline import exports `COLUMNS=80`).
+
+### system/apps/system_interface
+
+`profiles_test.py::test_resolve_many_fetches_again_after_a_background_fetch_raised` no longer fails intermittently. The background refresh writes the profile before it tells its listeners, so `resolve_many` could return the profile while the test's refresh event was still unset; the test now waits on the event.
+
 ## 2026-12-18
 
 ### .agents
