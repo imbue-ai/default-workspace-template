@@ -29,19 +29,19 @@ The Getting Started page never names the chat either: it asks the shell to start
 
 ## 2. Glossary
 
-| Term | Meaning |
-|---|---|
-| Launcher | The text field at the taskbar's left and the menu it opens (concepts.md 2.8, "overlay" there) |
-| Menu | The panel above the field: a column of rows, anchored to the field, never a window |
-| Row | One thing the menu can run: a launch-path row, a window row, or a free-text row |
-| Launch-path row | A row that runs one launch path of one app, as a tile did |
-| Window row | A row that shows an existing window, on this or another desktop |
-| Free-text row | A row that runs a launch path with the field's text as one of its params; it accepts anything typed |
-| Text param | The launch-path param the launcher fills with the field's text, declared in the manifest |
-| Primary and secondary text action | The first and second free-text rows in order; Enter's fallthrough and Ctrl+Enter's target |
-| Highlight | The one row Enter runs; always exactly one while the menu is open and non-empty |
-| Getting Started | The app holding the intents and the template catalog |
-| First-visit window | The window Getting Started opens for itself once per workspace, on the first desktop, for the first connected client; an ordinary window thereafter |
+| Term                              | Meaning                                                                                                                                             |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Launcher                          | The text field at the taskbar's left and the menu it opens (concepts.md 2.8, "overlay" there)                                                       |
+| Menu                              | The panel above the field: a column of rows, anchored to the field, never a window                                                                  |
+| Row                               | One thing the menu can run: a launch-path row, a window row, or a free-text row                                                                     |
+| Launch-path row                   | A row that runs one launch path of one app, as a tile did                                                                                           |
+| Window row                        | A row that shows an existing window, on this or another desktop                                                                                     |
+| Free-text row                     | A row that runs a launch path with the field's text as one of its params; it accepts anything typed                                                 |
+| Text param                        | The launch-path param the launcher fills with the field's text, declared in the manifest                                                            |
+| Primary and secondary text action | The first and second free-text rows in order; Enter's fallthrough and Ctrl+Enter's target                                                           |
+| Highlight                         | The one row Enter runs; always exactly one while the menu is open and non-empty                                                                     |
+| Getting Started                   | The app holding the intents and the template catalog                                                                                                |
+| First-visit window                | The window Getting Started opens for itself once per workspace, on the first desktop, for the first connected client; an ordinary window thereafter |
 
 ## 3. The model
 
@@ -146,8 +146,8 @@ The template catalog is the app's: today's `template_catalog.py` (the fetch, the
 
 One new page-to-shell message in the app contract:
 
-| Direction | Type | Payload |
-|---|---|---|
+| Direction     | Type                    | Payload                                                                      |
+| ------------- | ----------------------- | ---------------------------------------------------------------------------- |
 | page to shell | `shell:start-with-text` | `{"text"}`; the shell runs the primary text action with `text` (section 3.2) |
 
 The shell accepts it only from a frame it created, like every page message, acts on the active desktop (a page can only be pressed there), and answers nothing.
@@ -156,15 +156,15 @@ When the machine has no free-text row the shell tells the user through its notif
 
 ### 3.8 Ownership
 
-| Fact or verb | Owner |
-|---|---|
-| Which launch paths take typed text, and which param | The app's manifest, through the registry |
-| The order of the free-text rows | Derived: launcher app order, then manifest order |
+| Fact or verb                                                                                                        | Owner                                                               |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Which launch paths take typed text, and which param                                                                 | The app's manifest, through the registry                            |
+| The order of the free-text rows                                                                                     | Derived: launcher app order, then manifest order                    |
 | Whether the first-visit window has been opened; opening and placing it (removed in the new onboarding, section 3.4) | Was the Getting Started app, in its ledger and through the op route |
-| The first-visit window itself (removed in the new onboarding, section 3.4) | Was the shell, shared, an ordinary window once opened |
-| The launcher's rows, highlight, and query | Derived in the browser, transient |
-| The intents, the template catalog, the detail page | The Getting Started app |
-| Which chat a sent text goes to | The chat app, in its picker |
+| The first-visit window itself (removed in the new onboarding, section 3.4)                                          | Was the shell, shared, an ordinary window once opened               |
+| The launcher's rows, highlight, and query                                                                           | Derived in the browser, transient                                   |
+| The intents, the template catalog, the detail page                                                                  | The Getting Started app                                             |
+| Which chat a sent text goes to                                                                                      | The chat app, in its picker                                         |
 
 ### 3.9 Invariants
 
@@ -214,14 +214,14 @@ Either way the desktop shows the change at once, and puts it back if the shell r
 
 ### 4.3 Running a row
 
-| Row | What happens |
-|---|---|
-| Launch-path row whose path is its app's pin path | The pinned window on the active desktop is restored and raised |
-| Any other launch-path row | A window opens at the launch path (`if_present: new`) |
-| Window row on the active desktop | The window is restored and raised |
-| Window row on another desktop | The client switches to that desktop, then the window is restored and raised |
-| Free-text row, app pinned here | This client's view of the pinned window is pointed at the launch path with the text, then restored and raised |
-| Free-text row, app not pinned here | A window opens at the launch path with the text |
+| Row                                              | What happens                                                                                                  |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Launch-path row whose path is its app's pin path | The pinned window on the active desktop is restored and raised                                                |
+| Any other launch-path row                        | A window opens at the launch path (`if_present: new`)                                                         |
+| Window row on the active desktop                 | The window is restored and raised                                                                             |
+| Window row on another desktop                    | The client switches to that desktop, then the window is restored and raised                                   |
+| Free-text row, app pinned here                   | This client's view of the pinned window is pointed at the launch path with the text, then restored and raised |
+| Free-text row, app not pinned here               | A window opens at the launch path with the text                                                               |
 
 The menu closes and the field is cleared after any of these, but for a free-text row: its text stays in the field until the shell has taken it, and the field is cleared then.
 While that text is on its way the field holds it read-only and shows a spinner in place of its clear button: it takes no key, the menu does not open and no row runs, so the text can neither change nor be sent a second time.
@@ -263,14 +263,14 @@ Long press replaces nothing here, since the menu has no context menus.
 
 ### 4.8 Keyboard
 
-| Key | Where | Effect |
-|---|---|---|
-| Any character | field | Filters; the menu opens if closed |
-| Down, Up | menu open | Moves the highlight, wrapping; with a line break in the text, moves the caret instead |
-| Enter | menu open | Runs the highlighted row |
-| Shift+Enter | field | Breaks the line; the text becomes a message and the menu keeps the free-text rows alone |
-| Ctrl+Enter (Cmd+Enter on macOS) | menu open | Runs the secondary text action, when enabled |
-| Escape | field | Clears the text; on an empty field, closes the menu |
+| Key                             | Where     | Effect                                                                                  |
+| ------------------------------- | --------- | --------------------------------------------------------------------------------------- |
+| Any character                   | field     | Filters; the menu opens if closed                                                       |
+| Down, Up                        | menu open | Moves the highlight, wrapping; with a line break in the text, moves the caret instead   |
+| Enter                           | menu open | Runs the highlighted row                                                                |
+| Shift+Enter                     | field     | Breaks the line; the text becomes a message and the menu keeps the free-text rows alone |
+| Ctrl+Enter (Cmd+Enter on macOS) | menu open | Runs the secondary text action, when enabled                                            |
+| Escape                          | field     | Clears the text; on an empty field, closes the menu                                     |
 
 ## 5. The shell backend
 
@@ -311,16 +311,16 @@ Following the V1 layering:
 
 Data attributes, never classes (contracts section 12):
 
-| Attribute | On |
-|---|---|
-| `data-launcher-field`, `data-launcher-overlay` | the field and the menu (the overlay's name is kept: the minds e2e runner and the template's own e2e suite find the menu by it) |
-| `data-launcher-row="launch:<app>:<launch>" \| "window:<window-id>" \| "text:<app>:<launch>"` | each row |
-| `data-launch="<app>:<launch>"` | each launch-path and free-text row (today's spelling kept) |
-| `data-launcher-window="<window-id>"` | each window row (kept) |
-| `data-text-action="primary" \| "secondary"` | the first two free-text rows |
-| `data-highlighted="true" \| "false"` | each row |
-| `data-disabled="true"` | a disabled free-text row |
-| `data-key="enter"` | the `Enter` caption on the highlighted row |
+| Attribute                                                                                    | On                                                                                                                             |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `data-launcher-field`, `data-launcher-overlay`                                               | the field and the menu (the overlay's name is kept: the minds e2e runner and the template's own e2e suite find the menu by it) |
+| `data-launcher-row="launch:<app>:<launch>" \| "window:<window-id>" \| "text:<app>:<launch>"` | each row                                                                                                                       |
+| `data-launch="<app>:<launch>"`                                                               | each launch-path and free-text row (today's spelling kept)                                                                     |
+| `data-launcher-window="<window-id>"`                                                         | each window row (kept)                                                                                                         |
+| `data-text-action="primary" \| "secondary"`                                                  | the first two free-text rows                                                                                                   |
+| `data-highlighted="true" \| "false"`                                                         | each row                                                                                                                       |
+| `data-disabled="true"`                                                                       | a disabled free-text row                                                                                                       |
+| `data-key="enter"`                                                                           | the `Enter` caption on the highlighted row                                                                                     |
 
 The `.launcher-tile` class goes with the tiles.
 

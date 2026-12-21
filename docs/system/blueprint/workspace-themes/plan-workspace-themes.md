@@ -15,17 +15,17 @@ Classic Mac (on system.css) and Windows 2000 (on win95.css) ship as theme folder
 
 ## 2. Glossary
 
-| Term | Meaning |
-|---|---|
-| Theme | A folder under `system/themes/` (built in) or `themes/` (made in this workspace) with a `theme.toml` |
-| Theme id | The folder's name: `^[a-z0-9][a-z0-9-]{0,47}$` |
-| Base | The theme a theme starts from; every value it does not set comes from its base, recursively, ending at `standard` |
-| Token | A CSS custom property the interface reads (colors, type, radii, bevels, the desktop's metrics) |
-| Part | A named element of the interface, marked `data-part="<name>"`, that a theme may style |
-| App part | A part an app declares in its own manifest, named `<app>.<part>` |
-| Chrome | The window furniture the shell draws: the title bar and its controls |
-| Theming mode | How far an app takes part: `tokens`, `parts`, or `none` (section 7) |
-| Bundle | What a page loads for a theme: the theme's style files and its bases', in order (section 5.1) |
+| Term         | Meaning                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Theme        | A folder under `system/themes/` (built in) or `themes/` (made in this workspace) with a `theme.toml`              |
+| Theme id     | The folder's name: `^[a-z0-9][a-z0-9-]{0,47}$`                                                                    |
+| Base         | The theme a theme starts from; every value it does not set comes from its base, recursively, ending at `standard` |
+| Token        | A CSS custom property the interface reads (colors, type, radii, bevels, the desktop's metrics)                    |
+| Part         | A named element of the interface, marked `data-part="<name>"`, that a theme may style                             |
+| App part     | A part an app declares in its own manifest, named `<app>.<part>`                                                  |
+| Chrome       | The window furniture the shell draws: the title bar and its controls                                              |
+| Theming mode | How far an app takes part: `tokens`, `parts`, or `none` (section 7)                                               |
+| Bundle       | What a page loads for a theme: the theme's style files and its bases', in order (section 5.1)                     |
 
 ## 3. The theme folder
 
@@ -85,19 +85,19 @@ license = "MIT"
 files = ["vendor/win95.css", "vendor/assets", "vendor/LICENSE-win95"]
 ```
 
-| Key | Type | Required | Rule |
-|---|---|---|---|
-| `contract` | integer | yes | The contract version the theme is written to. This release reads `1`; another value makes the theme unavailable, with that reason. |
-| `id` | string | yes | Equals the folder's name. |
-| `name` | string | yes | 1 to 48 characters; what the theme picker shows. |
-| `description` | string | yes | 1 to 200 characters; one sentence. |
-| `base` | string | no | Defaults to `standard`; absent on `standard` itself. Must name an available theme; the chain, from `standard` to the theme itself, holds at most 4 themes and has no cycle. |
-| `author` | string | no | Free text, at most 80 characters. |
-| `styles.files` | list of paths | no | Style files, in the order they apply. Defaults to empty. |
-| `styles.apps` | list of app names | no | Apps this theme styles beyond tokens; each has `apps/<name>.css` (section 7). |
-| `chrome` | table | no | Section 4.3; every key defaults to its base's value. |
-| `icons` | table | no | Section 6.1; absent takes the base's. Required on `standard`. |
-| `attribution` | list of tables | no | One per third-party work in the folder: `name`, `url`, `license` (an SPDX id or "free font license"), `files` (paths or folders it covers). Required for anything the theme did not write. |
+| Key            | Type              | Required | Rule                                                                                                                                                                                       |
+| -------------- | ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `contract`     | integer           | yes      | The contract version the theme is written to. This release reads `1`; another value makes the theme unavailable, with that reason.                                                         |
+| `id`           | string            | yes      | Equals the folder's name.                                                                                                                                                                  |
+| `name`         | string            | yes      | 1 to 48 characters; what the theme picker shows.                                                                                                                                           |
+| `description`  | string            | yes      | 1 to 200 characters; one sentence.                                                                                                                                                         |
+| `base`         | string            | no       | Defaults to `standard`; absent on `standard` itself. Must name an available theme; the chain, from `standard` to the theme itself, holds at most 4 themes and has no cycle.                |
+| `author`       | string            | no       | Free text, at most 80 characters.                                                                                                                                                          |
+| `styles.files` | list of paths     | no       | Style files, in the order they apply. Defaults to empty.                                                                                                                                   |
+| `styles.apps`  | list of app names | no       | Apps this theme styles beyond tokens; each has `apps/<name>.css` (section 7).                                                                                                              |
+| `chrome`       | table             | no       | Section 4.3; every key defaults to its base's value.                                                                                                                                       |
+| `icons`        | table             | no       | Section 6.1; absent takes the base's. Required on `standard`.                                                                                                                              |
+| `attribution`  | list of tables    | no       | One per third-party work in the folder: `name`, `url`, `license` (an SPDX id or "free font license"), `files` (paths or folders it covers). Required for anything the theme did not write. |
 
 Paths are relative to the theme folder, use `/`, and may not leave it (no `..`, no absolute paths).
 Unknown keys are errors: a typo is a mistake to report, not a value to ignore.
@@ -118,15 +118,15 @@ Plain CSS, as a browser reads it: no preprocessor, no `@import` (the bundle orde
 
 A theme sets tokens on `:root` (and under `:root[data-touch]` or `:root[data-phone]` where a value should differ by render mode). A part's rule may also set one for what is drawn inside that part: both retro themes turn the accent white inside a selected row, whose fill is the accent, and Windows 2000 sets smaller type sizes inside a dialog.
 
-| Group | Tokens |
-|---|---|
-| Colors | every `--c-*` in `system/libs/workspace_ui/src/base.css` |
-| Type | `--font-sans`, `--font-mono`, `--font-display` (headings, section labels, and what a theme sets its titles, buttons, and menus in), `--font-size-heading-lg`, `--font-size-heading`, `--font-size-body`, `--font-size-row`, `--font-size-helper`, `--weight-regular`, `--weight-semibold`, `--weight-bold` |
-| Shape | `--radius-sm`, `--radius-md`, `--radius-lg`, `--radius-xl` |
-| Motion | `--dur-fast`, `--dur-base`, `--dur-slow` |
-| Desktop | `--desk-window-shadow`, `--desk-taskbar-surface`, `--desk-taskbar-entry-shadow`, `--desk-backdrop`, `--desk-default-wallpaper`, `--desk-icon-radius`, `--desk-icon-shadow`, `--desk-icon-shadow-lifted`, `--desk-shortcut-label-shadow`, `--desk-toast-radius`, `--desk-phone-sheet-radius`, `--desk-phone-tile-radius`, `--desk-avatar-color` and `--desk-avatar-shadow-color` (the workspace character's body and the pool it casts) |
-| Desktop metrics | `--desk-title-bar-height` (16 to 64 px), `--desk-window-radius` (0 to 32 px), `--desk-taskbar-height` (24 to 96 px), `--desk-window-control-size` (12 to 48 px), `--desk-taskbar-entry-size` (16 to 64 px) |
-| Terminal | `--term-background`, `--term-foreground`, `--term-cursor`, `--term-selection`, `--term-ansi-0` to `--term-ansi-15` |
+| Group           | Tokens                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Colors          | every `--c-*` in `system/libs/workspace_ui/src/base.css`                                                                                                                                                                                                                                                                                                                                                                               |
+| Type            | `--font-sans`, `--font-mono`, `--font-display` (headings, section labels, and what a theme sets its titles, buttons, and menus in), `--font-size-heading-lg`, `--font-size-heading`, `--font-size-body`, `--font-size-row`, `--font-size-helper`, `--weight-regular`, `--weight-semibold`, `--weight-bold`                                                                                                                             |
+| Shape           | `--radius-sm`, `--radius-md`, `--radius-lg`, `--radius-xl`                                                                                                                                                                                                                                                                                                                                                                             |
+| Motion          | `--dur-fast`, `--dur-base`, `--dur-slow`                                                                                                                                                                                                                                                                                                                                                                                               |
+| Desktop         | `--desk-window-shadow`, `--desk-taskbar-surface`, `--desk-taskbar-entry-shadow`, `--desk-backdrop`, `--desk-default-wallpaper`, `--desk-icon-radius`, `--desk-icon-shadow`, `--desk-icon-shadow-lifted`, `--desk-shortcut-label-shadow`, `--desk-toast-radius`, `--desk-phone-sheet-radius`, `--desk-phone-tile-radius`, `--desk-avatar-color` and `--desk-avatar-shadow-color` (the workspace character's body and the pool it casts) |
+| Desktop metrics | `--desk-title-bar-height` (16 to 64 px), `--desk-window-radius` (0 to 32 px), `--desk-taskbar-height` (24 to 96 px), `--desk-window-control-size` (12 to 48 px), `--desk-taskbar-entry-size` (16 to 64 px)                                                                                                                                                                                                                             |
+| Terminal        | `--term-background`, `--term-foreground`, `--term-cursor`, `--term-selection`, `--term-ansi-0` to `--term-ansi-15`                                                                                                                                                                                                                                                                                                                     |
 
 The title bar and taskbar heights and the window radius are read by the shell's geometry (`theme/metrics.ts`) when the theme changes; the window control and taskbar entry sizes are read by the shell's stylesheets alone. The validator refuses a value outside its range or in a unit other than `px`.
 Every other desktop token the shell declares (the grid, the snap and drag thresholds, the resize handles) belongs to behaviour and is not a theme's to set.
@@ -136,37 +136,37 @@ The standard theme's values are the ones `base.css` and the shell's `theme/defau
 
 Every part carries `data-part`. State is said with standard attributes, which a theme selects on: `:disabled`, `[aria-disabled="true"]`, `[aria-pressed="true"]`, `[aria-expanded="true"]`, `[aria-selected="true"]`, `[aria-current="true"]`, and the parts' own attributes below.
 
-| Part | What it is | Attributes |
-|---|---|---|
-| `desktop` | the desktop's backdrop | |
-| `window` | one window, chrome and content | `data-focused="true"\|"false"`, `data-window-state` |
-| `window-frame` | the window's border box; transparent where the page shows through | |
-| `title-bar` | the window's title bar | `data-focused` |
-| `window-icon` | the app's icon in the title bar | |
-| `window-title` | the window's title | |
-| `window-control` | a title bar button | `data-control="close"\|"minimize"\|"maximize"\|"fullscreen"\|"restore"\|"refresh"\|"app-chat"\|"share"\|"menu"` |
-| `window-content` | the box the app's page is laid over | |
-| `taskbar` | the bar along the bottom of the desktop | |
-| `taskbar-entry` | a window's entry in the taskbar | `data-focused` |
-| `launcher-field` | the taskbar's field that opens apps and sends messages | |
-| `shortcut` | a desktop icon | |
-| `shortcut-label` | a desktop icon's name | |
-| `app-icon` | an app's icon wherever the shell draws one | `data-icon-source="standard"\|"theme"\|"derived"\|"fallback"` |
-| `button` | a push button | `data-variant="primary"\|"secondary"\|"ghost"\|"destructive"\|"ghost-destructive"\|"inverse"\|"primary-inverse"\|"secondary-inverse"\|"ghost-inverse"\|"stop"`, `data-shape="text"\|"icon"` |
-| `field` | a text input or text area | |
-| `select` | a value picker's trigger | |
-| `menu` | a floating menu | |
-| `menu-item` | a row in a menu | `data-highlighted="true"\|"false"` on a row the arrow keys move from a field (the launcher's), the row Enter runs |
-| `menu-separator` | a rule between menu rows | |
-| `dialog` | a modal dialog's card | |
-| `dialog-header` | its header row | |
-| `dialog-title` | its title | |
-| `dialog-actions` | its button row | |
-| `tooltip` | a hover tooltip | |
-| `badge` | a small status label | |
-| `tile` | a card that opens something (Getting Started's tiles, a picker's choices) | `aria-pressed` where it is a choice |
-| `list-row` | a selectable row in a list | `aria-current` on the current one |
-| `avatar` | the pinned chat's avatar, on its floating entry, in the taskbar, and in the avatar chooser | `data-avatar-kind="character"` for the workspace's own drawn character, `"image"` for a design drawn as a picture; `data-mood` on its entry |
+| Part             | What it is                                                                                 | Attributes                                                                                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `desktop`        | the desktop's backdrop                                                                     |                                                                                                                                                                                             |
+| `window`         | one window, chrome and content                                                             | `data-focused="true"\|"false"`, `data-window-state`                                                                                                                                         |
+| `window-frame`   | the window's border box; transparent where the page shows through                          |                                                                                                                                                                                             |
+| `title-bar`      | the window's title bar                                                                     | `data-focused`                                                                                                                                                                              |
+| `window-icon`    | the app's icon in the title bar                                                            |                                                                                                                                                                                             |
+| `window-title`   | the window's title                                                                         |                                                                                                                                                                                             |
+| `window-control` | a title bar button                                                                         | `data-control="close"\|"minimize"\|"maximize"\|"fullscreen"\|"restore"\|"refresh"\|"app-chat"\|"share"\|"menu"`                                                                             |
+| `window-content` | the box the app's page is laid over                                                        |                                                                                                                                                                                             |
+| `taskbar`        | the bar along the bottom of the desktop                                                    |                                                                                                                                                                                             |
+| `taskbar-entry`  | a window's entry in the taskbar                                                            | `data-focused`                                                                                                                                                                              |
+| `launcher-field` | the taskbar's field that opens apps and sends messages                                     |                                                                                                                                                                                             |
+| `shortcut`       | a desktop icon                                                                             |                                                                                                                                                                                             |
+| `shortcut-label` | a desktop icon's name                                                                      |                                                                                                                                                                                             |
+| `app-icon`       | an app's icon wherever the shell draws one                                                 | `data-icon-source="standard"\|"theme"\|"derived"\|"fallback"`                                                                                                                               |
+| `button`         | a push button                                                                              | `data-variant="primary"\|"secondary"\|"ghost"\|"destructive"\|"ghost-destructive"\|"inverse"\|"primary-inverse"\|"secondary-inverse"\|"ghost-inverse"\|"stop"`, `data-shape="text"\|"icon"` |
+| `field`          | a text input or text area                                                                  |                                                                                                                                                                                             |
+| `select`         | a value picker's trigger                                                                   |                                                                                                                                                                                             |
+| `menu`           | a floating menu                                                                            |                                                                                                                                                                                             |
+| `menu-item`      | a row in a menu                                                                            | `data-highlighted="true"\|"false"` on a row the arrow keys move from a field (the launcher's), the row Enter runs                                                                           |
+| `menu-separator` | a rule between menu rows                                                                   |                                                                                                                                                                                             |
+| `dialog`         | a modal dialog's card                                                                      |                                                                                                                                                                                             |
+| `dialog-header`  | its header row                                                                             |                                                                                                                                                                                             |
+| `dialog-title`   | its title                                                                                  |                                                                                                                                                                                             |
+| `dialog-actions` | its button row                                                                             |                                                                                                                                                                                             |
+| `tooltip`        | a hover tooltip                                                                            |                                                                                                                                                                                             |
+| `badge`          | a small status label                                                                       |                                                                                                                                                                                             |
+| `tile`           | a card that opens something (Getting Started's tiles, a picker's choices)                  | `aria-pressed` where it is a choice                                                                                                                                                         |
+| `list-row`       | a selectable row in a list                                                                 | `aria-current` on the current one                                                                                                                                                           |
+| `avatar`         | the pinned chat's avatar, on its floating entry, in the taskbar, and in the avatar chooser | `data-avatar-kind="character"` for the workspace's own drawn character, `"image"` for a design drawn as a picture; `data-mood` on its entry                                                 |
 
 The list lives in code as `PARTS` in `system/libs/workspace_ui/src/themes/parts.ts`, and in the validator's copy in `system/libs/workspace_themes`; a test keeps the two equal, and the theme gallery (section 8.2) renders every one.
 
@@ -174,11 +174,11 @@ The list lives in code as `PARTS` in `system/libs/workspace_ui/src/themes/parts.
 
 The title bar is drawn from two ordered slot lists.
 
-| Key | Values | Standard |
-|---|---|---|
-| `title_align` | `"start"` or `"center"` | `"start"` |
-| `leading` | slots | `["icon", "title", "refresh", "menu"]` |
-| `trailing` | slots | `["minimize", "maximize", "close"]` |
+| Key           | Values                  | Standard                               |
+| ------------- | ----------------------- | -------------------------------------- |
+| `title_align` | `"start"` or `"center"` | `"start"`                              |
+| `leading`     | slots                   | `["icon", "title", "refresh", "menu"]` |
+| `trailing`    | slots                   | `["minimize", "maximize", "close"]`    |
 
 The slots are `icon`, `title`, `refresh`, `menu`, `minimize`, `maximize` (drawn as restore while the window is maximized), and `close`.
 Every slot but `icon` appears exactly once across the two lists, and `icon` at most once: a theme rearranges the window's controls, and never takes one away; only the window itself leaves a slot out.
@@ -226,12 +226,12 @@ A desktop missing from `desktops` wears the default.
 A missing or invalid file reads as no themes chosen.
 The theme a desktop wears is its own, else the default, else `standard`; one that is not available (deleted, or failing validation) is worn as `standard`, and the picker says so.
 
-| Route | Request | Response |
-|---|---|---|
-| `GET /api/themes` | | `200 {"default", "themes": [theme]}` |
-| `POST /api/themes/default` | `{"theme": "<id>" \| null}` | `200 {"default"}`; `400` for an unavailable theme |
-| `POST /api/desktops/<id>/theme` | `{"theme": "<id>" \| null}` | `200 desktop`; null makes the desktop wear the default; `400` for an unavailable theme; `404` for an unknown desktop |
-| `GET /api/themes/<id>/icons/<file>` | | the icon file, from the theme folder or the workspace's generated icons (section 6.3) |
+| Route                               | Request                     | Response                                                                                                             |
+| ----------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/themes`                   |                             | `200 {"default", "themes": [theme]}`                                                                                 |
+| `POST /api/themes/default`          | `{"theme": "<id>" \| null}` | `200 {"default"}`; `400` for an unavailable theme                                                                    |
+| `POST /api/desktops/<id>/theme`     | `{"theme": "<id>" \| null}` | `200 desktop`; null makes the desktop wear the default; `400` for an unavailable theme; `404` for an unknown desktop |
+| `GET /api/themes/<id>/icons/<file>` |                             | the icon file, from the theme folder or the workspace's generated icons (section 6.3)                                |
 
 `theme` is `{"id", "name", "description", "base", "source": "builtin" \| "workspace", "available", "problems": [string], "revision", "chrome", "icons"}`.
 `revision` changes whenever a file in the theme's chain changes.
@@ -261,17 +261,17 @@ The shell previews a theme by wearing it on its own page without remembering it,
 
 Every theme says how its icons look, twice: in prose for people and models (`icons/guide.md`), and as limits a script can check (`[icons]`).
 
-| Key | Type | Required | Rule |
-|---|---|---|---|
-| `guide` | path | yes | A Markdown guide: subject treatment, outline, perspective, light, palette, what to avoid, and how the reference icons show it. |
-| `format` | `"svg"` or `"png"` | yes | |
-| `size` | integer | yes | The canvas, 16 to 512 px square. For `png`, the image's exact size. |
-| `rendering` | `"smooth"` or `"pixelated"` | yes | How the shell scales the icon. |
-| `background` | `"transparent"` or `"opaque"` | yes | Whether the corners must be clear. |
-| `palette` | list of `#rrggbb` | no | When not empty, every opaque pixel is one of these colors. |
-| `max_colors` | integer | no | At most this many distinct opaque colors (2 to 256). |
-| `derive` | `"none"`, `"pixelate"`, `"quantize"`, or `"monochrome"` | yes | How the shell makes an icon from an app's standard one when the theme has none (section 6.3). |
-| `references` | list of paths | no | Icons of this theme that show the style best; given to a model as examples. |
+| Key          | Type                                                    | Required | Rule                                                                                                                           |
+| ------------ | ------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `guide`      | path                                                    | yes      | A Markdown guide: subject treatment, outline, perspective, light, palette, what to avoid, and how the reference icons show it. |
+| `format`     | `"svg"` or `"png"`                                      | yes      |                                                                                                                                |
+| `size`       | integer                                                 | yes      | The canvas, 16 to 512 px square. For `png`, the image's exact size.                                                            |
+| `rendering`  | `"smooth"` or `"pixelated"`                             | yes      | How the shell scales the icon.                                                                                                 |
+| `background` | `"transparent"` or `"opaque"`                           | yes      | Whether the corners must be clear.                                                                                             |
+| `palette`    | list of `#rrggbb`                                       | no       | When not empty, every opaque pixel is one of these colors.                                                                     |
+| `max_colors` | integer                                                 | no       | At most this many distinct opaque colors (2 to 256).                                                                           |
+| `derive`     | `"none"`, `"pixelate"`, `"quantize"`, or `"monochrome"` | yes      | How the shell makes an icon from an app's standard one when the theme has none (section 6.3).                                  |
+| `references` | list of paths                                           | no       | Icons of this theme that show the style best; given to a model as examples.                                                    |
 
 The standard theme's guide is `docs/system/app-icons.md` (the 216-pixel two-layer tile with one fill-only glyph), which `system/themes/standard/icons/guide.md` points to; its icons are each app's own `icon.svg`.
 
@@ -312,12 +312,12 @@ parts = [
 ]
 ```
 
-| Mode | What it means |
-|---|---|
+| Mode               | What it means                                                                                                                                                                                                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `tokens` (default) | The app is built only from the shared components and the design tokens. Every theme styles it with no work from the theme. Its frontend uses no literal colors, font families, or shadows; `workspace-themes lint-app <app package>` (its folder under `system/apps/`) checks. |
-| `parts` | The app has a look of its own somewhere (chat bubbles, a canvas). It marks those elements `data-part="<app>.<name>"` and declares them; a theme may style them in `apps/<app>.css`. A theme that does not still styles the rest through tokens. |
-| `none` | The app shows content whose look is not the workspace's (another site, a terminal's output). The shell themes the window around it; the page itself is left alone. |
-| `outside` | The app has a look of its own, written on the design tokens with that look as their fallbacks, and loads the page kit; the user turns its theming on and off (section 7.1). |
+| `parts`            | The app has a look of its own somewhere (chat bubbles, a canvas). It marks those elements `data-part="<app>.<name>"` and declares them; a theme may style them in `apps/<app>.css`. A theme that does not still styles the rest through tokens.                                |
+| `none`             | The app shows content whose look is not the workspace's (another site, a terminal's output). The shell themes the window around it; the page itself is left alone.                                                                                                             |
+| `outside`          | The app has a look of its own, written on the design tokens with that look as their fallbacks, and loads the page kit; the user turns its theming on and off (section 7.1).                                                                                                    |
 
 Built-in apps use `tokens` unless they need more. An app the `build-app` skill makes declares no `[theming]` and loads nothing of a theme, so its page keeps its own look until the user makes it themeable (section 7.1); only its window and its icon are themed. An app reaches for `parts` only for a look the shared components cannot give, and keeps its declared parts stable: renaming one breaks every theme that styles it, so it is a contract change, made with a note in the app's changelog.
 A theme lists the apps it styles in `styles.apps`, and the validator checks that every app part it names is declared by that app.
@@ -352,15 +352,15 @@ It is how a person or an agent judges a theme, and what the browser tests load t
 
 ## 9. Implementation map
 
-| Piece | Where |
-|---|---|
-| Theme folders | `system/themes/standard/`, `system/themes/mac-classic/`, `system/themes/windows-2000/` |
-| Manifest models, discovery, validation, serving, icon tools, CLI | `system/libs/workspace_themes/` (`workspace-themes`) |
-| Library vendoring | `system/libs/workspace_themes/scripts/vendor-css-library.mjs` |
-| Parts list, theme client, boot plugin | `system/libs/workspace_ui/src/themes/` |
-| Theme storage and routes | the shell's `desktops.py` (storage) and `theme_routes.py` |
-| Chrome slots, icons and their derivation, the theme chooser | the shell frontend's `TitleBar.ts`, `glyphs.ts`, `themeIcons.ts`, `ThemeChooserDialog.ts` |
-| The gallery | the shell frontend's `gallery/` entry |
-| App theming modes | `app_manifest`'s `AppTheming`, each app's `app.toml` |
-| Themeable apps' On and Off | the shell's `app_theming.py` and `theme_routes.py`, the frontend's `livePages.ts` and the window menu's Theming submenu |
-| Skills | `.agents/skills/create-theme/` and `.agents/skills/make-theme-icon/` |
+| Piece                                                            | Where                                                                                                                   |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Theme folders                                                    | `system/themes/standard/`, `system/themes/mac-classic/`, `system/themes/windows-2000/`                                  |
+| Manifest models, discovery, validation, serving, icon tools, CLI | `system/libs/workspace_themes/` (`workspace-themes`)                                                                    |
+| Library vendoring                                                | `system/libs/workspace_themes/scripts/vendor-css-library.mjs`                                                           |
+| Parts list, theme client, boot plugin                            | `system/libs/workspace_ui/src/themes/`                                                                                  |
+| Theme storage and routes                                         | the shell's `desktops.py` (storage) and `theme_routes.py`                                                               |
+| Chrome slots, icons and their derivation, the theme chooser      | the shell frontend's `TitleBar.ts`, `glyphs.ts`, `themeIcons.ts`, `ThemeChooserDialog.ts`                               |
+| The gallery                                                      | the shell frontend's `gallery/` entry                                                                                   |
+| App theming modes                                                | `app_manifest`'s `AppTheming`, each app's `app.toml`                                                                    |
+| Themeable apps' On and Off                                       | the shell's `app_theming.py` and `theme_routes.py`, the frontend's `livePages.ts` and the window menu's Theming submenu |
+| Skills                                                           | `.agents/skills/create-theme/` and `.agents/skills/make-theme-icon/`                                                    |

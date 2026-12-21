@@ -60,12 +60,12 @@ Recorded here so the implementation need not re-argue them.
 
 ### 3.1 Manifest defaults
 
-| App | `default_shortcut` | `launch_paths` | Desktop label |
-|---|---|---|---|
-| `chat` | `{launch = "root", mode = "focus"}` | `root` ("Chat", `/`), then `new` ("New Chat", `/new`, params `account_id`, `message`) | Chat |
-| `terminal` | `{launch = "new", mode = "new"}` | `new` ("Terminal", `/new`, param `workdir`) | Terminal |
-| `files` | `{launch = "new", mode = "new"}` | `new` ("File Viewer", `/home/user/workspace/`, param `path`) | File Viewer |
-| `browser` | `{launch = "new", mode = "focus"}` | `new` ("Browser", `/new`, param `url`) | Browser |
+| App        | `default_shortcut`                  | `launch_paths`                                                                        | Desktop label |
+| ---------- | ----------------------------------- | ------------------------------------------------------------------------------------- | ------------- |
+| `chat`     | `{launch = "root", mode = "focus"}` | `root` ("Chat", `/`), then `new` ("New Chat", `/new`, params `account_id`, `message`) | Chat          |
+| `terminal` | `{launch = "new", mode = "new"}`    | `new` ("Terminal", `/new`, param `workdir`)                                           | Terminal      |
+| `files`    | `{launch = "new", mode = "new"}`    | `new` ("File Viewer", `/home/user/workspace/`, param `path`)                          | File Viewer   |
+| `browser`  | `{launch = "new", mode = "focus"}`  | `new` ("Browser", `/new`, param `url`)                                                | Browser       |
 
 The chat gains a second launch path, `root`, listed first so the launcher's rows show "Chat" before "New Chat".
 The `new` launch path stays: the launcher's primary free-text row and the Getting Started app's intents and templates seed a chat through the launch path that declares `message` as its `text_param`, the welcome chat's auto-open targets `/?chat=<id>` explicitly, and `workspace-layout open chat --launch new` remains the way an agent starts a chat.

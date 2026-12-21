@@ -65,8 +65,7 @@ function ticketSteps(args: string[]): string | null {
       env: { ...process.env, TICKETS_DIR },
     });
     // tk exits non-zero when there are no steps at all; that is "" (consulted), not null.
-    const out =
-      res.status === 0 && typeof res.stdout === "string" ? res.stdout : "";
+    const out = res.status === 0 && typeof res.stdout === "string" ? res.stdout : "";
     return out
       .split("\n")
       .filter((line) => line.trim() !== "")
@@ -108,9 +107,7 @@ function carryoverReminder(): string | null {
 /** Count this agent's still-open step records (for the stop nudge). */
 function openStepCount(): number {
   const openAll = ticketSteps([]);
-  return openAll
-    ? openAll.split("\n").filter((line) => line.trim() !== "").length
-    : 0;
+  return openAll ? openAll.split("\n").filter((line) => line.trim() !== "").length : 0;
 }
 
 export default function tkWorkflow(pi: any): void {

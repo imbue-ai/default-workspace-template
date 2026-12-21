@@ -6,6 +6,7 @@
 <summary>Refined prompt (the decisions this plan implements)</summary>
 
 > read through agent ca6df7ba-2cb0-434f-9dc0-764a288d8661 thoroughly. let's spec this refactor out.
+>
 > * Existing users' script-bearing skills are migrated by update-self's merge worker when the update's environment gate (`uv sync`) and root checks fail, with the changelog naming this release as the refactor; no scripted migration.
 > * Each skill with scripts makes `scripts/` its own uv project (`scripts/pyproject.toml`, package in `scripts/<pkg>/`), discovered by a `.agents/skills/*/scripts` members glob.
 > * A bash-only `scripts/` dir gets a minimal `pyproject.toml` (`[tool.uv] package = false`); the meta ratchet requires a `pyproject.toml` in every skill `scripts/` dir, and the skill instructions say so.
@@ -77,6 +78,7 @@
 ## Expected behavior
 
 ### For agents and users in a workspace
+
 - One-off commands in docs, skills and prompts read `uv run --no-sync ...`. None of them can trigger a relock or sync, so a drifted lock no longer gets silently rewritten mid-task.
 - Skill scripts keep their paths: `.agents/skills/launch-task/scripts/create_worker.py` still exists and still works.
   - Venv-tier skills run as `uv run --no-sync <path>`.
@@ -102,11 +104,13 @@
 - A user skill whose dependency can't co-resolve with the workspace fails at `uv lock` time, the same as an app.
 
 ### For long-running processes
+
 - No `uv` process stays resident as a parent of supervisord or any program.
   - github-sync and the user-service guide use `bash -c "uv sync --all-packages --frozen && exec .venv/bin/<name>"`, like host-backup, share-gateway and env-converge already do; the `bootstrap` window uses the same form with `;`.
 - A user service whose program line uses `uv run` fails a root test, so the update worker rewrites it during the merge.
 
 ### For guards and external callers
+
 - The secrets guard accepts `uv run --no-sync|--frozen|--quiet <script>` as the same call as `uv run <script>`. It still blocks `uv run --env-file ...` or any other option before the script.
 - Every path minds, minds_evals, minds_admin, the mngr create hook or CI calls keeps working unchanged:
   - `system/scripts/{seed_welcome_chat,message_chat,collect_bug_report_diagnostics,forward_port,require_create_account,set_mngr_pin,with_secrets,run_in_background}.py`
@@ -115,12 +119,14 @@
 - Hook latency per tool call does not regress. Measured by hand before/after; import sets are enforced by test.
 
 ### For updates of existing workspaces
+
 - An update into this stack's release changes the root `pyproject.toml`. That triggers the worker's environment gate (`uv lock --check`, then `uv sync --all-packages`) and the full root suite.
   - A user skill with `scripts/` but no `pyproject.toml` makes `uv sync` fail. The worker reads the migration reference and fixes it: a single script with no dependencies becomes a bare skill (renamed to the skill's name, header dropped), anything else gets the `python/` project.
   - Plain `uv run` in user docs, `uv run` program lines in user services, and ty errors in user scripts fail root checks the same way.
 - On a pre-2026-09-14 local Lima workspace (system Python 3.11), the staged `update_self.py` exits with a distinct code at Step 3a. The lead reports the update as impossible and offers `migrate-workspace`. Nothing is applied.
 
 ### For developers of the template
+
 - The root suite type-checks `.agents`, `system/scripts`, the tests at the top of `system/`, and `conftest.py`, plus a bare-tier check. The bare check covers the bare packages, the bare modules of venv packages and every bare skill's script; a bare skill's test is checked against the venv with its own `scripts/` on the search path.
 - A `sys.path` edit may only add one of `entry_points_testing.BARE_SEARCH_PATHS` (the bare packages' and stdlib-only libraries' directories), written as path arithmetic on `Path(__file__)`. The bare type check searches exactly that list, so what it resolves is what the runtime imports. publish-template's two `uv run --no-project` stubs and `update_banding.py`'s runtime import are named exceptions.
 - Each project's `test_no_type_errors` is unchanged.
@@ -231,6 +237,7 @@
   - (PR 3 adds) fixing ty errors in user scripts.
 
   The changelog entries link to it.
+
 - **Changelog** entries per touched project.
 
 ### PR 3 -- `gabriel/type-check-scripts` (template; base PR 2)
@@ -289,6 +296,7 @@
    7. Docs and the migration reference.
 
    Each step leaves the suite green.
+
 5. **PR 3**:
    - root `[tool.ty]` and the bare check (red with the current count);
    - fix the errors to green;

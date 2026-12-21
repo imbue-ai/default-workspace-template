@@ -3,6 +3,7 @@
 > **One unified design for the whole "edit live, finalize in background" lifecycle across artifacts — so skills, services, and the system interface all share a generic live half (interactive delivery) and a generic ratify half (crystallize / update / heal).**
 >
 > ### Live half (interactive delivery)
+>
 > * Shared `interactive-delivery.md` reference holds the generic 8-phase skeleton + cross-cutting principles (demonstrate-the-UX / elicit-the-architecture, default-and-declare, single-user, throwaway-until-confirmed, surfaces-one-at-a-time, business-terms, harden-in-background).
 > * `do-something-new` is a thin net-new **router**; the data flow lives in `fetch-process-show`; `build-web-service` has an interactive front-half (clarify → plan → throwaway mock → hard gate before any hardening).
 >

@@ -1,29 +1,26 @@
 {
-    "stop_hook": {
-        "enabled_when": "false",
-        "fetch_and_merge": false,
-        "base_branch": "main",
-        "additional_git_directories": [],
-        "reviewable_markdown_paths": [
-            ".agents/skills",
-            ".agents/shared"
-        ]
-    },
-    "autofix": {
-        "is_enabled": false,
-        "append_to_prompt": ""
-    },
-    "verify_architecture": {
-        "is_enabled": false
-    },
-    "verify_conversation": {
-        "is_enabled": false,
-        "include_tracked_sessions": true,
-        "include_current_session": true,
-        "include_all_agent_sessions": true,
-        "include_subagents": true
-    },
-    "ci": {
-        "is_enabled": false
-    }
+  "stop_hook": {
+    "enabled_when": "false",
+    "fetch_and_merge": false,
+    "base_branch": "main",
+    "additional_git_directories": [],
+    "reviewable_markdown_paths": [".agents/skills", ".agents/shared"]
+  },
+  "autofix": {
+    "is_enabled": false,
+    "append_to_prompt": ""
+  },
+  "verify_architecture": {
+    "is_enabled": false
+  },
+  "verify_conversation": {
+    "is_enabled": false,
+    "include_tracked_sessions": true,
+    "include_current_session": true,
+    "include_all_agent_sessions": true,
+    "include_subagents": true
+  },
+  "ci": {
+    "is_enabled": false
+  }
 }

@@ -21,31 +21,38 @@
 ## Changes
 
 **`.agents/skills/crystallize-task/SKILL.md`**
+
 - Add the principle paragraph near the top of the body.
 - Add a prose instruction before the "Step 3: Write the task file" section: the task file must describe invariants and state constraints, not enumerate subcommands, flow steps, or argparse surfaces.
 - Replace the freeform description in the task-file HEREDOC with a `## Preconditions and postconditions` section and a brief prompt for what goes there.
 
 **`.agents/skills/heal-skill/SKILL.md`**
+
 - Add the principle paragraph near the top of the body.
 - Replace the freeform "What went wrong" description block in the task-file HEREDOC with a `## What the fixed skill must do` section (keeping the incident pointer intact) — the main agent states the contract the healed skill must honor.
 - No prohibition text — heal targets an existing skill's surface, not a new one.
 
 **`.agents/skills/update-skill/SKILL.md`**
+
 - Add the principle paragraph near the top of the body.
 - Add a prose instruction before the "Step 3: Write the task file" section: same prohibition as crystallize-task.
 - Replace the freeform "What was missing" description block in the task-file HEREDOC with a `## What the updated skill must do` section.
 
 **`.agents/skills/crystallize-task/assets/worker-skills/crystallize-task-worker/SKILL.md`**
+
 - Add the principle paragraph near the top of the body.
 - Add a new bullet to the Stage 2 outline-fields list: *"Justification: for any subcommand or subflow in the planned flow, what invariant makes it separate vs. inlined?"*
 
 **`.agents/skills/crystallize-task/assets/worker-skills/update-skill-worker/SKILL.md`**
+
 - Add the principle paragraph near the top of the body.
 - Add the same justification bullet to the Stage 3 outline-fields list.
 
 **`.agents/skills/crystallize-task/assets/worker-skills/heal-skill-worker/SKILL.md`**
+
 - Add the principle paragraph near the top of the body.
 - Add one sentence to Stage 3 ("Apply the fix"): a heal is a minimal fix — if it is growing enough to feel like a redesign, stop and escalate to `update-skill`.
 
 **`.agents/skills/crystallize-task/assets/worker-skills/crystallize-task-worker/references/spec-summary.md`**
+
 - Add one line near the outline/scenario section noting the step-by-step flow should be as simple as the invariants allow.

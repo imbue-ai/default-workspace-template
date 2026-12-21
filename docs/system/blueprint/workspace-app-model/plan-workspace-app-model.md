@@ -25,23 +25,23 @@ Five principles decide every question below:
 
 Code and documentation use these names.
 
-| Term | Meaning | Retired alternatives |
-|---|---|---|
-| App | A supervisord program with a registered origin, a manifest, and an icon. The unit you install, stop, start, and share. | service, program |
-| Instance | Something an app owns, lists, and reports status for, with an app-scoped key and a current URL. Every app has at least one; an app that declares no instances has exactly one, the app itself. | session, resource, object, member |
-| Tab | The rendering of one instance in one client's layout. Not a model concept; dockview's panel is the implementation. | pane, panel |
-| View | A project, or Everything. A shared set of instance addresses plus each client's arrangement of them. | space, desktop |
-| Project | A named view with a color, a glyph, a tab set, and shortcuts. | |
-| Everything | The unfiltered view whose tab set is every instance of every app. Not a project. | |
-| Layout | One client's arrangement of one view: which of its instances are docked and where. | arrangement |
-| Client | One connected browser context, identified by a stored id, with a device kind. | viewer, device |
-| Shortcut | A per-project rail entry `(app, action)` in focus or new mode. | pin, launcher tile |
-| Action | A way to open an app that the app declares in its manifest, such as `new`. | |
-| Address | `app:<name>` or `app:<name>?instance=<key>`, the one way to name an instance. | ref |
-| Shell | The system interface: window manager plus app management. Its registered app name is `system_interface`. | chrome, desktop |
-| Status | One of `working`, `idle`, `attention`, `stopped`, `error`, reported per instance by its app. | activity state, liveness |
-| Manifest | `app.toml` beside an app's code: its static declarations. | |
-| Registry | `data/.state/apps.toml`: the runtime record of registered apps, written by `forward_port.py`. | |
+| Term       | Meaning                                                                                                                                                                                        | Retired alternatives              |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| App        | A supervisord program with a registered origin, a manifest, and an icon. The unit you install, stop, start, and share.                                                                         | service, program                  |
+| Instance   | Something an app owns, lists, and reports status for, with an app-scoped key and a current URL. Every app has at least one; an app that declares no instances has exactly one, the app itself. | session, resource, object, member |
+| Tab        | The rendering of one instance in one client's layout. Not a model concept; dockview's panel is the implementation.                                                                             | pane, panel                       |
+| View       | A project, or Everything. A shared set of instance addresses plus each client's arrangement of them.                                                                                           | space, desktop                    |
+| Project    | A named view with a color, a glyph, a tab set, and shortcuts.                                                                                                                                  |                                   |
+| Everything | The unfiltered view whose tab set is every instance of every app. Not a project.                                                                                                               |                                   |
+| Layout     | One client's arrangement of one view: which of its instances are docked and where.                                                                                                             | arrangement                       |
+| Client     | One connected browser context, identified by a stored id, with a device kind.                                                                                                                  | viewer, device                    |
+| Shortcut   | A per-project rail entry `(app, action)` in focus or new mode.                                                                                                                                 | pin, launcher tile                |
+| Action     | A way to open an app that the app declares in its manifest, such as `new`.                                                                                                                     |                                   |
+| Address    | `app:<name>` or `app:<name>?instance=<key>`, the one way to name an instance.                                                                                                                  | ref                               |
+| Shell      | The system interface: window manager plus app management. Its registered app name is `system_interface`.                                                                                       | chrome, desktop                   |
+| Status     | One of `working`, `idle`, `attention`, `stopped`, `error`, reported per instance by its app.                                                                                                   | activity state, liveness          |
+| Manifest   | `app.toml` beside an app's code: its static declarations.                                                                                                                                      |                                   |
+| Registry   | `data/.state/apps.toml`: the runtime record of registered apps, written by `forward_port.py`.                                                                                                  |                                   |
 
 Terms retired outright: member, backgrounded, object, kind, chat-terminal, pending tab, and the launcher-versus-rail distinction between "open new" and shortcuts.
 An instance in a project's tab set that a client has not docked is described in exactly those words; it has no name of its own.
@@ -93,18 +93,18 @@ Everything is a view like any other for arrangement purposes; its tab set is der
 
 ### 3.4 Ownership
 
-| Fact or verb | Owner |
-|---|---|
-| Which apps exist, their display name, icon, actions, criticality, priority | Manifest, mirrored into the registry |
-| Whether an app is running; Stop, Start, and Quit | Shell, via supervisord |
-| Which instances exist, their URL, title, status, last-active | App |
-| Create, Delete, Rename an instance | App |
-| Where an instance's page currently is | App; the page reports it to the shell, which relays it to the app with the tab's key |
-| Project names, colors, glyphs, tab sets, shortcuts | Shell, shared |
-| Add to project, Remove from project | Shell, shared |
-| Arrangement, docked set, last-focused per tab, active view | Shell, per client |
-| Close (undock) a tab | Shell, per client |
-| Workspace-level facts minds needs (service discovery events, share materials) | Mind, through its own contract with the workspace, which this model does not touch |
+| Fact or verb                                                                  | Owner                                                                                |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Which apps exist, their display name, icon, actions, criticality, priority    | Manifest, mirrored into the registry                                                 |
+| Whether an app is running; Stop, Start, and Quit                              | Shell, via supervisord                                                               |
+| Which instances exist, their URL, title, status, last-active                  | App                                                                                  |
+| Create, Delete, Rename an instance                                            | App                                                                                  |
+| Where an instance's page currently is                                         | App; the page reports it to the shell, which relays it to the app with the tab's key |
+| Project names, colors, glyphs, tab sets, shortcuts                            | Shell, shared                                                                        |
+| Add to project, Remove from project                                           | Shell, shared                                                                        |
+| Arrangement, docked set, last-focused per tab, active view                    | Shell, per client                                                                    |
+| Close (undock) a tab                                                          | Shell, per client                                                                    |
+| Workspace-level facts minds needs (service discovery events, share materials) | Mind, through its own contract with the workspace, which this model does not touch   |
 
 ### 3.5 Invariants
 
@@ -159,13 +159,13 @@ The shell's services event writer, which writes the `service_registered` and `se
 
 An app with `instances = true` serves these routes, which only the shell calls, over loopback, at the registry's `instances_url` (the app URL unless the manifest says otherwise):
 
-| Route | Meaning |
-|---|---|
-| `GET /_instances` | `{"instances": [{"key", "url", "title", "status", "lifetime", "last_active", "renameable"}]}`; `url` is a path under the app origin, optionally carrying `{tab}` |
-| `POST /_instances` | Create one. Body `{"action": "<id>", "params": {}}`. Returns `{"key", "url"}`. |
-| `DELETE /_instances/<key>` | Destroy the instance and whatever it owns. Idempotent. |
-| `POST /_instances/<key>/rename` | Body `{"title"}`. 400 when the app does not support renaming. |
-| `POST /_instances/<key>/location` | Body `{"path"}`. The shell relays a page's location report (5.2) here; the app records it as the instance's current URL. |
+| Route                             | Meaning                                                                                                                                                          |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /_instances`                 | `{"instances": [{"key", "url", "title", "status", "lifetime", "last_active", "renameable"}]}`; `url` is a path under the app origin, optionally carrying `{tab}` |
+| `POST /_instances`                | Create one. Body `{"action": "<id>", "params": {}}`. Returns `{"key", "url"}`.                                                                                   |
+| `DELETE /_instances/<key>`        | Destroy the instance and whatever it owns. Idempotent.                                                                                                           |
+| `POST /_instances/<key>/rename`   | Body `{"title"}`. 400 when the app does not support renaming.                                                                                                    |
+| `POST /_instances/<key>/location` | Body `{"path"}`. The shell relays a page's location report (5.2) here; the app records it as the instance's current URL.                                         |
 
 The API may live on a different port from the app's pages because a wrapped third-party server cannot serve it: the files app runs dufs at the app URL and a small sidecar at `instances_url`.
 Nothing is proxied and no path is rewritten.
@@ -191,19 +191,19 @@ Unknown types are ignored, shipped types never change meaning, and evolution is 
 
 Shell to app:
 
-| Type | Payload | Meaning |
-|---|---|---|
-| `shell:handshake` | `{clientId, deviceKind, viewId, address, tabId}` | Sent on every load of the frame. `address` is the tab's address, so a page that wants to know which instance it is can read it. |
-| `shell:shown` / `shell:hidden` | `{}` | The tab became visible or stopped being visible in this client. Chat feeds its memory-shedding engine from this; the minimum terminal size across viewers (deferred, section 11) is what would read it next. |
-| `shell:close-request` | `{}` | The close chord fired while this tab was active. |
+| Type                           | Payload                                          | Meaning                                                                                                                                                                                                      |
+| ------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `shell:handshake`              | `{clientId, deviceKind, viewId, address, tabId}` | Sent on every load of the frame. `address` is the tab's address, so a page that wants to know which instance it is can read it.                                                                              |
+| `shell:shown` / `shell:hidden` | `{}`                                             | The tab became visible or stopped being visible in this client. Chat feeds its memory-shedding engine from this; the minimum terminal size across viewers (deferred, section 11) is what would read it next. |
+| `shell:close-request`          | `{}`                                             | The close chord fired while this tab was active.                                                                                                                                                             |
 
 App to shell:
 
-| Type | Payload | Meaning |
-|---|---|---|
-| `shell:focused` | `{}` | The page received focus; the shell activates its tab. Cross-origin frames hide clicks from the shell, which is why this exists. |
-| `shell:location` | `{path}` | The page reports where it is. The shell resolves the posting frame to its tab, and relays the path to the owning app's location route (5.1) with the tab's key. The page never needs to know its key. |
-| `shell:open` | `{address}` | Dock an instance of this app beside this tab, focusing it if the client already shows it. The address must name this app. |
+| Type             | Payload     | Meaning                                                                                                                                                                                               |
+| ---------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shell:focused`  | `{}`        | The page received focus; the shell activates its tab. Cross-origin frames hide clicks from the shell, which is why this exists.                                                                       |
+| `shell:location` | `{path}`    | The page reports where it is. The shell resolves the posting frame to its tab, and relays the path to the owning app's location route (5.1) with the tab's key. The page never needs to know its key. |
+| `shell:open`     | `{address}` | Dock an instance of this app beside this tab, focusing it if the client already shows it. The address must name this app.                                                                             |
 
 Every tab is an instance, so there is no bind step: a page that needs a tab before its backing thing exists has its app create an instance for it first (see the chat app's new-chat flow, 7.4).
 The location report is the one message the shell forwards rather than consumes, and it is what lets a wrapped third-party page such as dufs take part with a one-line beacon and no knowledge of the instance model.
@@ -377,23 +377,23 @@ One script, `system/scripts/migrate_workspace_layouts.py`, runs once per workspa
 It is deterministic, and never destructive: the old files are untouched, an output that already exists is kept, and the two app stores only ever gain records.
 The exact rules are in [phase_09_migration.md](phase_09_migration.md):
 
-| Old | New |
-|---|---|
-| `chat:<agent-id>` | `app:chat?instance=<agent-id>` |
-| `terminal:<name>` | `app:terminal?instance=<name>` |
-| `service:browser?session=<name>` | `app:browser?instance=<name>` |
-| `service:files?instance=<key>` | `app:files?instance=<key>`, with the key and its saved path imported into the files app's store |
-| `service:<name>` (an app pin) | an `(app, open)` shortcut on that project for a single-instance app, the app's default action for one with instances |
-| `service:<name>` panel of another app | `app:<name>` |
-| `url:<hash>` panels | dropped; a URL opens as a browser instance |
-| `subagent:<session-id>` panels | dropped; the chat app lists subagents as instances when their parent's transcript is read |
-| the registry's last-active project id | dropped; the active view lives on each client's record, and a first-visiting client lands on the first project |
-| `unpinned_shortcuts` and `shortcut_overrides` | the project's `shortcuts` list |
-| `projects/<id>.json` and `<id>.mobile.json` | `layouts/<id>/seed.desktop.json` and `seed.mobile.json` |
-| `member_last_used.json` | `lastFocusedMs` in the matching seed panels' params |
-| every terminal found | a record in the terminal app's store, so the terminal is listed before its tmux session exists again and its tabs survive the first observation |
-| `member_titles.json` | terminal titles become the terminal record's title; the rest are dropped, since chats already carry theirs |
-| `member_locations.json` | imported into the files app's store |
+| Old                                           | New                                                                                                                                             |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chat:<agent-id>`                             | `app:chat?instance=<agent-id>`                                                                                                                  |
+| `terminal:<name>`                             | `app:terminal?instance=<name>`                                                                                                                  |
+| `service:browser?session=<name>`              | `app:browser?instance=<name>`                                                                                                                   |
+| `service:files?instance=<key>`                | `app:files?instance=<key>`, with the key and its saved path imported into the files app's store                                                 |
+| `service:<name>` (an app pin)                 | an `(app, open)` shortcut on that project for a single-instance app, the app's default action for one with instances                            |
+| `service:<name>` panel of another app         | `app:<name>`                                                                                                                                    |
+| `url:<hash>` panels                           | dropped; a URL opens as a browser instance                                                                                                      |
+| `subagent:<session-id>` panels                | dropped; the chat app lists subagents as instances when their parent's transcript is read                                                       |
+| the registry's last-active project id         | dropped; the active view lives on each client's record, and a first-visiting client lands on the first project                                  |
+| `unpinned_shortcuts` and `shortcut_overrides` | the project's `shortcuts` list                                                                                                                  |
+| `projects/<id>.json` and `<id>.mobile.json`   | `layouts/<id>/seed.desktop.json` and `seed.mobile.json`                                                                                         |
+| `member_last_used.json`                       | `lastFocusedMs` in the matching seed panels' params                                                                                             |
+| every terminal found                          | a record in the terminal app's store, so the terminal is listed before its tmux session exists again and its tabs survive the first observation |
+| `member_titles.json`                          | terminal titles become the terminal record's title; the rest are dropped, since chats already carry theirs                                      |
+| `member_locations.json`                       | imported into the files app's store                                                                                                             |
 
 The old files are left in place and ignored (their deletion is deferred, section 11).
 

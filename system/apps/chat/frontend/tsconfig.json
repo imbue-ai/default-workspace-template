@@ -1,8 +1,4 @@
 {
   "extends": "../../../tsconfig.base.json",
-  "include": [
-    "src",
-    "../../../libs/workspace_ui/src",
-    "../../../libs/workspace_voice/src"
-  ]
+  "include": ["src", "../../../libs/workspace_ui/src", "../../../libs/workspace_voice/src"]
 }

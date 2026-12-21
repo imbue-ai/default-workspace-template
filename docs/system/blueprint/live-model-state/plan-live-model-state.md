@@ -210,9 +210,10 @@ Reality (was open item 3): the patch source is the external repo
 `github.com/minhtrinh-imbue/codex-in-minds`. Its prebuilt per-arch binaries are
 installed OVER the npm-vendored codex at Docker IMAGE BUILD only
 (`system/scripts/setup_system.sh:246-275`; pinned `CODEX_PATCH_RELEASE=v0.146.0`
+
 + per-arch sha256s at :256-257; nothing reinstalls at boot). The codex process
-does have `MNGR_AGENT_STATE_DIR` (agent env file is sourced into the pane before
-launch -- verified).
+  does have `MNGR_AGENT_STATE_DIR` (agent env file is sourced into the pane before
+  launch -- verified).
 
 Plan (AS IMPLEMENTED -- one deliberate deviation):
 

@@ -23,5 +23,5 @@ mode = "tokens"
 # A preview serves the page on a free port. The app keeps nothing under data/.apps/, so there is nothing to copy.
 [preview]
 command = ["style-guide-app"]
-env = {STYLE_GUIDE_APP_PORT = "{port:main}", STYLE_GUIDE_APP_HOST = "{host}"}
+env = { STYLE_GUIDE_APP_PORT = "{port:main}", STYLE_GUIDE_APP_HOST = "{host}" }
 health_path = "/api/health"

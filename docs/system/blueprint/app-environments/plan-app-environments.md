@@ -109,6 +109,7 @@
   - `fresh_target()`, `switch_link()` and `remove_target()` support the apply's swap.
   - `check_same_filesystem()` compares the device numbers of the venv root and the cache, and warns on stderr.
   - It has a CLI (`ensure`, `sweep`, `fresh`, `switch`). Subprocess calls go through an injectable runner for tests.
+
 - **`.agents/skills/update-self/python/update_self_skill/venv_links.py`:** a byte-identical mirror, added to `system/scripts/update_self_mirrors_sync_test.py`.
 - **`.mngr/settings.toml`:**
   - the bootstrap window becomes `python3 system/scripts/workspace_bare_scripts/venv_links.py ensure . ; uv sync --all-packages --frozen; exec .venv/bin/bootstrap`;
@@ -182,8 +183,9 @@
    - Add the apply's fresh-target swap and conversion, the sweep and the warning.
    - Add the blueprint and docs.
    - Merge the branch into #920 and point #920's base at it.
-   
+
    Result: every venv is hardlinked, and nothing else changes.
+
 3. **User packages standalone (#920):**
    - explicit `members`;
    - `user_packages.py` and the standalone test;
@@ -193,8 +195,9 @@
    - launch rules;
    - worker and build syncs;
    - agent docs.
-   
+
    Result: new user packages are standalone. Old-layout ones fail the standalone test.
+
 4. **Migration (#920):**
    - the migration script (dry run, `CLEANUP:`);
    - the migration reference sections;
@@ -202,8 +205,9 @@
    - `migrate-workspace`;
    - the template skills' lines;
    - the fix-after-apply rule and results guidance.
-   
+
    Result: an existing workspace converges in one update.
+
 5. **Docs and live run (#920):** the contract and plan rewrites and the apps README; the live run and its measurements; the PR descriptions rewritten.
 
 ## Testing strategy
@@ -247,15 +251,18 @@
 There is one combined live run at #920's tip. The venv-relocation PR has no live run of its own: its conversion and rollback steps are exercised inside the combined run. There is no read-only survey of real workspaces before the release.
 
 **Setup:** a fresh dev slice baked at `minds-v0.9.4` (old layout), seeded with:
+
 - a working user app, user service and user lib;
 - an app that imports a package it never declared;
 - an app that gets `imbue-common` only through `app-schema`.
 
 **Steps:**
+
 1. Run the migration dry run on the seeded workspace.
 2. Start the update to #920's tip the way a user does (the lead and its worker), so the stack's migrations and ours apply together. Hand-driving the apply is only a fallback for isolating a failure.
 
 **After the update, check:**
+
 - every user package is standalone, on the versions it had before;
 - every program is RUNNING;
 - the undeclared import was declared by the worker;
@@ -266,11 +273,13 @@ There is one combined live run at #920's tip. The venv-relocation PR has no live
 - every `.venv` is a link whose files are hardlinked from the cache.
 
 **Then:**
+
 - run `rollback-last`, and check the workspace comes up healthy on the previous release with linked venvs;
 - adopt one old-layout catalog template that has a Python app, and check the adopting agent converts it with the script;
 - on a fresh local Lima workspace at #920's tip, check that links are created, files are hardlinked into the cache subvolume, and the warning is silent.
 
 **Measurements:**
+
 - disk per venv, before and after;
 - time to RUNNING for the seeded user programs during the update's restart;
 - the apply's root venv step, before (an in-place sync behind a snapshot copy) and after (a fresh hardlinked target);

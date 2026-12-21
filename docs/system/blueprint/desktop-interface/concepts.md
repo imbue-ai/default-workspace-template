@@ -19,23 +19,23 @@ Windows are positioned boxes that a separate live-page layer mirrors; they are n
 
 ## 2. The concepts
 
-| Concept | Was | One line | Owner | Alternatives considered |
-|---|---|---|---|---|
-| Desktop | project, view | A named collection of windows with a wallpaper | Shell, shared | space, screen, room |
-| Window | tab, panel, instance | One app page: an app, a path under its origin, and a title; exists on exactly one desktop | Desktop, shared | pane, frame, card |
-| Placement | layout entry | Where one client keeps one window: frame, state, minimized, and its place in that client's stack | Shell, per client | geometry, arrangement |
-| Layout | layout | One client's ordered placements for one desktop | Shell, per client | arrangement |
-| Backdrop | -- | The area of a desktop behind its windows: the wallpaper and the shortcut grid | Rendering of a desktop | surface, canvas, stage |
-| Wallpaper | -- | The image a desktop's backdrop shows | Desktop, shared | background |
-| Shortcut | shortcut (rail row) | An entry on the backdrop that runs an app action, in one grid cell | A person's list, shared | icon (its rendering), pin, tile |
-| Launch path | action, instance create | A path under an app's origin that an app declares as a way to start something, with a label and optional parameters | Manifest | action, entry point |
-| Title bar | tab header | A window's top strip: icon, title, window menu, and the window controls | Window | header, chrome |
-| Taskbar | -- (the old "dock" was dockview) | The bar along the bottom: the launcher field, one entry per window, the system tray | Rendered, not stored | dock, panel, shelf |
-| Launcher | New Tab page, start menu | The text field at the taskbar's left and the menu it opens | Client, transient | start menu, spotlight |
-| System tray | -- | The taskbar's right end, a row of tray widgets | Taskbar | status area |
-| Tray widget | -- | One self-contained thing in the tray; V1 ships Desktops | Taskbar | applet, indicator |
-| Theme | design system tokens | A whole look: a folder of style files, assets, and a manifest, written to the tokens, parts, and chrome slots of the theme contract | A folder under `system/themes/` or `themes/`; the choices in `desktop_themes.json` | skin |
-| Phone layout, touch mode | device kind `mobile` | Two render policies, from the viewport's size and from pointer type | Derived at render time | mobile mode |
+| Concept                  | Was                              | One line                                                                                                                            | Owner                                                                              | Alternatives considered         |
+| ------------------------ | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------- |
+| Desktop                  | project, view                    | A named collection of windows with a wallpaper                                                                                      | Shell, shared                                                                      | space, screen, room             |
+| Window                   | tab, panel, instance             | One app page: an app, a path under its origin, and a title; exists on exactly one desktop                                           | Desktop, shared                                                                    | pane, frame, card               |
+| Placement                | layout entry                     | Where one client keeps one window: frame, state, minimized, and its place in that client's stack                                    | Shell, per client                                                                  | geometry, arrangement           |
+| Layout                   | layout                           | One client's ordered placements for one desktop                                                                                     | Shell, per client                                                                  | arrangement                     |
+| Backdrop                 | --                               | The area of a desktop behind its windows: the wallpaper and the shortcut grid                                                       | Rendering of a desktop                                                             | surface, canvas, stage          |
+| Wallpaper                | --                               | The image a desktop's backdrop shows                                                                                                | Desktop, shared                                                                    | background                      |
+| Shortcut                 | shortcut (rail row)              | An entry on the backdrop that runs an app action, in one grid cell                                                                  | A person's list, shared                                                            | icon (its rendering), pin, tile |
+| Launch path              | action, instance create          | A path under an app's origin that an app declares as a way to start something, with a label and optional parameters                 | Manifest                                                                           | action, entry point             |
+| Title bar                | tab header                       | A window's top strip: icon, title, window menu, and the window controls                                                             | Window                                                                             | header, chrome                  |
+| Taskbar                  | -- (the old "dock" was dockview) | The bar along the bottom: the launcher field, one entry per window, the system tray                                                 | Rendered, not stored                                                               | dock, panel, shelf              |
+| Launcher                 | New Tab page, start menu         | The text field at the taskbar's left and the menu it opens                                                                          | Client, transient                                                                  | start menu, spotlight           |
+| System tray              | --                               | The taskbar's right end, a row of tray widgets                                                                                      | Taskbar                                                                            | status area                     |
+| Tray widget              | --                               | One self-contained thing in the tray; V1 ships Desktops                                                                             | Taskbar                                                                            | applet, indicator               |
+| Theme                    | design system tokens             | A whole look: a folder of style files, assets, and a manifest, written to the tokens, parts, and chrome slots of the theme contract | A folder under `system/themes/` or `themes/`; the choices in `desktop_themes.json` | skin                            |
+| Phone layout, touch mode | device kind `mobile`             | Two render policies, from the viewport's size and from pointer type                                                                 | Derived at render time                                                             | mobile mode                     |
 
 The sections below define each one.
 
@@ -194,15 +194,15 @@ flowchart TB
     Window -->|mirrored by| Page
 ```
 
-| Fact or verb | Owner |
-|---|---|
+| Fact or verb                                                                                         | Owner                                                        |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | Which apps exist, their display name, icon, launch paths; whether an app runs; Stop, Start, and Quit | Manifest and registry; the shell via supervisord (unchanged) |
-| What is inside an app: its chats, sessions, folders, their names and status | The app, in its own pages (new) |
-| Desktops: name, owner, wallpaper, windows, and their order | Shell, shared |
-| Shortcuts and their cells, one list per person | Shell, shared |
-| Open and close a window; a window's path and title | Shell, shared; the page reports path and title |
-| Frame, state, minimized, stacking order; the active desktop | Shell, per client |
-| Which taskbar entries show, which tray widgets exist | Derived in the browser from the layout and the inventory |
+| What is inside an app: its chats, sessions, folders, their names and status                          | The app, in its own pages (new)                              |
+| Desktops: name, owner, wallpaper, windows, and their order                                           | Shell, shared                                                |
+| Shortcuts and their cells, one list per person                                                       | Shell, shared                                                |
+| Open and close a window; a window's path and title                                                   | Shell, shared; the page reports path and title               |
+| Frame, state, minimized, stacking order; the active desktop                                          | Shell, per client                                            |
+| Which taskbar entries show, which tray widgets exist                                                 | Derived in the browser from the layout and the inventory     |
 
 ## 4. Verbs
 

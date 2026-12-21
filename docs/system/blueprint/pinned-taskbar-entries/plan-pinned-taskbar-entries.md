@@ -24,18 +24,18 @@ The avatar's knowledge of agents therefore comes from reading a file mngr writes
 
 ## 2. Glossary
 
-| Term | Meaning |
-|---|---|
-| Pin | An app's manifest declaration that it has a pinned entry: the path its pinned window opens, the entry's style, its location scope, and its default mode |
-| Pinned window | The one window of a pinned app on a given desktop; shared, permanent, never closed |
-| Pinned entry | The taskbar entry of a pinned window; present on every desktop because the window is |
-| Entry mode | Where one client shows the pinned app's creature (the avatar): in the taskbar's tray, or floating; per client. The window's own bar entry stays whatever the mode |
-| Entry style | How one client draws a pinned entry: `plain` (icon and title) or the style the pin declares (`avatar`); per client |
-| Location scope | Whether a window's path and title are followed by every client (`linked`, the V1 rule) or kept by each client for itself (`independent`) |
-| Home path | The path a pin declares; the shared path of an independent pinned window, and where a client with no path of its own opens it |
-| Avatar | The `avatar` entry style: a creature drawn from a design, wearing a mood |
-| Design | One SVG drawing of the avatar on a 100 by 100 grid, animated by mood; seven ship, more can be registered |
-| Mood | What the avatar's image expresses: `working` or `idle` |
+| Term           | Meaning                                                                                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pin            | An app's manifest declaration that it has a pinned entry: the path its pinned window opens, the entry's style, its location scope, and its default mode           |
+| Pinned window  | The one window of a pinned app on a given desktop; shared, permanent, never closed                                                                                |
+| Pinned entry   | The taskbar entry of a pinned window; present on every desktop because the window is                                                                              |
+| Entry mode     | Where one client shows the pinned app's creature (the avatar): in the taskbar's tray, or floating; per client. The window's own bar entry stays whatever the mode |
+| Entry style    | How one client draws a pinned entry: `plain` (icon and title) or the style the pin declares (`avatar`); per client                                                |
+| Location scope | Whether a window's path and title are followed by every client (`linked`, the V1 rule) or kept by each client for itself (`independent`)                          |
+| Home path      | The path a pin declares; the shared path of an independent pinned window, and where a client with no path of its own opens it                                     |
+| Avatar         | The `avatar` entry style: a creature drawn from a design, wearing a mood                                                                                          |
+| Design         | One SVG drawing of the avatar on a 100 by 100 grid, animated by mood; seven ship, more can be registered                                                          |
+| Mood           | What the avatar's image expresses: `working` or `idle`                                                                                                            |
 
 Every desktop is shared (desktop-interface concepts.md, decision 13); a window's location scope is about whose path the window follows, and says nothing about who may open or close windows on a desktop.
 
@@ -50,12 +50,12 @@ The pinned window's bar entry is an ordinary-looking plain entry like every othe
 
 The table:
 
-| Field | Type | Required | Default | Rule |
-|---|---|---|---|---|
-| `path` | string | yes | | The home path: a path under the app's origin obeying the launch-path rule (one leading slash, no query string, path characters only). It must be a page that is safe to open any number of times, since the pinned window is created at it without a launch path |
-| `style` | string | no | `plain` | `plain` or `avatar`; the entry styles the shell ships |
-| `scope` | string | no | `linked` | `linked` or `independent`; the location scope of the pinned window |
-| `default_mode` | string | no | `bar` | `bar` or `floating`; the entry mode a client that has chosen none renders |
+| Field          | Type   | Required | Default  | Rule                                                                                                                                                                                                                                                             |
+| -------------- | ------ | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`         | string | yes      |          | The home path: a path under the app's origin obeying the launch-path rule (one leading slash, no query string, path characters only). It must be a page that is safe to open any number of times, since the pinned window is created at it without a launch path |
+| `style`        | string | no       | `plain`  | `plain` or `avatar`; the entry styles the shell ships                                                                                                                                                                                                            |
+| `scope`        | string | no       | `linked` | `linked` or `independent`; the location scope of the pinned window                                                                                                                                                                                               |
+| `default_mode` | string | no       | `bar`    | `bar` or `floating`; the entry mode a client that has chosen none renders                                                                                                                                                                                        |
 
 The chat's manifest declares `path = "/"`, `style = "avatar"`, `scope = "independent"`, `default_mode = "floating"`: the avatar floats until a client moves it to the taskbar's tray (section 8); a client that already chose a mode keeps it.
 
@@ -130,17 +130,17 @@ There is no badge dot and no third image state in this version.
 
 ### 3.6 Ownership
 
-| Fact or verb | Owner |
-|---|---|
-| Whether an app is pinned; its home path, style, scope, default mode | The app's manifest, through the registry |
-| The pinned window on each desktop: its id and existence | Shell, shared, reconciled on read |
-| A linked window's path and title | Shell, shared (V1) |
-| An independent window's path and title | Shell, per client |
-| A pinned window's frame, state, minimized flag, stack position | Shell, per client (a V1 placement) |
-| A pinned entry's mode, style, floating position, and `is_window_shown` | Shell, per client, on the client record |
-| The avatar designs and the workspace's selected design | Shell, shared |
-| The mood | Derived in the shell from mngr's observe events; never stored |
-| Which windows have a pinned entry, and where each is drawn | Derived in the browser |
+| Fact or verb                                                           | Owner                                                         |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Whether an app is pinned; its home path, style, scope, default mode    | The app's manifest, through the registry                      |
+| The pinned window on each desktop: its id and existence                | Shell, shared, reconciled on read                             |
+| A linked window's path and title                                       | Shell, shared (V1)                                            |
+| An independent window's path and title                                 | Shell, per client                                             |
+| A pinned window's frame, state, minimized flag, stack position         | Shell, per client (a V1 placement)                            |
+| A pinned entry's mode, style, floating position, and `is_window_shown` | Shell, per client, on the client record                       |
+| The avatar designs and the workspace's selected design                 | Shell, shared                                                 |
+| The mood                                                               | Derived in the shell from mngr's observe events; never stored |
+| Which windows have a pinned entry, and where each is drawn             | Derived in the browser                                        |
 
 ### 3.7 Invariants
 
@@ -286,26 +286,26 @@ The `app` object of the inventory and of `apps_updated` carries `pin` (the table
 
 New or changed routes:
 
-| Route | Change |
-|---|---|
-| `POST /api/desktops/<id>/windows/<window>/close` | `409` for a pinned window |
-| `POST /api/desktops/<id>/windows/<window>/location` | body gains `client_id`; for an independent window the report is stored per client and the answer's `path` and `title` are the client's |
-| `GET /api/placements/<desktop>?client=` | the layout answer gains `window_paths`, the client's stored `{path, title}` by window id for the desktop's independent windows; the save body carries no such field |
-| `GET /api/desktops` and every `desktops_updated` | each window gains `client_paths`, every client's stored path for an independent window by client id (`{}` for a linked one), so the agent listing and the window-bound-resource sweeps see what each client shows |
-| `POST /api/clients/<client>/entries/<app>` | new: `{mode, style, position, is_window_shown}`; answers the client record |
-| `GET /api/avatars` | new: `{designs: [{id, label, source_path}], selected, default}` |
-| `POST /api/avatars` | new, loopback only: register a design |
-| `GET /api/avatars/<id>/image.svg?mood=&preview=` | new: the rendered image |
-| `GET /api/avatars/<id>/source.svg` | new: the original |
-| `POST /api/avatar-selection` | new: `{design}`; writes the selection and broadcasts |
+| Route                                               | Change                                                                                                                                                                                                            |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/desktops/<id>/windows/<window>/close`    | `409` for a pinned window                                                                                                                                                                                         |
+| `POST /api/desktops/<id>/windows/<window>/location` | body gains `client_id`; for an independent window the report is stored per client and the answer's `path` and `title` are the client's                                                                            |
+| `GET /api/placements/<desktop>?client=`             | the layout answer gains `window_paths`, the client's stored `{path, title}` by window id for the desktop's independent windows; the save body carries no such field                                               |
+| `GET /api/desktops` and every `desktops_updated`    | each window gains `client_paths`, every client's stored path for an independent window by client id (`{}` for a linked one), so the agent listing and the window-bound-resource sweeps see what each client shows |
+| `POST /api/clients/<client>/entries/<app>`          | new: `{mode, style, position, is_window_shown}`; answers the client record                                                                                                                                        |
+| `GET /api/avatars`                                  | new: `{designs: [{id, label, source_path}], selected, default}`                                                                                                                                                   |
+| `POST /api/avatars`                                 | new, loopback only: register a design                                                                                                                                                                             |
+| `GET /api/avatars/<id>/image.svg?mood=&preview=`    | new: the rendered image                                                                                                                                                                                           |
+| `GET /api/avatars/<id>/source.svg`                  | new: the original                                                                                                                                                                                                 |
+| `POST /api/avatar-selection`                        | new: `{design}`; writes the selection and broadcasts                                                                                                                                                              |
 
 New socket messages, all to every window unless said:
 
-| Type | Payload | When |
-|---|---|---|
-| `avatar_status` | `{mood, is_stale}` | on connect, and when either changes |
-| `avatar_selection_changed` | `{design}` | after the selection is written |
-| `client_entries_changed` | `{client_id, entries}` | to that client's windows, after its presentation is written |
+| Type                       | Payload                | When                                                        |
+| -------------------------- | ---------------------- | ----------------------------------------------------------- |
+| `avatar_status`            | `{mood, is_stale}`     | on connect, and when either changes                         |
+| `avatar_selection_changed` | `{design}`             | after the selection is written                              |
+| `client_entries_changed`   | `{client_id, entries}` | to that client's windows, after its presentation is written |
 
 A stored window path is announced with the existing `placements_updated` for that client and desktop, carrying a save id the shell minted, so the client's other windows refetch the layout and take the new path with it.
 The layout file's own stamp is untouched by that write, so a browser save in flight is not made stale.
@@ -371,13 +371,13 @@ scope = "independent"
 
 ### 7.5 Selectors shared with tests
 
-| Attribute | On |
-|---|---|
+| Attribute                                                      | On                                                                                                                                     |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `data-pinned-entry="<app>"`, `data-entry-mode="bar\|floating"` | each pinned entry: the bar entry (always mode `bar`) and the floating creature, which alone carries `data-entry-style="plain\|avatar"` |
-| `data-floating-entries` | the floating layer |
-| `data-mood="working\|idle"`, `data-stale="true\|false"` | each avatar image's button |
-| `data-avatar-chooser`, `data-avatar-design="<id>"` | the chooser and its cells |
-| `data-menu-item="float\|move-to-taskbar\|change-avatar"` | the menu rows |
+| `data-floating-entries`                                        | the floating layer                                                                                                                     |
+| `data-mood="working\|idle"`, `data-stale="true\|false"`        | each avatar image's button                                                                                                             |
+| `data-avatar-chooser`, `data-avatar-design="<id>"`             | the chooser and its cells                                                                                                              |
+| `data-menu-item="float\|move-to-taskbar\|change-avatar"`       | the menu rows                                                                                                                          |
 
 ### 7.6 Theme tokens
 

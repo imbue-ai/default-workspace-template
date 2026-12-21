@@ -1,0 +1,11 @@
+# Bulk formatting commits, skipped by `git blame` (GitHub reads this file; locally run
+# `git config blame.ignoreRevsFile .git-blame-ignore-revs`).
+
+# Format every file tidy owns
+12ed08a84d6d24768801efff26923ec4b365c0e6
+
+# Format the files main changed since the last merge
+9b4356903dcb4f9c7e938471688ffab3908456b3
+
+# Format the files main changed since the last merge
+af5338994188f166fb83511584fea50c203c2999

@@ -20,7 +20,7 @@ mode = "new"
 id = "new"
 label = "Files"
 path = "/home/user/workspace/"
-params = [{name = "path", label = "Path", required = false}]
+params = [{ name = "path", label = "Path", required = false }]
 
 # The keystrokes a person may re-bind in the Keyboard shortcuts dialog (the user-profile-state spec in the mngr
 # repository, section 10). The Cmd/Ctrl pairs declare both so either platform's habit works out of the box. The

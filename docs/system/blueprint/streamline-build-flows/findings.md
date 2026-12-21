@@ -36,29 +36,29 @@ user content.
 Share of stops by what the user did next. "Needed" is how many replies
 carried something the agent could not have defaulted.
 
-| Gate | Stops | Chats | Bare go-ahead | Approval plus info | Answered questions | Asked for changes | Something else | Pushback or confusion | Never replied | Needed |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Plan approval | 234 | 152 | 26% | 28% | 16% | 10% | 11% | 3% | 5% | 22 |
-| Clarifying questions | 168 | 114 | 3% | 3% | 52% | 2% | 14% | 6% | 20% | 48 |
-| Data sample confirmation | 80 | 57 | 21% | 34% | 10% | 12% | 6% | 12% | 2% | 1 |
-| Sketch confirmation | 409 | 178 | 13% | 10% | 2% | 52% | 10% | 4% | 9% | n/a |
-| Working-app confirmation | 249 | 123 | 6% | 7% | 2% | 45% | 16% | 8% | 16% | n/a |
-| Next piece | 88 | 53 | 12% | 10% | 8% | 14% | 39% | 6% | 11% | 0 |
-| Cost approval | 21 | 13 | 29% | 0% | 5% | 14% | 29% | 5% | 19% | 1 |
-| Access (card, sign-in, upload) | 115 | 57 | 2% | 3% | 8% | 8% | 15% | 30% | 7% | 9 |
+| Gate                           | Stops | Chats | Bare go-ahead | Approval plus info | Answered questions | Asked for changes | Something else | Pushback or confusion | Never replied | Needed |
+| ------------------------------ | ----- | ----- | ------------- | ------------------ | ------------------ | ----------------- | -------------- | --------------------- | ------------- | ------ |
+| Plan approval                  | 234   | 152   | 26%           | 28%                | 16%                | 10%               | 11%            | 3%                    | 5%            | 22     |
+| Clarifying questions           | 168   | 114   | 3%            | 3%                 | 52%                | 2%                | 14%            | 6%                    | 20%           | 48     |
+| Data sample confirmation       | 80    | 57    | 21%           | 34%                | 10%                | 12%               | 6%             | 12%                   | 2%            | 1      |
+| Sketch confirmation            | 409   | 178   | 13%           | 10%                | 2%                 | 52%               | 10%            | 4%                    | 9%            | n/a    |
+| Working-app confirmation       | 249   | 123   | 6%            | 7%                 | 2%                 | 45%               | 16%            | 8%                    | 16%           | n/a    |
+| Next piece                     | 88    | 53    | 12%           | 10%                | 8%                 | 14%               | 39%            | 6%                    | 11%           | 0      |
+| Cost approval                  | 21    | 13    | 29%           | 0%                 | 5%                 | 14%               | 29%            | 5%                    | 19%           | 1      |
+| Access (card, sign-in, upload) | 115   | 57    | 2%            | 3%                 | 8%                 | 8%                | 15%            | 30%                   | 7%            | 9      |
 
 In the access row, a further 28% of replies were the user simply doing the
 thing asked.
 
 How long the user took to reply:
 
-| Gate | Median | 75th percentile | 90th percentile |
-|---|---|---|---|
-| Plan approval | 85 s | 6 min | 35 min |
-| Clarifying questions | 77 s | 6 min | 15 min |
-| Data sample confirmation | 2 min | 6 min | 38 min |
-| Sketch confirmation | 3 min | 10 min | 87 min |
-| Working-app confirmation | 6 min | 40 min | 13.7 h |
+| Gate                     | Median | 75th percentile | 90th percentile |
+| ------------------------ | ------ | --------------- | --------------- |
+| Plan approval            | 85 s   | 6 min           | 35 min          |
+| Clarifying questions     | 77 s   | 6 min           | 15 min          |
+| Data sample confirmation | 2 min  | 6 min           | 38 min          |
+| Sketch confirmation      | 3 min  | 10 min          | 87 min          |
+| Working-app confirmation | 6 min  | 40 min          | 13.7 h          |
 
 ### Plan approval
 
@@ -117,13 +117,13 @@ The same 272 chats, cut by what was asked for. "All" also holds 18 chats of
 other kinds (a change to an existing app, a fetch with no app), so it is more
 than the two columns' sum.
 
-| | App only | App over fetched data | All |
-|---|---|---|---|
-| Chats | 143 | 111 | 272 |
-| Reached a sketch | 103 | 77 | 186 |
-| Got a working app | 55 | 50 | 111 |
-| Ended with the sketch still waiting | 31 | 11 | 42 |
-| First sketch never got a reply | 17 | 3 | 20 |
+|                                     | App only | App over fetched data | All |
+| ----------------------------------- | -------- | --------------------- | --- |
+| Chats                               | 143      | 111                   | 272 |
+| Reached a sketch                    | 103      | 77                    | 186 |
+| Got a working app                   | 55       | 50                    | 111 |
+| Ended with the sketch still waiting | 31       | 11                    | 42  |
+| First sketch never got a reply      | 17       | 3                     | 20  |
 
 "Ended with the sketch still waiting" is a chat that reached a sketch, got no
 working app, and whose last stop in what was read was a sketch confirmation.
@@ -131,21 +131,21 @@ working app, and whose last stop in what was read was a sketch confirmation.
 How often feedback changed what the app stores or who shares it, in chats
 with a stop of each kind:
 
-| | App only | App over fetched data | All |
-|---|---|---|---|
-| Chats with a sketch stop | 101 | 71 | 178 |
-| ...where a sketch reply changed it | 3 | 3 | 6 |
-| Chats with a working-app stop | 62 | 51 | 123 |
-| ...where a working-app reply changed it | 4 | 0 | 5 |
+|                                         | App only | App over fetched data | All |
+| --------------------------------------- | -------- | --------------------- | --- |
+| Chats with a sketch stop                | 101      | 71                    | 178 |
+| ...where a sketch reply changed it      | 3        | 3                     | 6   |
+| Chats with a working-app stop           | 62       | 51                    | 123 |
+| ...where a working-app reply changed it | 4        | 0                     | 5   |
 
 How fast the first reply to a first sketch arrives, over the chats that
 replied:
 
-| | App only (84) | App over fetched data (68) | All (158) |
-|---|---|---|---|
-| 25th percentile | 67 s | 78 s | 69 s |
-| Median | 4 min | 3 min | 3 min |
-| 75th percentile | 10 min | 7 min | 8 min |
+|                 | App only (84) | App over fetched data (68) | All (158) |
+| --------------- | ------------- | -------------------------- | --------- |
+| 25th percentile | 67 s          | 78 s                       | 69 s      |
+| Median          | 4 min         | 3 min                      | 3 min     |
+| 75th percentile | 10 min        | 7 min                      | 8 min     |
 
 ## Final approvals from background passes
 
@@ -176,11 +176,11 @@ replied:
 
 Pipeline passes started from a fetch (19):
 
-| Milestone | Median | 75th percentile |
-|---|---|---|
-| First usable version | 16 min | 31 min |
-| Final approval asked | 25 min | 38 min |
-| Done | 136 min | 9 h |
+| Milestone            | Median  | 75th percentile |
+| -------------------- | ------- | --------------- |
+| First usable version | 16 min  | 31 min          |
+| Final approval asked | 25 min  | 38 min          |
+| Done                 | 136 min | 9 h             |
 
 App passes (23), which have no approval: first usable version at a median 12
 minutes, done at a median 26.
@@ -189,25 +189,25 @@ minutes, done at a median 26.
 
 269 requests.
 
-| How it was handled | Requests |
-|---|---|
-| Applied straight to the live app | 204 |
-| Preview first | 49 |
-| Asked a question first | 9 |
-| Not done | 7 |
+| How it was handled               | Requests |
+| -------------------------------- | -------- |
+| Applied straight to the live app | 204      |
+| Preview first                    | 49       |
+| Asked a question first           | 9        |
+| Not done                         | 7        |
 
 ### Applied live (204)
 
-| First reaction | Count |
-|---|---|
-| Accepted | 63 |
-| Moved on to something else | 54 |
-| Asked for a refinement | 37 |
-| Never replied | 20 |
-| Cut off before any reaction | 21 |
-| Reported something broken | 5 |
-| Wrong direction | 3 |
-| Wanted the old version back | 1 |
+| First reaction              | Count |
+| --------------------------- | ----- |
+| Accepted                    | 63    |
+| Moved on to something else  | 54    |
+| Asked for a refinement      | 37    |
+| Never replied               | 20    |
+| Cut off before any reaction | 21    |
+| Reported something broken   | 5     |
+| Wrong direction             | 3     |
+| Wanted the old version back | 1     |
 
 - Three of the four taste misses (wrong direction, wanted it back) were look
   changes. Of 18 look-only changes applied live, 3 missed.
@@ -235,23 +235,23 @@ minutes, done at a median 26.
 
 33 changes: 12 look-only, 19 features, 2 fixes.
 
-| Outcome | Count |
-|---|---|
-| Went live | 13 |
-| Abandoned in the preview | 11 |
-| Rolled back by the user after going live | 2 |
-| Rolled itself back during the switch-over | 1 |
-| Approved, still waiting on checks | 2 |
-| Approved, then dropped | 1 |
-| Still in the preview loop | 1 |
-| Went live with no preview | 2 |
+| Outcome                                   | Count |
+| ----------------------------------------- | ----- |
+| Went live                                 | 13    |
+| Abandoned in the preview                  | 11    |
+| Rolled back by the user after going live  | 2     |
+| Rolled itself back during the switch-over | 1     |
+| Approved, still waiting on checks         | 2     |
+| Approved, then dropped                    | 1     |
+| Still in the preview loop                 | 1     |
+| Went live with no preview                 | 2     |
 
-| Stage | Median | 75th percentile | 90th percentile |
-|---|---|---|---|
-| Request to first preview | 11 min | 24 min | 3.7 h |
-| First preview to approval | 9 min | 24 min | 4.1 h |
-| Approval to live | 59 min | 2.1 h | 15.7 h |
-| Request to live | 2.5 h | 5.1 h | 22.6 h |
+| Stage                     | Median | 75th percentile | 90th percentile |
+| ------------------------- | ------ | --------------- | --------------- |
+| Request to first preview  | 11 min | 24 min          | 3.7 h           |
+| First preview to approval | 9 min  | 24 min          | 4.1 h           |
+| Approval to live          | 59 min | 2.1 h           | 15.7 h          |
+| Request to live           | 2.5 h  | 5.1 h           | 22.6 h          |
 
 - The wait after approval is the background checks running before the apply.
 - Delays named in the chats: checks of 20 to 105 minutes; the workspace
@@ -273,16 +273,16 @@ distribution.
 `create_worker.py launch`, three runs each, before and after the
 worker-launch speed work; seconds, median (range).
 
-| Phase | Before | After |
-|---|---|---|
-| Launcher start, clean-tree check and `mngr` start-up | 5.9 (5.9 to 6.0) | 2.8 (2.8 to 3.1) |
-| Create the git worktree | 1.9 (1.8 to 2.0) | 1.6 (1.6 to 1.7) |
-| Link the venvs | 0.5 (0.4 to 0.6) | 0.5 (0.4 to 1.2) |
-| Root `uv sync` | 20.9 (19.9 to 22.5) | 3.6 (3.5 to 3.8) |
-| Rest of provisioning | 24.9 (23.0 to 25.3) | 0.4 (0.3 to 0.7) |
-| Start the agent | 2.6 (2.4 to 2.6) | 2.9 (2.6 to 3.4) |
-| Agent up to task delivered | 9.2 (8.6 to 9.9) | 4.9 (4.9 to 5.1) |
-| **Total** | **65.7 (64.9 to 66.4)** | **17.1 (17.1 to 17.5)** |
+| Phase                                                | Before                  | After                   |
+| ---------------------------------------------------- | ----------------------- | ----------------------- |
+| Launcher start, clean-tree check and `mngr` start-up | 5.9 (5.9 to 6.0)        | 2.8 (2.8 to 3.1)        |
+| Create the git worktree                              | 1.9 (1.8 to 2.0)        | 1.6 (1.6 to 1.7)        |
+| Link the venvs                                       | 0.5 (0.4 to 0.6)        | 0.5 (0.4 to 1.2)        |
+| Root `uv sync`                                       | 20.9 (19.9 to 22.5)     | 3.6 (3.5 to 3.8)        |
+| Rest of provisioning                                 | 24.9 (23.0 to 25.3)     | 0.4 (0.3 to 0.7)        |
+| Start the agent                                      | 2.6 (2.4 to 2.6)        | 2.9 (2.6 to 3.4)        |
+| Agent up to task delivered                           | 9.2 (8.6 to 9.9)        | 4.9 (4.9 to 5.1)        |
+| **Total**                                            | **65.7 (64.9 to 66.4)** | **17.1 (17.1 to 17.5)** |
 
 With 40 chats working in the same workspace, the same launch took 51 to 102
 seconds before the speed work (six runs).
@@ -292,11 +292,11 @@ seconds before the speed work (six runs).
 A worker given four JSON routes and file storage for a small list app, which
 checks them once and reports.
 
-| | Before | After |
-|---|---|---|
-| Worker's first tool call, after the launch returns | -0.1 to +0.5 s | +0.1 to +0.5 s |
-| Launch returns to `done` report | 113 s (80 to 311) | 124 s (77 to 162) |
-| Launch starts to `done` report | 177 s (145 to 377) | 141 s (95 to 179) |
+|                                                    | Before             | After             |
+| -------------------------------------------------- | ------------------ | ----------------- |
+| Worker's first tool call, after the launch returns | -0.1 to +0.5 s     | +0.1 to +0.5 s    |
+| Launch returns to `done` report                    | 113 s (80 to 311)  | 124 s (77 to 162) |
+| Launch starts to `done` report                     | 177 s (145 to 377) | 141 s (95 to 179) |
 
 - In an earlier single run, before the speed work, the worker's first edit
   came 35 seconds after it started and its code was done, with the app's
@@ -312,10 +312,10 @@ checks them once and reports.
 One run each, the same small list app, after "Looks good, build it" on its
 sketch: backend, page wiring, a check, and the window opened.
 
-| | Real app on screen | Turn ended |
-|---|---|---|
-| Opus 5.5 | about 70 s | 92 s |
-| Haiku 5.5 | 67 s | not recorded |
+|           | Real app on screen | Turn ended   |
+| --------- | ------------------ | ------------ |
+| Opus 5.5  | about 70 s         | 92 s         |
+| Haiku 5.5 | 67 s               | not recorded |
 
 A fresh Opus chat took 99 seconds from the ask to the sketch on screen, with
 the scaffold committed at 31 seconds.
@@ -327,16 +327,16 @@ worker on Opus 5.5, as the branch stood when each ran. Times are from the ask.
 The worker's first action came 48 to 89 seconds after the ask, before the
 sketch, in every run that started one.
 
-| Ask | What happened after the sketch | Sketch on screen | Real app on screen |
-|---|---|---|---|
-| Habit tracker | No reply | 96 s | 4 min 25 s |
-| Packing checklist | No reply | 130 s | 6 min 2 s |
-| Reading list | A reply adding a stored field, sent to the worker | 118 s | 6 min 1 s |
-| Tip calculator | "Looks good" 21 seconds after the sketch | 109 s | 3 min 36 s |
-| Hacker News dashboard with summaries | Held on the spend question | 128 s | Ready at 9 min 8 s; on screen 9.6 s after "Use the real app" |
-| Workout log, then "a meal planner instead" | Build dropped, a new one started | 117 s | 8 min 34 s (6 min 19 s from the redirect) |
-| Houseplant tracker | "Never mind" | about 193 s | Dropped: nothing left behind |
-| Sleep tracker | A reply changing the main screen, sent to the worker | about 172 s | 8 min 8 s |
+| Ask                                        | What happened after the sketch                       | Sketch on screen | Real app on screen                                           |
+| ------------------------------------------ | ---------------------------------------------------- | ---------------- | ------------------------------------------------------------ |
+| Habit tracker                              | No reply                                             | 96 s             | 4 min 25 s                                                   |
+| Packing checklist                          | No reply                                             | 130 s            | 6 min 2 s                                                    |
+| Reading list                               | A reply adding a stored field, sent to the worker    | 118 s            | 6 min 1 s                                                    |
+| Tip calculator                             | "Looks good" 21 seconds after the sketch             | 109 s            | 3 min 36 s                                                   |
+| Hacker News dashboard with summaries       | Held on the spend question                           | 128 s            | Ready at 9 min 8 s; on screen 9.6 s after "Use the real app" |
+| Workout log, then "a meal planner instead" | Build dropped, a new one started                     | 117 s            | 8 min 34 s (6 min 19 s from the redirect)                    |
+| Houseplant tracker                         | "Never mind"                                         | about 193 s      | Dropped: nothing left behind                                 |
+| Sleep tracker                              | A reply changing the main screen, sent to the worker | about 172 s      | 8 min 8 s                                                    |
 
 The ninth ask named something the workspace already had, so the chat changed
 that app behind a preview instead.
@@ -361,13 +361,13 @@ that app behind a preview instead.
 Read from the per-agent transcripts of the same runs (each tool call's
 duration, and the model's time before it). Seconds from the ask:
 
-| Ask | Sketch on screen | Backend committed | Worker's `done` | Real app on screen |
-|---|---|---|---|---|
-| Habit tracker, no reply | 96 | 149 | 180 | 265 |
-| Packing checklist, no reply | 130 | 185 | 229 | 362 |
-| Reading list, a field added at 150 | 118 | 130 (230 with the field) | 239 | 361 |
-| Tip calculator, "Looks good" at 141 | 109 | 109 (145 after its own check's fix) | 164 | 229 |
-| Sleep tracker, main screen changed at 204 | 163 | 194 | 302 | 479 |
+| Ask                                       | Sketch on screen | Backend committed                   | Worker's `done` | Real app on screen |
+| ----------------------------------------- | ---------------- | ----------------------------------- | --------------- | ------------------ |
+| Habit tracker, no reply                   | 96               | 149                                 | 180             | 265                |
+| Packing checklist, no reply               | 130              | 185                                 | 229             | 362                |
+| Reading list, a field added at 150        | 118              | 130 (230 with the field)            | 239             | 361                |
+| Tip calculator, "Looks good" at 141       | 109              | 109 (145 after its own check's fix) | 164             | 229                |
+| Sleep tracker, main screen changed at 204 | 163              | 194                                 | 302             | 479                |
 
 The worker's code was committed within about a minute of the sketch
 appearing. The real app then took another 2 to 5 minutes. The join alone, from
@@ -376,15 +376,15 @@ work, against about 70 seconds for a lead building the whole app itself.
 
 The fastest run (habit tracker, 265 seconds) breaks down as:
 
-| Seconds | What |
-|---|---|
-| 36 | Before the worker's launch could start: guides and progress steps 10, the contract 8, the icon 9, scaffold and commit 8 |
-| 19 | Launching the worker |
-| 28 | The worker reading its guides, the scaffold and the SDK's source, and filling the app's venv |
-| 66 | Writing storage and routes, with one type-check fix |
-| 31 | The worker's own check and its report |
-| 8 | Before the lead's wait picked the report up |
-| 78 | The join: the page rewritten against the real routes 21, a private-copy check with a hand-written script 18, `go-real` 17, guide reads, the side checkout and recording the check 22 |
+| Seconds | What                                                                                                                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 36      | Before the worker's launch could start: guides and progress steps 10, the contract 8, the icon 9, scaffold and commit 8                                                              |
+| 19      | Launching the worker                                                                                                                                                                 |
+| 28      | The worker reading its guides, the scaffold and the SDK's source, and filling the app's venv                                                                                         |
+| 66      | Writing storage and routes, with one type-check fix                                                                                                                                  |
+| 31      | The worker's own check and its report                                                                                                                                                |
+| 8       | Before the lead's wait picked the report up                                                                                                                                          |
+| 78      | The join: the page rewritten against the real routes 21, a private-copy check with a hand-written script 18, `go-real` 17, guide reads, the side checkout and recording the check 22 |
 
 Meanwhile the lead sat idle for 87 seconds between showing the sketch and the
 report arriving. Across the runs:
@@ -401,8 +401,7 @@ report arriving. Across the runs:
   `go-real`'s restart, which failed once on a marker a script draws.
 - **`go-real` held the lead for 17 to 29 seconds**, about 10 of them removing
   the worker after the app's window was already open.
-- **The report.** Writing `done` took 9 to 23 seconds and the wait added 3 to
-  10.
+- **The report.** Writing `done` took 9 to 23 seconds and the wait added 3 to 10.
 - **The worker started late and cold.** It could not launch until the
   contract and the icon were written (18 to 25 seconds), launching took 16 to
   19 (29 to 43 with another worker running), and it read for 23 to 40 before
@@ -442,11 +441,11 @@ seconds after the sketch turn ended, which the lead then builds with no
 worker. The real app's window time is the shell's log line for the open.
 Medians (range), in seconds from the ask:
 
-| | `main`, worker (n=9) | `main`, alone (n=9) | Changed, worker (n=9) | Changed, alone (n=3) |
-|---|---|---|---|---|
-| Sketch on screen | 96 | 92 | 105 | 101 |
-| Real app's window opens | 256 (199 to 329) | 242 (194 to 410) | 164 (134 to 225) | 185 (182 to 226) |
-| Turn ends | 282 | 259 | 193 | 200 |
+|                         | `main`, worker (n=9) | `main`, alone (n=9) | Changed, worker (n=9) | Changed, alone (n=3) |
+| ----------------------- | -------------------- | ------------------- | --------------------- | -------------------- |
+| Sketch on screen        | 96                   | 92                  | 105                   | 101                  |
+| Real app's window opens | 256 (199 to 329)     | 242 (194 to 410)    | 164 (134 to 225)      | 185 (182 to 226)     |
+| Turn ends               | 282                  | 259                 | 193                   | 200                  |
 
 Where the worker flow's 92 seconds went:
 

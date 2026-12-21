@@ -87,22 +87,22 @@ skill = "inbox-digest"
 
 Every field:
 
-| Field | Required | Meaning |
-|---|---|---|
-| `title` | yes | What the user sees it called. |
-| `what` | yes | One sentence saying what it does for the user. |
-| `every` | one of `every`, `once` | The cadence: a whole number and a unit, `m`, `h`, `d`, `w`, or `mo`; a minute or longer. |
-| `at` | no | The local time of day a run is due, `HH:MM`; only with a cadence of a day or longer. |
-| `days` | no | The weekdays a run may start, `mon` to `sun`; with any cadence. |
-| `day_of_month` | no | The day of the month a run is due, 1 to 31; only with a cadence in months. |
-| `once` | one of `every`, `once` | A single local moment, `YYYY-MM-DDTHH:MM`; the routine is done after one successful run. |
-| `command` | one of `command`, `skill` | The argv to run from the repo root. |
-| `skill` | one of `command`, `skill` | The skill to run in the routine's chat. |
-| `enabled` | no | The default switch, `true` unless set. |
-| `timeout` | no | How long a run may take, a duration as above (`s` is allowed here); `1h` unless set. |
-| `retry_after` | no | How long after a failed run the next attempt may start; `2m` unless set. |
-| `notify_after_failures` | no | Consecutive failures before the feed is told; `3` unless set, `0` never. |
-| `app` | no | The name of the app this routine belongs to, for grouping and for the Fix brief. |
+| Field                   | Required                  | Meaning                                                                                  |
+| ----------------------- | ------------------------- | ---------------------------------------------------------------------------------------- |
+| `title`                 | yes                       | What the user sees it called.                                                            |
+| `what`                  | yes                       | One sentence saying what it does for the user.                                           |
+| `every`                 | one of `every`, `once`    | The cadence: a whole number and a unit, `m`, `h`, `d`, `w`, or `mo`; a minute or longer. |
+| `at`                    | no                        | The local time of day a run is due, `HH:MM`; only with a cadence of a day or longer.     |
+| `days`                  | no                        | The weekdays a run may start, `mon` to `sun`; with any cadence.                          |
+| `day_of_month`          | no                        | The day of the month a run is due, 1 to 31; only with a cadence in months.               |
+| `once`                  | one of `every`, `once`    | A single local moment, `YYYY-MM-DDTHH:MM`; the routine is done after one successful run. |
+| `command`               | one of `command`, `skill` | The argv to run from the repo root.                                                      |
+| `skill`                 | one of `command`, `skill` | The skill to run in the routine's chat.                                                  |
+| `enabled`               | no                        | The default switch, `true` unless set.                                                   |
+| `timeout`               | no                        | How long a run may take, a duration as above (`s` is allowed here); `1h` unless set.     |
+| `retry_after`           | no                        | How long after a failed run the next attempt may start; `2m` unless set.                 |
+| `notify_after_failures` | no                        | Consecutive failures before the feed is told; `3` unless set, `0` never.                 |
+| `app`                   | no                        | The name of the app this routine belongs to, for grouping and for the Fix brief.         |
 
 `at`, `days`, and `day_of_month` go with `every` only; a `once` moment carries its own time.
 The library validates a definition with a pydantic model on every read; a file that fails validation is listed as broken with its reason and never run.
@@ -129,12 +129,13 @@ The library never rewrites or deletes a file inside an app's directory, since th
 - **The switch is state for every routine** (decision 8), so turning an app's routine off needs nothing more.
 - **A row says whose the routine is.** `RoutineRow` carries four fields, built in `build_row` from the routine as its file has it and its state, so the command's JSON and the app's API both have them:
 
-  | Field | Meaning |
-  |---|---|
-  | `owning_app` | The app whose directory holds the definition file: the name the workspace's record of the app (`system/config/apps/<name>.toml`) gives that directory, else the directory's own name; null for a routine under `system/routines`. Read from where the file is, not from the definition's `app` field, which the row still carries as `app`. |
-  | `is_schedule_only` | True for a routine an app owns: its schedule and its switch are all that can be changed. |
-  | `has_schedule_override` | True while the state holds a `schedule_override` for a readable routine an app owns. |
-  | `app_schedule_text` | The definition's own schedule in words while the override is in place; null otherwise. |
+  | Field                   | Meaning                                                                                                                                                                                                                                                                                                                                     |
+  | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `owning_app`            | The app whose directory holds the definition file: the name the workspace's record of the app (`system/config/apps/<name>.toml`) gives that directory, else the directory's own name; null for a routine under `system/routines`. Read from where the file is, not from the definition's `app` field, which the row still carries as `app`. |
+  | `is_schedule_only`      | True for a routine an app owns: its schedule and its switch are all that can be changed.                                                                                                                                                                                                                                                    |
+  | `has_schedule_override` | True while the state holds a `schedule_override` for a readable routine an app owns.                                                                                                                                                                                                                                                        |
+  | `app_schedule_text`     | The definition's own schedule in words while the override is in place; null otherwise.                                                                                                                                                                                                                                                      |
+
 - **`routines add --app <name>`** writes the new definition into `system/apps/<package>/routines/` and commits it there, when `<name>` is a user app: the workspace has a record of it, `system/config/apps/<name>.toml`, and the directory that record names as its `package` exists.
   For any other name (a built-in app, or no app) the definition goes under `system/routines`, with `app` kept for grouping.
 
@@ -246,18 +247,20 @@ The chat app creates the chat, replaces its agent at each run, and raises its wi
    - `adopt_chat_id`, the chat the routine had before it had a key (below).
 
    The call answers once the new agent has taken the opening message.
+
 2. **Read the answer.**
 
-   | Answer | The run |
-   |---|---|
-   | `started` | Goes on to step 3. When the answer says a busy recurrence was replaced, the run notes `restarted_previous_run`, a warning in the row and the run page, since it means the routine's timeout or cadence is wrong. |
-   | `refused`, reason `converging` | The chat is in the middle of a change: a switch of provider, or another call. The wake asks again every five seconds. |
-   | `refused`, reason `not_adoptable` | The chat offered to take up may not be taken up. The wake asks again without it: the routine gets a new chat, and the old one stays as it is. |
-   | `refused` for any other reason, or `failed` | `failed`, and the summary is the chat app's `detail`. |
-   | No answer: the chat app cannot be reached, says it is not ready for 30 seconds, or has no such route (an older chat app, still running while an update replaces its files) | The wake asks again with the same request id, which gets the first attempt's answer when that one started. |
+   | Answer                                                                                                                                                                     | The run                                                                                                                                                                                                          |
+   | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `started`                                                                                                                                                                  | Goes on to step 3. When the answer says a busy recurrence was replaced, the run notes `restarted_previous_run`, a warning in the row and the run page, since it means the routine's timeout or cadence is wrong. |
+   | `refused`, reason `converging`                                                                                                                                             | The chat is in the middle of a change: a switch of provider, or another call. The wake asks again every five seconds.                                                                                            |
+   | `refused`, reason `not_adoptable`                                                                                                                                          | The chat offered to take up may not be taken up. The wake asks again without it: the routine gets a new chat, and the old one stays as it is.                                                                    |
+   | `refused` for any other reason, or `failed`                                                                                                                                | `failed`, and the summary is the chat app's `detail`.                                                                                                                                                            |
+   | No answer: the chat app cannot be reached, says it is not ready for 30 seconds, or has no such route (an older chat app, still running while an update replaces its files) | The wake asks again with the same request id, which gets the first attempt's answer when that one started.                                                                                                       |
 
    Asking again stops at the run's deadline, and the run is then `timed_out`, its summary what held the recurrence up.
    When that was a route the chat app does not have, the run is `failed` instead, and its summary names the route: a route still missing at the deadline was never coming.
+
 3. **Wait for the turn.** Poll the chat's snapshot (`GET /api/chats`) every second.
    The turn is over when the status is `idle` and the transcript (`GET /api/chats/<id>/events`) holds an agent message after the event that opens the recurrence (the answer's `opening_event_id`; when it names none, as in a chat the call created, anywhere from the transcript's start); that is `succeeded`.
    `stopped`, `interrupted` (the agent's process died mid-turn) or `error`, or a chat the list does not show, is `failed`; but until the chat has read anything else, a chat the list does not show or reads `stopped` gets a minute, created or replaced alike, since it runs on a new agent that may still be starting.
@@ -350,16 +353,16 @@ It is the raw record behind every derived field; the run page and `routines log`
 
 One enum, matched exhaustively everywhere it is read; the first row that holds wins:
 
-| Health | When |
-|---|---|
-| `BROKEN` | The definition does not validate. |
-| `OFF` | The switch is off. |
-| `DONE` | A `once` routine that has succeeded. |
-| `NEEDS_USER` | The run in flight is blocked on the user. |
-| `FAILING` | `consecutive_failures` is above zero. |
-| `OVERDUE` | Section 5.2. |
-| `NOT_RUN_YET` | No run has finished. |
-| `WORKING` | None of the above. |
+| Health        | When                                      |
+| ------------- | ----------------------------------------- |
+| `BROKEN`      | The definition does not validate.         |
+| `OFF`         | The switch is off.                        |
+| `DONE`        | A `once` routine that has succeeded.      |
+| `NEEDS_USER`  | The run in flight is blocked on the user. |
+| `FAILING`     | `consecutive_failures` is above zero.     |
+| `OVERDUE`     | Section 5.2.                              |
+| `NOT_RUN_YET` | No run has finished.                      |
+| `WORKING`     | None of the above.                        |
 
 Whether a run is in flight is a separate flag beside the health, because a failing routine can be mid-retry and the row has to say both.
 
@@ -387,22 +390,22 @@ The Caretaker's check (section 11) is the other layer: it reads the listing for 
 `list`, `show` and `runs` answer `--format json` for scripts; `run` prints its receipt as JSON.
 The rows `list` and `show` answer in JSON carry the four fields of section 4.1 that say which app owns a routine.
 
-| Command | Does |
-|---|---|
-| `routines list` | Every routine with health, schedule, next run, last run. |
-| `routines show <id>` | One routine with its recent runs. |
-| `routines add <id> --title --what (--every \| --once) [--at] [--days] [--day-of-month] (--skill \| -- <command...>) [--app] [--timeout] [--retry-after] [--notify-after-failures] [--disabled]` | Writes the definition after validating it; refuses an id that exists. With `--app` naming a user app, the file goes into that app's `routines/` (section 4.1). |
-| `routines edit <id> [same flags]` | Rewrites the named fields, keeping the rest and the comments. For a routine an app owns, the schedule flags are kept in its state and any other flag is refused (section 4.1). |
-| `routines enable <id>`, `routines disable <id>` | Flips the switch in the state. |
-| `routines run <id> [--wait]` | A manual run; without `--wait` it is detached and the command returns the run id. Run by a chat's agent (`MINDS_CHAT_ID` set), the run records that chat as its `requesting_chat_id`; a scheduled run never does. `--trigger scheduled` is the tick's spelling and nobody else's. |
-| `routines runs <id> [--limit N]` | The routine's recent runs. |
-| `routines log <id> [<run_id>]` | A run's log, the last run's by default. |
-| `routines remove <id>` | Deletes the definition and the state, keeps the ledger; stops the routine's chat agent if it has one, and never destroys it, since the chat is the user's to read or delete; removes the routine's key from the chat app (`DELETE /api/recurring-chats/routine:<id>`), so the chat stays as an ordinary chat. Each is tried once, a failure is logged, and the removal goes ahead. Refused for a routine an app owns, which is removed by changing the app. |
-| `routines wake <skill> [--routine <id>] [--title] [--timeout]` | Section 6.4; inside a run, the wait never reaches past what is left of the run's own time, whatever `--timeout` says. |
-| `routines report-failure "<why>"` | Records that the run's work failed although its command exits 0 or its agent answers: in a command run (`ROUTINES_RUN_DIR` set) it merges `"outcome": "FAILED"` and the line into the result file (6.5); in a routine's chat it leaves the report for that chat's wake (6.4). Refused outside both. |
-| `routines tick` | Section 6.1. |
-| `routines pause-for-update`, `routines resume-after-update` | Section 6.6; the update's lead runs them. |
-| `routines migrate-cron` | Section 12. |
+| Command                                                                                                                                                                                         | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `routines list`                                                                                                                                                                                 | Every routine with health, schedule, next run, last run.                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `routines show <id>`                                                                                                                                                                            | One routine with its recent runs.                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `routines add <id> --title --what (--every \| --once) [--at] [--days] [--day-of-month] (--skill \| -- <command...>) [--app] [--timeout] [--retry-after] [--notify-after-failures] [--disabled]` | Writes the definition after validating it; refuses an id that exists. With `--app` naming a user app, the file goes into that app's `routines/` (section 4.1).                                                                                                                                                                                                                                                                                              |
+| `routines edit <id> [same flags]`                                                                                                                                                               | Rewrites the named fields, keeping the rest and the comments. For a routine an app owns, the schedule flags are kept in its state and any other flag is refused (section 4.1).                                                                                                                                                                                                                                                                              |
+| `routines enable <id>`, `routines disable <id>`                                                                                                                                                 | Flips the switch in the state.                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `routines run <id> [--wait]`                                                                                                                                                                    | A manual run; without `--wait` it is detached and the command returns the run id. Run by a chat's agent (`MINDS_CHAT_ID` set), the run records that chat as its `requesting_chat_id`; a scheduled run never does. `--trigger scheduled` is the tick's spelling and nobody else's.                                                                                                                                                                           |
+| `routines runs <id> [--limit N]`                                                                                                                                                                | The routine's recent runs.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `routines log <id> [<run_id>]`                                                                                                                                                                  | A run's log, the last run's by default.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `routines remove <id>`                                                                                                                                                                          | Deletes the definition and the state, keeps the ledger; stops the routine's chat agent if it has one, and never destroys it, since the chat is the user's to read or delete; removes the routine's key from the chat app (`DELETE /api/recurring-chats/routine:<id>`), so the chat stays as an ordinary chat. Each is tried once, a failure is logged, and the removal goes ahead. Refused for a routine an app owns, which is removed by changing the app. |
+| `routines wake <skill> [--routine <id>] [--title] [--timeout]`                                                                                                                                  | Section 6.4; inside a run, the wait never reaches past what is left of the run's own time, whatever `--timeout` says.                                                                                                                                                                                                                                                                                                                                       |
+| `routines report-failure "<why>"`                                                                                                                                                               | Records that the run's work failed although its command exits 0 or its agent answers: in a command run (`ROUTINES_RUN_DIR` set) it merges `"outcome": "FAILED"` and the line into the result file (6.5); in a routine's chat it leaves the report for that chat's wake (6.4). Refused outside both.                                                                                                                                                         |
+| `routines tick`                                                                                                                                                                                 | Section 6.1.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `routines pause-for-update`, `routines resume-after-update`                                                                                                                                     | Section 6.6; the update's lead runs them.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `routines migrate-cron`                                                                                                                                                                         | Section 12.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 `routines add --every 1d --at 07:30 --skill inbox-digest` is the whole of what used to be a skill, a template, a cron line in two copies, and a state directory.
 
@@ -436,18 +439,18 @@ Fix it builds a brief from the routine, its last runs, and the last finished run
 
 Typed routes in the app SDK's route table (`imbue.app_sdk.api_schema`), every model in the library's `data_types.py` so the CLI's JSON and the API's JSON are the same shapes:
 
-| Route | Answers |
-|---|---|
-| `GET /api/routines` | `RoutineListing`. |
-| `GET /api/routines/<id>` | `RoutineDetail` with recent runs. |
-| `GET /api/routines/<id>/runs/<run_id>` | `RunDetail` with the log tail; `GET .../runs/<run_id>/log` the whole log as text. |
-| `POST /api/routines/<id>/run` | Starts a manual run; 409 while one is in flight or routines are paused for an update, 400 for a broken definition. |
-| `PUT /api/routines/<id>/enabled` | `{"is_enabled": bool}`. |
-| `PUT /api/routines/<id>/schedule` | The schedule fields; 400 with the validation message. For a routine an app owns the schedule is kept in its state (section 4.1). |
-| `DELETE /api/routines/<id>/schedule` | No body. Goes back to the schedule the routine's app gives it, by rescheduling it to its definition's own schedule, which clears the override (section 4.1); answers the `RoutineRow`, the same when there was no override to drop. 409 for a routine no app owns, 400 for one whose definition does not load, 404 for an id there is no routine of. |
-| `POST /api/routines/<id>/fix` | Opens the fix chat; answers its id. |
-| `DELETE /api/routines/<id>` | Removes the routine; 409 while a run of it is in flight, and for a routine an app owns. |
-| `GET /api/health`, `GET /api/schema` | As every app. |
+| Route                                  | Answers                                                                                                                                                                                                                                                                                                                                              |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/routines`                    | `RoutineListing`.                                                                                                                                                                                                                                                                                                                                    |
+| `GET /api/routines/<id>`               | `RoutineDetail` with recent runs.                                                                                                                                                                                                                                                                                                                    |
+| `GET /api/routines/<id>/runs/<run_id>` | `RunDetail` with the log tail; `GET .../runs/<run_id>/log` the whole log as text.                                                                                                                                                                                                                                                                    |
+| `POST /api/routines/<id>/run`          | Starts a manual run; 409 while one is in flight or routines are paused for an update, 400 for a broken definition.                                                                                                                                                                                                                                   |
+| `PUT /api/routines/<id>/enabled`       | `{"is_enabled": bool}`.                                                                                                                                                                                                                                                                                                                              |
+| `PUT /api/routines/<id>/schedule`      | The schedule fields; 400 with the validation message. For a routine an app owns the schedule is kept in its state (section 4.1).                                                                                                                                                                                                                     |
+| `DELETE /api/routines/<id>/schedule`   | No body. Goes back to the schedule the routine's app gives it, by rescheduling it to its definition's own schedule, which clears the override (section 4.1); answers the `RoutineRow`, the same when there was no override to drop. 409 for a routine no app owns, 400 for one whose definition does not load, 404 for an id there is no routine of. |
+| `POST /api/routines/<id>/fix`          | Opens the fix chat; answers its id.                                                                                                                                                                                                                                                                                                                  |
+| `DELETE /api/routines/<id>`            | Removes the routine; 409 while a run of it is in flight, and for a routine an app owns.                                                                                                                                                                                                                                                              |
+| `GET /api/health`, `GET /api/schema`   | As every app.                                                                                                                                                                                                                                                                                                                                        |
 
 A preview boot (`ROUTINES_APP_PREVIEW`) answers every mutation with 403, as the shell's preview does.
 

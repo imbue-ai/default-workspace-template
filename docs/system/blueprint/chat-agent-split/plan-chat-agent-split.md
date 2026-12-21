@@ -32,25 +32,25 @@
 
 Code and documentation use these names.
 
-| Term | Meaning |
-|---|---|
-| Chat | The user-facing conversation: one tab, one instance key, one continuous transcript. Identified by its chat id. |
-| Chat id | The id of the chat's first agent, an mngr agent id (`agent-<32hex>`). A distinct type (`ChatId`) from `AgentId` in code, even though the two strings are equal for a chat's first agent. |
-| Agent | One mngr agent: one harness process, bound to one account, with its own transcript files, state dir, and mngr name. |
-| Segment | The part of a chat's transcript one agent produced. A chat's transcript is its segments in agent order. |
-| Active agent | The one agent of a chat that receives messages and whose lifecycle is the chat's status. Every chat has exactly one, except transiently during a handoff. |
-| Archived agent | An earlier agent of a chat: stopped, renamed to its archival name, labeled `archived_at`, never messaged again, kept for its transcript. |
-| Chat record | The document under `data/.apps/chat/chats/` that lists a multi-agent chat's agents in order and carries its handoff state. Exists only for chats that have had a handoff. |
-| Own-chat rule | An agent that no chat record contains is a chat by itself, with the chat id equal to its agent id. |
-| Lane | A (provider, harness) pairing a user signs in to: `harnesses/lanes.py`. Several lanes can share a harness. |
-| Harness | The agent program a lane runs on (`HarnessType`: claude, codex, pi-coding, opencode, antigravity). |
-| Account | One signed-in provider account under `~/.minds/accounts` (`accounts.py`); an account is on exactly one lane. |
-| Handoff | Continuing a chat on a different harness: the active agent converges, is archived, and a new agent takes over with a summary. |
-| Rebind | Continuing a chat on a different account of the same harness: the same agent is stopped, repointed, and restarted in place. |
-| Converging | The handoff's transitional condition, from the user's confirmation to the new agent being active. Its phases are listed in section 5.4. |
-| Summary | The markdown document the retiring agent writes for its successor, at a path the chat app names. |
-| Pending lane | The lane the user has chosen in the UI but not yet applied. Frontend-only state until the next send. |
-| `MINDS_CHAT_ID` | The environment variable every chat-app-created agent carries, naming the chat it belongs to. |
+| Term            | Meaning                                                                                                                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat            | The user-facing conversation: one tab, one instance key, one continuous transcript. Identified by its chat id.                                                                           |
+| Chat id         | The id of the chat's first agent, an mngr agent id (`agent-<32hex>`). A distinct type (`ChatId`) from `AgentId` in code, even though the two strings are equal for a chat's first agent. |
+| Agent           | One mngr agent: one harness process, bound to one account, with its own transcript files, state dir, and mngr name.                                                                      |
+| Segment         | The part of a chat's transcript one agent produced. A chat's transcript is its segments in agent order.                                                                                  |
+| Active agent    | The one agent of a chat that receives messages and whose lifecycle is the chat's status. Every chat has exactly one, except transiently during a handoff.                                |
+| Archived agent  | An earlier agent of a chat: stopped, renamed to its archival name, labeled `archived_at`, never messaged again, kept for its transcript.                                                 |
+| Chat record     | The document under `data/.apps/chat/chats/` that lists a multi-agent chat's agents in order and carries its handoff state. Exists only for chats that have had a handoff.                |
+| Own-chat rule   | An agent that no chat record contains is a chat by itself, with the chat id equal to its agent id.                                                                                       |
+| Lane            | A (provider, harness) pairing a user signs in to: `harnesses/lanes.py`. Several lanes can share a harness.                                                                               |
+| Harness         | The agent program a lane runs on (`HarnessType`: claude, codex, pi-coding, opencode, antigravity).                                                                                       |
+| Account         | One signed-in provider account under `~/.minds/accounts` (`accounts.py`); an account is on exactly one lane.                                                                             |
+| Handoff         | Continuing a chat on a different harness: the active agent converges, is archived, and a new agent takes over with a summary.                                                            |
+| Rebind          | Continuing a chat on a different account of the same harness: the same agent is stopped, repointed, and restarted in place.                                                              |
+| Converging      | The handoff's transitional condition, from the user's confirmation to the new agent being active. Its phases are listed in section 5.4.                                                  |
+| Summary         | The markdown document the retiring agent writes for its successor, at a path the chat app names.                                                                                         |
+| Pending lane    | The lane the user has chosen in the UI but not yet applied. Frontend-only state until the next send.                                                                                     |
+| `MINDS_CHAT_ID` | The environment variable every chat-app-created agent carries, naming the chat it belongs to.                                                                                            |
 
 Retired vocabulary: "chat agent" as a synonym for a chat, "proto agent" (now "provisional chat"), and addressing a chat by its mngr agent name.
 
@@ -721,17 +721,17 @@ Where the minds repo is touched, the paired branch is named.
 
 ## 9. External callers and compatibility
 
-| Caller | Today | After phase 2 | After phase 7 |
-|---|---|---|---|
-| minds e2e runner (`e2e_workspace_runner.py`) | finds the chat frame by `/agent-<hex>/` | unchanged (chat ids keep the prefix) | unchanged |
-| minds_evals bridge (`minds_bridge.py`) | `/api/agents/create-chat`, `/api/agents/<id>/message`, `/events`, `/model` | served by the aliases | `/api/chats/create` (answering `chat_id`), `/api/chats/<chat_id>/...`; the `/api/agents` listing as before |
-| minds deployment tests (`test_litellm_via_workspace.py`) | `/api/agents/create-chat` | the alias | `/api/chats/create` |
-| minds assist and update-self chats | a bare `mngr create --template chat` inside the workspace, bound to the default account and harness through `.mngr/settings.local.toml`, carrying `account=<default>` | own chats, no `MINDS_CHAT_ID`; then, after phase 4, created through the chat app by `message_chat.py --create` (4.5), so they are chat-app chats with `MINDS_CHAT_ID` | unchanged |
-| the `automation` template prompt | `app:chat?instance=$MNGR_AGENT_ID` | `$MINDS_CHAT_ID` with fallback | unchanged |
-| the shell | instance keys, addresses, `/api/client-activity` keys | chat ids, which equal today's keys | unchanged |
-| the minds chrome's permission routing | request `agent_id` = chat frame URL | chat id | unchanged |
-| the minds latchkey handlers' resolution nudge (`mngr message <agent_id>`) | the request's `agent_id` | unchanged (the chat id is the live agent's id until phase 3); phase 4's paired minds branch routes the nudge through the chat app by chat id (4.5) | unchanged |
-| the browser fleet's owner id and wake-ups (`fleet.py`, `session.py`) | `MNGR_AGENT_ID`, messaged with `mngr message` | the messenger, still keyed by the claiming agent's id | `MINDS_CHAT_ID`, else `MNGR_AGENT_ID` (principle 31) |
+| Caller                                                                    | Today                                                                                                                                                                 | After phase 2                                                                                                                                                         | After phase 7                                                                                              |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| minds e2e runner (`e2e_workspace_runner.py`)                              | finds the chat frame by `/agent-<hex>/`                                                                                                                               | unchanged (chat ids keep the prefix)                                                                                                                                  | unchanged                                                                                                  |
+| minds_evals bridge (`minds_bridge.py`)                                    | `/api/agents/create-chat`, `/api/agents/<id>/message`, `/events`, `/model`                                                                                            | served by the aliases                                                                                                                                                 | `/api/chats/create` (answering `chat_id`), `/api/chats/<chat_id>/...`; the `/api/agents` listing as before |
+| minds deployment tests (`test_litellm_via_workspace.py`)                  | `/api/agents/create-chat`                                                                                                                                             | the alias                                                                                                                                                             | `/api/chats/create`                                                                                        |
+| minds assist and update-self chats                                        | a bare `mngr create --template chat` inside the workspace, bound to the default account and harness through `.mngr/settings.local.toml`, carrying `account=<default>` | own chats, no `MINDS_CHAT_ID`; then, after phase 4, created through the chat app by `message_chat.py --create` (4.5), so they are chat-app chats with `MINDS_CHAT_ID` | unchanged                                                                                                  |
+| the `automation` template prompt                                          | `app:chat?instance=$MNGR_AGENT_ID`                                                                                                                                    | `$MINDS_CHAT_ID` with fallback                                                                                                                                        | unchanged                                                                                                  |
+| the shell                                                                 | instance keys, addresses, `/api/client-activity` keys                                                                                                                 | chat ids, which equal today's keys                                                                                                                                    | unchanged                                                                                                  |
+| the minds chrome's permission routing                                     | request `agent_id` = chat frame URL                                                                                                                                   | chat id                                                                                                                                                               | unchanged                                                                                                  |
+| the minds latchkey handlers' resolution nudge (`mngr message <agent_id>`) | the request's `agent_id`                                                                                                                                              | unchanged (the chat id is the live agent's id until phase 3); phase 4's paired minds branch routes the nudge through the chat app by chat id (4.5)                    | unchanged                                                                                                  |
+| the browser fleet's owner id and wake-ups (`fleet.py`, `session.py`)      | `MNGR_AGENT_ID`, messaged with `mngr message`                                                                                                                         | the messenger, still keyed by the claiming agent's id                                                                                                                 | `MINDS_CHAT_ID`, else `MNGR_AGENT_ID` (principle 31)                                                       |
 
 ## 10. Open questions and things to verify
 

@@ -7,8 +7,8 @@
   "scripts": {
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",
-    "format": "prettier --write 'src/**/*.{ts,css}' '*.ts'",
-    "format:check": "prettier --check 'src/**/*.{ts,css}' '*.ts'",
+    "format": "../../scripts/format_files.sh up .",
+    "format:check": "../../scripts/format_files.sh check .",
     "test": "vitest run"
   },
   "dependencies": {

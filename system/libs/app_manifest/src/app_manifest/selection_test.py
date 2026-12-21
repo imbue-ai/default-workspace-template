@@ -368,10 +368,19 @@ def test_a_shared_frontend_library_change_builds_then_runs_consumer_checks_and_b
     ]
 
 
-def test_the_npm_roots_prebuild_script_runs_every_frontends_checks_instead_of_the_full_root_suite(
-    workspace: Path,
+@pytest.mark.parametrize(
+    "shared_path",
+    [
+        "system/scripts/fetch_mngr_assets.sh",
+        "system/tidy.json",
+        "system/scripts/format_files.sh",
+        "system/scripts/tidy.sh",
+    ],
+)
+def test_a_file_every_npm_package_reads_runs_every_frontends_checks_instead_of_the_full_root_suite(
+    workspace: Path, shared_path: str
 ) -> None:
-    selection = _select(workspace, ["system/scripts/fetch_mngr_assets.sh"])
+    selection = _select(workspace, [shared_path])
 
     assert _command_lines(selection) == [
         *_FRONTEND_BUILD,

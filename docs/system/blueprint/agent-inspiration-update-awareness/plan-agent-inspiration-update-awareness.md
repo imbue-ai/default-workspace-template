@@ -3,18 +3,22 @@
 > **Give every published inspiration a durable back-link to the exact source state it was cut from, so an agent can tell whether it is stale and what changed since -- and add an `update-published-inspiration` flow that re-assembles the delta and advances the published repo by exactly one clean commit (v2, v3, ...), without ever loosening publish-inspiration's bootable / base-history / no-pre-cleanup-leak invariants.**
 >
 > ### The gap
+>
 > * A publish writes nothing back to `/code` (the CWD invariant makes the live checkout "done being touched" after assembly) and mints the snapshot commit parented on `BASE_REF` (the shared template base), never on the source workspace's HEAD (an explicit privacy invariant). So today the only trace a publish leaves is the remote repo existing on GitHub -- there is no record, anywhere the source-side agent can read, of *which slug was published, from what source commit, to which repo, at what version*. An agent cannot answer "is my inspiration stale?" and an adopter cannot answer "has it drifted?"
 >
 > ### Recommended primary mechanism
+>
 > * **A committed provenance ledger in the source workspace** (an extension of the version-history `.md` the parallel `update-self` change is adding) is the record of record: per published slug it holds repo URL/owner/name, the **source HEAD sha at publish**, `BASE_REF`, the **published snapshot sha**, inspiration **version n**, date, visibility, and the include set. Chosen over tags-as-primary because it is durable (committed -> carried by `github-sync`, unlike a bare ref) and reuses the codebase's existing pattern of keying provenance off committed markers, not tags.
 > * **Complemented by an annotated git tag `inspiration/<slug>/v<n>`** pushed into the **published repo** at each snapshot commit -- the durable, adopter-facing version marker and the recovery index for the version counter if the ledger is lost. A same-named lightweight tag in the source is an optional convenience for `git diff`, not the record of record (source refs are not reliably synced).
 >
 > ### Updating a published inspiration
+>
 > * `update-published-inspiration <slug>` reads the ledger, fetches the published repo's current `main`, verifies its tip matches the recorded snapshot sha, and computes the delta (`git diff <recorded-source-sha> HEAD` over the recorded include paths). No delta -> tell the user it is already current.
 > * The update **re-assembles from the published tip's tree** (not from raw `BASE_REF`), so the finished manifest prose, Prerequisites/Holes, bespoke thumbnail, and adopters' Adaptation history are preserved; only the newer app changes are overlaid, re-scanned for secrets, and the same published-version modifications re-applied.
 > * It mints **one clean commit parented on the previous published tip** (fast-forward push, no force), appends a **Publication history** entry (distinct from adopters' Adaptation history), bumps to **v(n+1)**, moves the tag, and updates the ledger. The base-history + all-commits-above-base-are-post-cleanup invariant holds; `merge-base(template, tip)` stays `BASE_REF`, so composability is unchanged.
 >
 > ### Scope note
+>
 > * This proposal designs behavior only. It does not weaken any publish-inspiration guard-rail; it adds a deliberate, post-push, single-file ledger commit to `/code` (the one sanctioned exception to "done being touched") and a new update lead beside publish/use.
 
 ## Overview
@@ -36,7 +40,7 @@
 - **Two distinct axes of "staleness"** that the current model cannot even name, let alone report:
   - *app-delta*: the included app/feature paths changed in the source since publish.
   - *base-delta*: `BASE_REF` moved (the mind ran `update-self`), so the template substrate the snapshot sits on is older than the mind's current base -- even if the app itself is unchanged.
-  These are different questions with different remedies, and any status mechanism must distinguish them.
+    These are different questions with different remedies, and any status mechanism must distinguish them.
 
 ## The status / awareness mechanism
 

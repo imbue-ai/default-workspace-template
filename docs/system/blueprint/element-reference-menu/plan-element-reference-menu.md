@@ -28,16 +28,16 @@ The five principles of the workspace app model hold: one owner per fact; the she
 
 ## 2. Glossary
 
-| Term | Meaning |
-|---|---|
-| Element reference | The JSON description of one element on one page, with the scope the page knows (section 3.1) |
-| Reference id | The reference's random name, `REF-<11 base-36 characters>`, minted when it is built; the message calls it by this |
-| Reference block | The text a reference travels as until a chat attaches it: a fenced `json` block holding the reference (section 3.2) |
-| Reference file | The attachment a reference becomes when it enters a composer: `REF-<id>.json`, uploaded as any file the user attaches (section 3.2) |
-| Standard rows | The rows the native menu would have offered: the edit rows, the link rows, the image rows |
-| Reference rows | "Copy reference", "Explain...", "Modify..." |
-| Element menu | A page's context menu: the page's own rows, then the standard rows, then the reference rows |
-| Draft | Text put into a chat's composer, unsent, through the chat's `draft` launch path (the post-launch-paths plan); the composer attaches any reference block in it |
+| Term              | Meaning                                                                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Element reference | The JSON description of one element on one page, with the scope the page knows (section 3.1)                                                                  |
+| Reference id      | The reference's random name, `REF-<11 base-36 characters>`, minted when it is built; the message calls it by this                                             |
+| Reference block   | The text a reference travels as until a chat attaches it: a fenced `json` block holding the reference (section 3.2)                                           |
+| Reference file    | The attachment a reference becomes when it enters a composer: `REF-<id>.json`, uploaded as any file the user attaches (section 3.2)                           |
+| Standard rows     | The rows the native menu would have offered: the edit rows, the link rows, the image rows                                                                     |
+| Reference rows    | "Copy reference", "Explain...", "Modify..."                                                                                                                   |
+| Element menu      | A page's context menu: the page's own rows, then the standard rows, then the reference rows                                                                   |
+| Draft             | Text put into a chat's composer, unsent, through the chat's `draft` launch path (the post-launch-paths plan); the composer attaches any reference block in it |
 
 ## 3. The model
 
@@ -46,29 +46,29 @@ The five principles of the workspace app model hold: one owner per fact; the she
 A reference is one JSON object under one top-level key, `element_reference`, whose fields are `snake_case` like every JSON body in the workspace.
 Every field is present; a fact the page does not know is `null` (a scalar) or empty (a list, an object, a string that is naturally empty such as a text).
 
-| Field | Value |
-|---|---|
-| `reference_id` | `REF-` and eleven random base-36 characters, minted when the reference is built: the file's name and the word the message calls it by |
-| `app` | The app the page belongs to, from the shell's handshake (section 5); `null` on a top-level visit |
-| `window_id`, `desktop_id`, `client_id` | From the handshake; `null` on a top-level visit |
-| `page_origin` | `location.origin` |
-| `page_path` | `location.pathname` plus `location.search` |
-| `page_title` | `document.title` |
-| `viewport` | `{"width", "height"}`: the page's inner size in CSS pixels |
-| `pointer` | `{"client_x", "client_y", "page_x", "page_y"}`: where the right-click landed, in viewport and in document coordinates |
-| `tag` | The element's tag name, lower case |
-| `id` | The element's `id`, or `null` |
-| `classes` | The element's class list, in order, every class kept |
-| `attributes` | Every attribute but `class` and `id` (carried above), by name, `style` included; a password field's `value` attribute is withheld as its value is |
-| `role` | The `role` attribute, or `null` |
-| `aria_label` | The `aria-label` attribute, or `null` |
-| `selection_text` | The document's selected text at the click, or `""` |
-| `selection_box` | `{"x", "y", "width", "height"}`: the client rect of the selection's range, or `null` with no selection |
-| `input_value` | The value of an input, textarea, or select, else `null`; a password field's value is never carried (the reference reaches the clipboard, a message, and a file), so it is `null` there too |
-| `link_href` | The `href` of the nearest enclosing anchor, or `null` |
-| `image_src` | The `src` of an image element, or `null` |
-| `selector` | A CSS selector that matches exactly this element in the document (section 3.1.1) |
-| `bounding_box` | `{"x", "y", "width", "height"}`: the element's client rect |
+| Field                                  | Value                                                                                                                                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `reference_id`                         | `REF-` and eleven random base-36 characters, minted when the reference is built: the file's name and the word the message calls it by                                                      |
+| `app`                                  | The app the page belongs to, from the shell's handshake (section 5); `null` on a top-level visit                                                                                           |
+| `window_id`, `desktop_id`, `client_id` | From the handshake; `null` on a top-level visit                                                                                                                                            |
+| `page_origin`                          | `location.origin`                                                                                                                                                                          |
+| `page_path`                            | `location.pathname` plus `location.search`                                                                                                                                                 |
+| `page_title`                           | `document.title`                                                                                                                                                                           |
+| `viewport`                             | `{"width", "height"}`: the page's inner size in CSS pixels                                                                                                                                 |
+| `pointer`                              | `{"client_x", "client_y", "page_x", "page_y"}`: where the right-click landed, in viewport and in document coordinates                                                                      |
+| `tag`                                  | The element's tag name, lower case                                                                                                                                                         |
+| `id`                                   | The element's `id`, or `null`                                                                                                                                                              |
+| `classes`                              | The element's class list, in order, every class kept                                                                                                                                       |
+| `attributes`                           | Every attribute but `class` and `id` (carried above), by name, `style` included; a password field's `value` attribute is withheld as its value is                                          |
+| `role`                                 | The `role` attribute, or `null`                                                                                                                                                            |
+| `aria_label`                           | The `aria-label` attribute, or `null`                                                                                                                                                      |
+| `selection_text`                       | The document's selected text at the click, or `""`                                                                                                                                         |
+| `selection_box`                        | `{"x", "y", "width", "height"}`: the client rect of the selection's range, or `null` with no selection                                                                                     |
+| `input_value`                          | The value of an input, textarea, or select, else `null`; a password field's value is never carried (the reference reaches the clipboard, a message, and a file), so it is `null` there too |
+| `link_href`                            | The `href` of the nearest enclosing anchor, or `null`                                                                                                                                      |
+| `image_src`                            | The `src` of an image element, or `null`                                                                                                                                                   |
+| `selector`                             | A CSS selector that matches exactly this element in the document (section 3.1.1)                                                                                                           |
+| `bounding_box`                         | `{"x", "y", "width", "height"}`: the element's client rect                                                                                                                                 |
 
 Nothing is truncated: a selection of any length arrives whole, since the reference travels as a file (section 3.2).
 The element's own text, its markup, and its ancestors are deliberately not carried: they are large, and they locate nothing the id, the classes, the attributes, and the selector do not.
@@ -107,38 +107,38 @@ That is the whole vocabulary of a right-click menu, for a built-in app and an ag
 
 The standard rows, each present only when it applies:
 
-| Row | Present when | Does |
-|---|---|---|
-| Cut | The target is editable and text is selected in it | Copies the selection to the clipboard and deletes it |
-| Copy | Text is selected (editable or not) | Copies the selection |
-| Paste | The target is editable and the browser exposes `navigator.clipboard.readText` | Inserts the clipboard's text at the caret |
-| Select All | The target is editable | Selects the field's whole value |
-| Copy link address | The target is in an anchor with an `href` | Copies the absolute URL |
-| Open link | The target is in an anchor with an `href` | Clicks the link, so it opens as a click on it would (the app contract's link rule, desktop-interface contracts.md section 7): a file in the File Viewer, a local URL as the window of the app on whose `<label>.localhost` host or registered port it is, or else in the workspace's browser, an app's address as that app's window, an external web, mail, or phone link in the app of the workspace registered for it, else outside the workspace |
-| Copy image | The target is a loaded image whose pixels the page can read (one of the page's own origin or inline in it, or one loaded with CORS), and the browser writes images to the clipboard | Puts the image on the clipboard, as the PNG a canvas makes of it |
-| Copy image address | The target is an image with a `src` | Copies the absolute URL |
+| Row                | Present when                                                                                                                                                                        | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cut                | The target is editable and text is selected in it                                                                                                                                   | Copies the selection to the clipboard and deletes it                                                                                                                                                                                                                                                                                                                                                                                                |
+| Copy               | Text is selected (editable or not)                                                                                                                                                  | Copies the selection                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Paste              | The target is editable and the browser exposes `navigator.clipboard.readText`                                                                                                       | Inserts the clipboard's text at the caret                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Select All         | The target is editable                                                                                                                                                              | Selects the field's whole value                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Copy link address  | The target is in an anchor with an `href`                                                                                                                                           | Copies the absolute URL                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Open link          | The target is in an anchor with an `href`                                                                                                                                           | Clicks the link, so it opens as a click on it would (the app contract's link rule, desktop-interface contracts.md section 7): a file in the File Viewer, a local URL as the window of the app on whose `<label>.localhost` host or registered port it is, or else in the workspace's browser, an app's address as that app's window, an external web, mail, or phone link in the app of the workspace registered for it, else outside the workspace |
+| Copy image         | The target is a loaded image whose pixels the page can read (one of the page's own origin or inline in it, or one loaded with CORS), and the browser writes images to the clipboard | Puts the image on the clipboard, as the PNG a canvas makes of it                                                                                                                                                                                                                                                                                                                                                                                    |
+| Copy image address | The target is an image with a `src`                                                                                                                                                 | Copies the absolute URL                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 The reference rows, always present:
 
-| Row | Does |
-|---|---|
-| Copy reference | Puts the reference block on the clipboard |
-| Explain... | Drafts `Explain what I attached in <reference_id>`, a blank line, the reference block |
-| Modify... | Drafts `Change <reference_id> to ` (a space to type after), a blank line, the reference block |
+| Row            | Does                                                                                          |
+| -------------- | --------------------------------------------------------------------------------------------- |
+| Copy reference | Puts the reference block on the clipboard                                                     |
+| Explain...     | Drafts `Explain what I attached in <reference_id>`, a blank line, the reference block         |
+| Modify...      | Drafts `Change <reference_id> to ` (a space to type after), a blank line, the reference block |
 
 "Editable" means an `input` (but not one of the button-like types), a `textarea`, or an element inside a `contenteditable` region.
 A row that fails at run time (the clipboard refused) reports the failure to the console; nothing else changes.
 
 ### 3.4 Where a draft goes
 
-| Surface | The draft goes |
-|---|---|
-| The shell's own chrome (title bars, the taskbar, the backdrop, the launcher) | `DesktopStore.draftText` (section 6) |
-| A chat page with a composer (`/<chat-id>`) | Straight into its own composer, no shell round trip |
-| A chat root (`/`, the rail and the frame around the selected chat) | Into the selected chat's composer; with none selected, `shell:draft-text` |
-| A sub-agent view (`/<chat>.<agent>.<session>`) | `shell:draft-text`, relayed by the chat root when it frames the view |
-| The Getting Started page | `shell:draft-text` |
-| An agent-built app | `shell:draft-text` |
+| Surface                                                                      | The draft goes                                                            |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| The shell's own chrome (title bars, the taskbar, the backdrop, the launcher) | `DesktopStore.draftText` (section 6)                                      |
+| A chat page with a composer (`/<chat-id>`)                                   | Straight into its own composer, no shell round trip                       |
+| A chat root (`/`, the rail and the frame around the selected chat)           | Into the selected chat's composer; with none selected, `shell:draft-text` |
+| A sub-agent view (`/<chat>.<agent>.<session>`)                               | `shell:draft-text`, relayed by the chat root when it frames the view      |
+| The Getting Started page                                                     | `shell:draft-text`                                                        |
+| An agent-built app                                                           | `shell:draft-text`                                                        |
 
 `shell:draft-text` is the new contract message (section 5); the shell answers it with `DesktopStore.draftText`, which runs the pinned app's draft launch path (the chat's `draft`, `target = current_chat`, `is_draft = "true"`) into this client's view of the pinned window, so the draft lands in the chat that window shows, else the main chat, else the most recently messaged chat, else a new provisional one, exactly as "Design your own..." lands.
 
@@ -147,15 +147,15 @@ Two references drafted before a send are two chips and two prompt lines, each na
 
 ### 3.5 Ownership
 
-| Fact or verb | Owner |
-|---|---|
-| What a reference holds, and the selector rule | The library's `element_reference.ts` |
-| Which standard rows a target admits, and what each does | The library's `context_menu_rows.ts` |
-| Opening a page's menu and drawing it | The page: the shell, each built-in, and each agent-built app, through the library |
-| Turning a draft text into a launch of the pinned app's draft launch path | The shell's store |
-| Which chat receives a draft, and holding it until the root applies it | The chat app's intake (the post-launch-paths plan) |
-| Attaching a reference as a file, and showing its chip | The chat app: the frontend helper every composer entry runs, over the upload path every attachment takes |
-| Serving the library's modules from an app's origin | The shell and each agent-built app, at `/_static/app_contract.js` and `/_static/context_menu.js`; a built-in that draws the menu bundles the library from source |
+| Fact or verb                                                             | Owner                                                                                                                                                            |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What a reference holds, and the selector rule                            | The library's `element_reference.ts`                                                                                                                             |
+| Which standard rows a target admits, and what each does                  | The library's `context_menu_rows.ts`                                                                                                                             |
+| Opening a page's menu and drawing it                                     | The page: the shell, each built-in, and each agent-built app, through the library                                                                                |
+| Turning a draft text into a launch of the pinned app's draft launch path | The shell's store                                                                                                                                                |
+| Which chat receives a draft, and holding it until the root applies it    | The chat app's intake (the post-launch-paths plan)                                                                                                               |
+| Attaching a reference as a file, and showing its chip                    | The chat app: the frontend helper every composer entry runs, over the upload path every attachment takes                                                         |
+| Serving the library's modules from an app's origin                       | The shell and each agent-built app, at `/_static/app_contract.js` and `/_static/context_menu.js`; a built-in that draws the menu bundles the library from source |
 
 ### 3.6 Invariants
 
@@ -220,9 +220,9 @@ A `contextmenu` event raised from the keyboard carries a `(0, 0)` position; the 
 
 Two additions to the app contract (contracts.md section 7), both additive; shipped types are unchanged.
 
-| Direction | Type | Payload |
-|---|---|---|
-| shell to page | `shell:handshake` | gains `"app"`: the name of the app the frame's window belongs to; a page reads a missing one as `""` |
+| Direction     | Type               | Payload                                                                                                                                                                                                                                            |
+| ------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| shell to page | `shell:handshake`  | gains `"app"`: the name of the app the frame's window belongs to; a page reads a missing one as `""`                                                                                                                                               |
 | page to shell | `shell:draft-text` | `{"text"}`; the shell drafts the text into the chat the pinned app's draft launch path names, as "Design your own..." does (the post-launch-paths plan section 4.3); with no app on the machine taking a draft the shell notifies and does nothing |
 
 `connectToShell` returns `draftText(text)` beside `startWithText(text)`, and `ShellHandshake` gains `app`.
