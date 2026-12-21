@@ -9,6 +9,14 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 ### Added
 
 - Added: Showcase presents three more apps after Orchard: Margin (invoices from tracked hours), Reel Maker (turns an app into a short vertical reel) and Dither (dot-drawing canvas for iPad and Apple Pencil).
+- Added: `app-manifest critical-reach` prints which critical apps a set of paths or a diff reaches (own directory, supervisord program files, runtime Python and npm dependencies, root `pyproject.toml`/`uv.lock`), read from the tree's manifests and packages rather than hand-kept lists.
+- Added: The sign-in sandbox (`auth_sandbox`) can sign a workspace in through the owner's own browser for plain OAuth-redirect services: `POST /sign-in` takes `browser` (`SANDBOX` or `OWN`) and a new `POST /sign-in/callback` forwards the callback, when the sandbox is created with `AUTH_SANDBOX_CALLBACK_PAYLOAD`. mngr is pinned to a commit with `Latchkey.auth_browser_in_own_browser`.
+- Added: `disk_headroom.warning_level`, the resource gauge's disk warning level (5 GB by default), which the gauge and the Caretaker's nightly check now share.
+- Added: `caretaker finding <key> dismissed` keeps a problem the user explained or said to leave quiet until it gets worse; the Caretaker saves what the user said to workspace memory and reads memory before raising a problem, on non-Claude harnesses too.
+- Added: Element menu `extraRows` can be check rows and one-level submenus, and action rows take an `icon` and a `tone` (`danger`, `quiet`); `/_static/context_menu.js` draws them in the workspace theme. New `.agents/shared/references/right-click-menus.md`, referenced by `build-app`, shows how an app adds its own rows.
+- Added: "Copy image" in an image's right-click menu, where the page can read the image.
+- Added: `system/test_context_menu_rules.py` fails on any app's right-click handler that prevents the default, user apps included, unless an `// own-context-menu: <reason> -- <why>` marker explains it.
+- Added: Bug reports include recent `.log` files under `data/.tasks/` (workspace and each agent worktree) as `task-logs/<owner>/<path>`, each secret-scanned on its own, so backgrounded command and update test-gate output reaches the report.
 
 ### Changed
 
@@ -17,10 +25,23 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: The first-run provider page's background is Imbue Studio's new first-run warm off-white (`#faf8f2`, was `#fff8e9`), matching Studio's title bar.
 - Changed: Desktop shortcuts belong to a person, not a desktop: every desktop a person owns shows the same list (kept in a new `shortcuts.json`), and a person with no list of their own sees and follows the workspace owner's until their first change. On update, each person keeps their first desktop's list; their other desktops' lists are dropped. Viewing someone else's desktop shows that person's shortcuts read-only, and "Add to desktop" is refused there.
 - Changed: `workspace_layout`: `Desktop` and `DesktopView` no longer carry `shortcuts`; `InventoryDocument.shortcuts` maps each person key to their list; the shortcut ops take a `PersonTarget` (a `desktop` argument is refused) and answer `ShortcutsOpAnswer`. `workspace-layout shortcuts` and `shortcut set|move|remove` act on the target client's user with no `--desktop`, and `workspace-layout desktops` lists no shortcuts.
+- Changed: `update-app`'s careful flow, `heal-creation` and update-self's critical-app leases route and lease by `app-manifest critical-reach` instead of a hand-written list of five libraries, so edits to the many other libraries the chat and shell import at runtime get a lease and rollback. Paths it names are never edited in the served tree, and a non-critical app's frontend change no longer leases the shell and chat.
+- Changed: Every right-click menu in the workspace goes through the shared element menu: chats in the rail, taskbar and floating entries, desktop shortcuts, the bare desktop, overview thumbnails, launcher rows, the tray's agent and the resource gauge lead with their own rows, followed by the standard and reference rows.
+- Changed: In the desktop app, web Studio and at sharing URLs, right-clicking text being edited, a selection or a plain link (on macOS, any text without rows of its own) opens the native menu, and Shift+right-click gives the native menu anywhere. Pages learn of a native menu from the handshake's new `drawsContextMenus` or `installElementContextMenu`'s `hasNativeMenu` option.
+- Changed: Workspaces created on Modal or Lima run services and chats with `HOME=/home/user`, as on Imbue Cloud, so Antigravity chats find the signed-in AI accounts; on update, an existing workspace's account store moves from `/root/.minds` to `/home/user/.minds`.
+- Changed: The Caretaker's disk finding fires at or below the gauge's warning level instead of at 85% used, names the space left and the level, and no longer counts a shared docker disk's host files as the workspace's own.
+- Changed: On a phone, sending a chat message closes the on-screen keyboard and keeps it closed, instead of reopening it.
+- Changed: The show-around tour's Discord button uses the tracked link `https://tryimbue.link/studiodiscord`.
+- Changed: The `datalib` skill installs Datalib v0.64.0: `problems` rows are only `error` or `warning` (columns `stage`, `outcome`, `render_version` removed), Beeper sources can fetch older messages, the app's tabs are rows of panes with the Library tree as sole sidebar, and older stores upgrade in place.
 
 ### Removed
 
 - Removed: Per-desktop shortcut routes `POST /api/desktops/<id>/shortcuts`, `.../shortcuts/move` and `.../shortcuts/remove`, replaced by `GET`/`POST /api/shortcuts/me`, `/api/shortcuts/me/move` and `/api/shortcuts/me/remove` on the requester's own list; `GET /api/inventory` and a new `shortcuts_updated` socket message carry every person's list.
+
+### Fixed
+
+- Fixed: On a phone, an empty chat composer stays one line tall: a long placeholder is cut with an ellipsis instead of pushing the buttons onto a second row.
+- Fixed: Workspace images build from scratch again: OpenCode 1.19.5 is installed from its GitHub release, checked against a sha256, instead of through OpenCode's install script.
 
 ## [minds-v0.12.0] - 2026-12-16
 
