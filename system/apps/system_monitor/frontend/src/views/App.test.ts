@@ -4,15 +4,22 @@ import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { DiskResponse, StatsResponse } from "../models/api";
+import type { StartOutcome } from "@imbue/workspace-ui/src/app_contract";
+
+import type { AppEntry, AppsResponse, DiskResponse, StatsResponse } from "../models/api";
 import { EVERY_MS, MonitorModel, SCANNING_EVERY_MS, viewOf, type MonitorHost } from "../models/monitor";
-import { GB, diskOf, scanOf, statsOf } from "../testing/records";
+import { GB, MB, diskOf, scanOf, statsOf } from "../testing/records";
 import { App } from "./App";
+import { imageSvg } from "./AppsView";
 
 const requests: string[] = [];
 const bodies: unknown[] = [];
 let stats: () => StatsResponse = () => statsOf();
 let disk: () => DiskResponse = () => diskOf();
+let apps: () => AppsResponse = () => ({ apps: [] });
+const startedChats: string[] = [];
+/** What the shell answers a chat started from the page. */
+let chatOutcome: StartOutcome = { isOpened: true };
 /** Scripted answers by "METHOD path": a status and a body, in place of the defaults. */
 let scripted: Record<string, { status: number; body: unknown }> = {};
 let isUnreachable = false;
@@ -27,6 +34,7 @@ function answer(url: string, method: string): Response {
   if (script !== undefined) return json(script.status, script.body);
   if (path === "/api/stats") return json(200, stats());
   if (path === "/api/disk") return json(200, disk());
+  if (path === "/api/apps") return json(200, apps());
   if (path === "/api/disk/scan") return json(202, { scan: scanOf({ state: "scanning" }) });
   if (path === "/api/history") {
     return json(200, { span: "1h", step_seconds: 60, samples: [{ t: Date.now() - 60_000, cpu: 0.9, memory: 0.6 }] });
@@ -42,6 +50,10 @@ function visibleHost(): MonitorHost & { hide: () => void; show: () => void } {
   return {
     isHidden: () => isHidden,
     onVisibilityChange: (next) => (listener = next),
+    startWithText: (text: string): Promise<StartOutcome> => {
+      startedChats.push(text);
+      return Promise.resolve(chatOutcome);
+    },
     hide: () => {
       isHidden = true;
       listener();
@@ -85,6 +97,9 @@ beforeEach(() => {
   bodies.length = 0;
   stats = () => statsOf();
   disk = () => diskOf();
+  apps = () => ({ apps: [] });
+  startedChats.length = 0;
+  chatOutcome = { isOpened: true };
   scripted = {};
   isUnreachable = false;
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
@@ -453,5 +468,113 @@ describe("the disk view", () => {
     expect(button().disabled).toBe(false);
     expect(rowTexts(root)).toEqual(["Workspace files6.0 GB", "data your files4.0 GB", "Everything else10 GB"]);
     expect(text(root, ".scan-missing")).toBe("Could not measure: caches.");
+  });
+});
+
+describe("the apps view", () => {
+  const bookTracker: AppEntry = {
+    name: "book-tracker",
+    display_name: "Book Tracker",
+    description: "Books I am reading",
+    icon: "<svg xmlns='http://www.w3.org/2000/svg'/>",
+    is_running: true,
+    memory_bytes: 300 * MB,
+    disk_bytes: 2 * GB,
+  };
+  const sensorWatch: AppEntry = {
+    ...bookTracker,
+    name: "sensor-watch",
+    display_name: "Sensor Watch",
+    description: "",
+    icon: "",
+    is_running: false,
+    memory_bytes: null,
+    disk_bytes: null,
+  };
+
+  it("draws an icon registered without the SVG namespace as an image that has it", () => {
+    expect(imageSvg('<svg viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>')).toBe(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>',
+    );
+    expect(imageSvg(bookTracker.icon)).toBe(bookTracker.icon);
+  });
+
+  it("is reached from the overview", async () => {
+    const { root } = await openPage("/");
+
+    expect(root.querySelector<HTMLAnchorElement>(".apps-link")?.getAttribute("href")).toBe("/apps");
+  });
+
+  it("lists each of the user's apps with its memory and disk, and says when there are none", async () => {
+    const tinyNotes: AppEntry = { ...bookTracker, name: "tiny-notes", memory_bytes: 0, disk_bytes: 100 * 1024 };
+    apps = () => ({ apps: [bookTracker, sensorWatch, tinyNotes] });
+    const { root } = await openPage("/apps");
+
+    expect(requests).toContain("GET /api/apps");
+    expect(text(root, "[data-app='tiny-notes'] [data-memory]")).toBe("0 MB");
+    expect(text(root, "[data-app='tiny-notes'] [data-disk]")).toBe("<1 MB");
+    expect(text(root, "h1")).toBe("Apps");
+    expect(text(root, "[data-app='book-tracker'] [data-memory]")).toBe("300 MB");
+    expect(text(root, "[data-app='book-tracker'] [data-disk]")).toBe("2.0 GB");
+    expect(text(root, "[data-app='sensor-watch'] [data-memory]")).toBe("Stopped");
+    expect(text(root, "[data-app='sensor-watch'] [data-disk]")).toBe("--");
+    expect(root.querySelector("[data-app='book-tracker'] img")?.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
+
+    apps = () => ({ apps: [] });
+    await vi.advanceTimersByTimeAsync(EVERY_MS);
+    await settle();
+    expect(text(root, ".apps-empty")).toBe("You have not built or installed any apps.");
+  });
+
+  it("starts a chat that removes the app only once Uninstall is confirmed", async () => {
+    apps = () => ({ apps: [bookTracker, sensorWatch] });
+    const { root, model } = await openPage("/apps");
+
+    root.querySelector<HTMLButtonElement>("[data-app='sensor-watch'] .uninstall-button")?.click();
+    await settle();
+    expect(model.uninstallQuestion?.app.name).toBe("sensor-watch");
+    expect(document.body.textContent).toContain("Uninstall Sensor Watch?");
+    expect(startedChats).toEqual([]);
+
+    model.dismissUninstall();
+    expect(model.uninstallQuestion).toBeNull();
+    expect(startedChats).toEqual([]);
+
+    model.askToUninstall(sensorWatch);
+    await model.confirmUninstall();
+    expect(startedChats).toEqual(["Uninstall the Sensor Watch app (sensor-watch)."]);
+    expect(model.uninstallQuestion).toBeNull();
+    m.redraw.sync();
+    expect(text(root, "[data-app='sensor-watch'] .uninstall-started")).toBe("Uninstall started in a chat");
+    // A chat that declined leaves Uninstall usable.
+    root.querySelector<HTMLButtonElement>("[data-app='sensor-watch'] .uninstall-button")?.click();
+    await settle();
+    expect(model.uninstallQuestion?.app.name).toBe("sensor-watch");
+    model.dismissUninstall();
+
+    // Gone from the list once the chat removed it; listed again later, it reads as never started.
+    apps = () => ({ apps: [bookTracker] });
+    await vi.advanceTimersByTimeAsync(EVERY_MS);
+    await settle();
+    expect(model.uninstallStarted.size).toBe(0);
+    apps = () => ({ apps: [bookTracker, sensorWatch] });
+    await vi.advanceTimersByTimeAsync(EVERY_MS);
+    await settle();
+    expect(root.querySelector("[data-app='sensor-watch'] .uninstall-started")).toBeNull();
+  });
+
+  it("leaves the app's row as it was when the shell could not open the chat", async () => {
+    apps = () => ({ apps: [bookTracker, sensorWatch] });
+    chatOutcome = { isOpened: false, failure: { message: "No answer.", details: null, isHelpOwed: false } };
+    const { root, model } = await openPage("/apps");
+
+    model.askToUninstall(sensorWatch);
+    await model.confirmUninstall();
+    m.redraw.sync();
+
+    expect(startedChats).toEqual(["Uninstall the Sensor Watch app (sensor-watch)."]);
+    expect(model.uninstallQuestion).toBeNull();
+    expect(model.uninstallStarted.size).toBe(0);
+    expect(root.querySelector("[data-app='sensor-watch'] .uninstall-started")).toBeNull();
   });
 });

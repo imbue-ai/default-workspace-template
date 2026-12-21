@@ -5,7 +5,7 @@ nothing to disk: the graphs and the busy stretches come from the files the
 resource sampler keeps (``oom_priority.resource_sampler``), and every open
 window shares one snapshot of the rest, taken at most every few seconds (see
 ``stats``). The views are paths of one page (``/``, ``/cpu``, ``/memory``,
-``/disk``), so the shell reopens a window on the view it was on.
+``/disk``, ``/apps``), so the shell reopens a window on the view it was on.
 
 - Listen address: bind ``HOST`` and ``PORT`` (defined below), which default
   to the loopback address and this app's assigned port but honor the
@@ -40,6 +40,7 @@ from imbue.app_sdk.api_schema import (
 from imbue.app_sdk.request_guard import install_request_guard
 from imbue.app_sdk.routes import model_response, parse_request_body
 from oom_priority import stopping
+from supervisord_client.rpc import supervised_pids
 from werkzeug.serving import run_simple
 from workspace_backups.runs import backup_events_directory
 from workspace_themes.flask_routes import (
@@ -47,8 +48,9 @@ from workspace_themes.flask_routes import (
     register_workspace_theme_route,
 )
 
-from system_monitor import backups, cpu, disk, memory, stats
+from system_monitor import apps, backups, cpu, disk, memory, programs, stats
 from system_monitor.data_types import (
+    AppsResponse,
     DiskResponse,
     HealthResponse,
     HistoryResponse,
@@ -83,8 +85,8 @@ SHELL_MODULES = {path.name: path for path in SHELL_MODULE_PATHS}
 # connects itself to the shell, and its bundle under assets/.
 STATIC_DIR = Path(__file__).parent / "static"
 PAGE_DOCUMENT_FILENAME = "index.html"
-# The views of the one page: the overview at the root and one per resource.
-VIEW_PATHS = ("/", "/cpu", "/memory", "/disk")
+# The views of the one page: the overview at the root, one per resource, and the Apps view.
+VIEW_PATHS = ("/", "/cpu", "/memory", "/disk", "/apps")
 # A bundle file Vite named from its content, which may be cached for good; the rest is checked on every load.
 _HASHED_ASSET = re.compile(r"-[A-Za-z0-9_-]{8}\.(js|css)$")
 _A_YEAR_IN_SECONDS = 365 * 24 * 60 * 60
@@ -105,6 +107,15 @@ DISK_SCANNER = disk.DiskScanner(
     lambda: disk.scan(memory.disk(stats.WORKSPACE_DIR)["used"])
 )
 
+# What the user's apps take on disk: one walk of their folders, reused for a minute while the Apps view polls.
+# supervisord runs the app from the repo root, whose registry and app records are the live ones.
+APP_DISK = stats.SharedSnapshot(
+    lambda: apps.measure_disk(
+        Path.cwd(), apps.user_app_rows(Path.cwd(), programs.registry_rows())
+    ),
+    max_age=60.0,
+)
+
 # What every route exchanges, which the app's API document publishes and every answer is checked against.
 ROUTE_TABLE: RouteTable = {
     ("GET", "/"): SchemalessRoute(reason="the System Monitor page, on its overview"),
@@ -115,12 +126,16 @@ ROUTE_TABLE: RouteTable = {
     ("GET", "/disk"): SchemalessRoute(
         reason="the System Monitor page, on its disk view"
     ),
+    ("GET", "/apps"): SchemalessRoute(
+        reason="the System Monitor page, on its view of the user's apps"
+    ),
     ("GET", "/assets/{filename}"): SchemalessRoute(
         reason="one file of the page's built bundle"
     ),
     ("GET", "/api/stats"): RouteModels(response_model=StatsResponse),
     ("GET", "/api/history"): RouteModels(response_model=HistoryResponse),
     ("GET", "/api/disk"): RouteModels(response_model=DiskResponse),
+    ("GET", "/api/apps"): RouteModels(response_model=AppsResponse),
     ("POST", "/api/disk/scan"): RouteModels(
         response_model=ScanResponse,
         success_status=202,
@@ -195,6 +210,12 @@ def disk_view() -> Response:
     return _page()
 
 
+@app.route("/apps")
+def apps_view() -> Response:
+    """The System Monitor page, on its view of the user's apps."""
+    return _page()
+
+
 @app.route("/assets/<path:filename>")
 def asset(filename: str) -> Response:
     """One file of the page's built bundle, by name; one named from its content is cached for good."""
@@ -246,6 +267,32 @@ def get_disk() -> Response:
                 "disk": memory.disk(stats.WORKSPACE_DIR),
                 "backups": backups.summarize(backup_events_directory(os.environ)),
                 "scan": DISK_SCANNER.snapshot(),
+            }
+        )
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/api/apps")
+def get_apps() -> Response:
+    """The apps the user built or installed: what each holds in memory and on disk, and whether it runs."""
+    app_rows = apps.user_app_rows(Path.cwd(), programs.registry_rows())
+    names = {str(row["name"]) for row in app_rows}
+    disk_by_name = APP_DISK.get()
+    if not names <= disk_by_name.keys():
+        # An app added since the last walk would otherwise show as unmeasured until the walk is retaken.
+        APP_DISK.forget()
+        disk_by_name = APP_DISK.get()
+    response = model_response(
+        AppsResponse.model_validate(
+            {
+                "apps": apps.list_apps(
+                    app_rows,
+                    supervised_pids(),
+                    SNAPSHOT.get()["usage"],
+                    disk_by_name,
+                )
             }
         )
     )
