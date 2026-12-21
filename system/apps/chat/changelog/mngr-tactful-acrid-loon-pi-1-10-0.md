@@ -1,0 +1,1 @@
+The sign-in check for a pi account is described and tested against what pi 1.10.0 prints for a folder it takes no key from, and a test checks that the installed pi's model list holds the default model of every pi account.

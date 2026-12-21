@@ -423,11 +423,12 @@ def plan_apply(
     )
 
 
-# The ``setup_system.sh`` defaults that pin an agent harness's version.
+# The ``setup_system.sh`` defaults that pin an agent harness's version or its dependencies.
 HARNESS_VERSION_PIN_VARS = (
     "CLAUDE_CODE_VERSION",
     "CODEX_VERSION",
     "PI_VERSION",
+    "PI_DEPENDENCY_CUTOFF",
     "PI_SUBAGENTS_VERSION",
     "PI_WEB_ACCESS_VERSION",
     "OPENCODE_VERSION",

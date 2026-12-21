@@ -54,7 +54,7 @@ class AccountType(FrozenModel):
 #
 # Deliberately absent, and why:
 #   amazon-bedrock, cloudflare-*   need cloud credentials, not one key
-#   azure-openai-responses         needs an endpoint and a deployment alongside the key
+#   azure                          needs an endpoint and a deployment alongside the key
 #   google-vertex                  needs a project and a location
 #   github-copilot, openai-codex   OAuth only (and codex is its own account type)
 #   opencode-go                    has its own account type, so listing it here would duplicate it
