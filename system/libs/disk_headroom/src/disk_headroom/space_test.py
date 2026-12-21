@@ -113,13 +113,27 @@ def test_a_stale_file_reads_as_no_room_left(
     assert space.free == 0
 
 
+def _path_on_another_filesystem(disk: Path) -> Path:
+    # Filesystems are told apart by size. /dev is beside the disk on most machines; some
+    # sandboxes give it the disk's own size, and /proc, which reports none, is beside it there.
+    disk_total = shutil.disk_usage(disk).total
+    for candidate in (Path("/dev"), Path("/proc")):
+        if candidate.is_dir() and shutil.disk_usage(candidate).total != disk_total:
+            return candidate
+    pytest.fail("neither /dev nor /proc reports another size than the test's disk")
+
+
 def test_a_path_on_another_filesystem_is_not_held_to_the_quota(tmp_path: Path) -> None:
-    # /tmp in a workspace is a RAM disk the machine's quota does not cover; /dev
-    # stands in for it here as a filesystem every test machine has beside its disk.
+    # /tmp in a workspace is a RAM disk the machine's quota does not cover; a filesystem
+    # every test machine has beside its disk stands in for it here.
     diskinfo = tmp_path / ".host-diskinfo"
     _write_diskinfo(diskinfo, limit=_GIB, used=_GIB, published_at=_NOW)
 
-    space = read_disk_space(Path("/dev"), host_diskinfo=diskinfo, clock=lambda: _NOW)
+    space = read_disk_space(
+        _path_on_another_filesystem(tmp_path),
+        host_diskinfo=diskinfo,
+        clock=lambda: _NOW,
+    )
 
     assert space.quota_free is None
     assert space.free == space.filesystem_free

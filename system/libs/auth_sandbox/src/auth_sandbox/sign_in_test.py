@@ -4,13 +4,15 @@ from pathlib import Path
 import pytest
 from imbue.mngr_latchkey.core import SignInMethod
 
-from auth_sandbox.errors import SignInRequestError
+from auth_sandbox.errors import MissingMaterialError, SignInRequestError
 from auth_sandbox.interfaces import FinishedCommand
 from auth_sandbox.mock_latchkey_test import FakeLatchkey, FakeLatchkeyRunner
 from auth_sandbox.sign_in import (
+    SignInBrowser,
     SignInOutcome,
     SignInRequest,
     account_for_browser_sign_in,
+    offered_sign_in_browsers,
     offers_browser_sign_in,
     outcome_for_stored_accounts,
     parse_sign_in_request,
@@ -18,10 +20,12 @@ from auth_sandbox.sign_in import (
     run_sign_in,
     write_outcome,
 )
-from auth_sandbox.testing import SLACK_LISTING, SLACK_SERVICE_INFO
+from auth_sandbox.testing import CALLBACK_PAYLOAD, SLACK_LISTING, SLACK_SERVICE_INFO
 
 _REGISTRATION = {"origin": "https://api.example.com", "login": None}
 _GITHUB_LISTING = json.dumps({"github": {"octocat": {"credentialType": "oauth"}}})
+_SANDBOX_ALONE = offered_sign_in_browsers(None)
+_BOTH_BROWSERS = offered_sign_in_browsers(CALLBACK_PAYLOAD)
 
 
 def _request(**overrides: object) -> SignInRequest:
@@ -31,6 +35,7 @@ def _request(**overrides: object) -> SignInRequest:
         "is_new_account": False,
         "registration": None,
         "method": None,
+        "browser": SignInBrowser.SANDBOX,
     }
     fields.update(overrides)
     return SignInRequest.model_validate(fields)
@@ -56,6 +61,7 @@ def _run(
     latchkey: FakeLatchkey,
     runner: FakeLatchkeyRunner,
     tmp_path: Path,
+    callback_payload: str | None = None,
 ) -> SignInOutcome:
     return run_sign_in(
         request,
@@ -64,6 +70,7 @@ def _run(
         "/opt/latchkey",
         {"LATCHKEY_DIRECTORY": str(tmp_path)},
         tmp_path / "browser_state.json.enc",
+        callback_payload,
     )
 
 
@@ -132,6 +139,68 @@ def test_a_new_accounts_sign_in_removes_the_browser_state_before_the_browser_sta
 
     assert outcome.is_signed_in is True
     assert seen == [False]
+
+
+def test_a_sign_in_in_the_owners_own_browser_hands_latchkey_the_payload_and_removes_no_browser_state(
+    tmp_path: Path,
+) -> None:
+    state = tmp_path / "browser_state.json.enc"
+    state.write_bytes(b"machine session")
+    seen: list[bool] = []
+    latchkey = FakeLatchkey(on_auth_browser=lambda: seen.append(state.exists()))
+
+    outcome = _run(
+        _request(browser=SignInBrowser.OWN, is_new_account=True),
+        latchkey,
+        _runner(),
+        tmp_path,
+        CALLBACK_PAYLOAD,
+    )
+
+    assert outcome == SignInOutcome(
+        is_signed_in=True, account="me@example.com", detail=None
+    )
+    assert latchkey.own_browser_calls == [("slack", CALLBACK_PAYLOAD, None)]
+    # Never the sign-in that opens the sandbox's browser.
+    assert latchkey.browser_calls == []
+    assert latchkey.method_calls == []
+    assert seen == [True]
+
+
+def test_a_sign_in_in_the_owners_own_browser_names_the_account_by_the_rule_of_every_sign_in(
+    tmp_path: Path,
+) -> None:
+    latchkey = FakeLatchkey()
+    runner = _runner(
+        services_info=FinishedCommand(
+            returncode=0,
+            stdout=json.dumps({"capabilities": {"detectsLoginAccount": False}}),
+            stderr="",
+        ),
+        listing=json.dumps({"fastmail": {"work": {"credentialType": "oauth"}}}),
+    )
+
+    outcome = _run(
+        _request(service="fastmail", account="work", browser=SignInBrowser.OWN),
+        latchkey,
+        runner,
+        tmp_path,
+        CALLBACK_PAYLOAD,
+    )
+
+    assert outcome == SignInOutcome(is_signed_in=True, account="work", detail=None)
+    assert latchkey.own_browser_calls == [("fastmail", CALLBACK_PAYLOAD, "work")]
+
+
+def test_a_sign_in_in_the_owners_own_browser_cannot_run_in_a_sandbox_created_with_no_payload(
+    tmp_path: Path,
+) -> None:
+    latchkey = FakeLatchkey()
+
+    with pytest.raises(MissingMaterialError, match="no payload"):
+        _run(_request(browser=SignInBrowser.OWN), latchkey, _runner(), tmp_path)
+
+    assert latchkey.own_browser_calls == []
 
 
 def test_a_registration_is_written_after_the_config_merge_and_before_the_service_is_described(
@@ -289,19 +358,65 @@ def test_parse_sign_in_request_reads_every_field_and_ignores_unknown_ones() -> N
             "is_new_account": True,
             "registration": _REGISTRATION,
             "later": 1,
-        }
+        },
+        _SANDBOX_ALONE,
     ) == SignInRequest(
         service="custom_https_api_example_com",
         account="work",
         is_new_account=True,
         registration=_REGISTRATION,
         method=None,
+        browser=SignInBrowser.SANDBOX,
     )
     assert parse_sign_in_request(
-        {"service": "github", "is_new_account": False, "method": "APP"}
+        {"service": "github", "is_new_account": False, "method": "APP"},
+        _SANDBOX_ALONE,
     ) == _request(service="github", method="APP")
     assert (
-        parse_sign_in_request({"service": "slack", "is_new_account": False})
+        parse_sign_in_request(
+            {"service": "slack", "is_new_account": False}, _SANDBOX_ALONE
+        )
+        == _request()
+    )
+
+
+def test_a_sandbox_offers_the_owners_own_browser_only_when_it_was_created_with_a_payload() -> (
+    None
+):
+    assert offered_sign_in_browsers(None) == (SignInBrowser.SANDBOX,)
+    assert offered_sign_in_browsers(CALLBACK_PAYLOAD) == (
+        SignInBrowser.SANDBOX,
+        SignInBrowser.OWN,
+    )
+
+
+@pytest.mark.parametrize(
+    ("named", "expected"),
+    [
+        ("OWN", SignInBrowser.OWN),
+        ("SANDBOX", SignInBrowser.SANDBOX),
+        (None, SignInBrowser.SANDBOX),
+    ],
+)
+def test_parse_sign_in_request_reads_the_browser_and_takes_none_as_the_sandboxs(
+    named: str | None, expected: SignInBrowser
+) -> None:
+    document = {"service": "slack", "is_new_account": False, "browser": named}
+    assert parse_sign_in_request(document, _BOTH_BROWSERS) == _request(browser=expected)
+
+
+def test_parse_sign_in_request_refuses_the_owners_own_browser_where_the_sandbox_does_not_offer_it() -> (
+    None
+):
+    document = {"service": "slack", "is_new_account": False, "browser": "OWN"}
+    with pytest.raises(
+        SignInRequestError,
+        match="'browser' must be one of the sign-in browsers this sandbox offers",
+    ):
+        parse_sign_in_request(document, _SANDBOX_ALONE)
+    # The sandbox's own browser is every sandbox's.
+    assert (
+        parse_sign_in_request({**document, "browser": "SANDBOX"}, _SANDBOX_ALONE)
         == _request()
     )
 
@@ -345,13 +460,30 @@ def test_parse_sign_in_request_reads_every_field_and_ignores_unknown_ones() -> N
             {"service": "slack", "is_new_account": False, "method": "APP"},
             "'method' must be a sign-in method of the service or null",
         ),
+        (
+            {"service": "slack", "is_new_account": False, "browser": 7},
+            "'browser' must be SANDBOX or OWN",
+        ),
+        (
+            {"service": "slack", "is_new_account": False, "browser": "own"},
+            "'browser' must be SANDBOX or OWN",
+        ),
+        (
+            {
+                "service": "github",
+                "is_new_account": False,
+                "method": "APP",
+                "browser": "OWN",
+            },
+            "'browser' must be SANDBOX for a sign-in by a method",
+        ),
     ],
 )
 def test_parse_sign_in_request_refuses_a_malformed_request(
     document: dict[str, object], reason: str
 ) -> None:
     with pytest.raises(SignInRequestError, match=reason):
-        parse_sign_in_request(document)
+        parse_sign_in_request(document, _BOTH_BROWSERS)
 
 
 def test_an_outcome_is_read_back_as_written_and_a_missing_or_malformed_one_is_none(

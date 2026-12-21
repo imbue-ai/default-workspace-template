@@ -1,1 +1,0 @@
-- Fixed: on a phone, an empty composer stays one line tall. A placeholder wider than the box, such as "Type to queue more messages..." beside a working agent's stop button, moved the buttons onto a second row; it is now cut short with an ellipsis instead.

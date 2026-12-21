@@ -1,1 +1,0 @@
-At boot, a workspace whose services now run with `HOME=/home/user` but whose signed-in AI accounts still sit under `/root/.minds` has that account store moved to `/home/user/.minds`, with a link left at the old path. Its sign-ins, chats and plugins carry over; a workspace with no accounts under `/root`, or with accounts already in the new place, is left alone.

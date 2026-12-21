@@ -1,1 +1,0 @@
-The non-Claude harnesses' workspace memory paragraph (Codex, pi, opencode, Antigravity and Grok, in `.mngr/settings.toml`) now lets them save a note to the shared memory folder when a skill they are following tells them to, so the Caretaker on those harnesses can remember what the user said about a problem.

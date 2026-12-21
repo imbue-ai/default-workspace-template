@@ -861,6 +861,9 @@ export class DesktopStore {
   private grantsMicrophoneOnRequest = false;
   /** Whether the embedder takes immersive-mode requests; off until it says so (an older chrome, a plain browser). */
   private canImmerse = false;
+  /** Whether a native menu shows for the right-clicks a page leaves alone; off until the embedder says so, or the
+   *  shell finds no embedder frames it. */
+  private drawsContextMenus = false;
   /** Immersive mode while the chrome says it is on; never persisted (the integration spec, S4). */
   private immersive: ImmersiveStatus | null = null;
   /** The window whose immersive request is out and unanswered, so the answer can be credited to it. */
@@ -1391,6 +1394,20 @@ export class DesktopStore {
    *  as the shell's rebroadcast of that message. */
   setShowsCoachMarks(showsCoachMarks: boolean): void {
     this.showsCoachMarks = showsCoachMarks;
+  }
+
+  /** Whether a native menu shows for the right-clicks a page leaves alone (the element-reference-menu plan, section
+   *  11): the desktop app's, or a browser's. */
+  getDrawsContextMenus(): boolean {
+    return this.drawsContextMenus;
+  }
+
+  /** The embedder said whether a native right-click menu shows (``minds:embedder-capabilities``), or the shell found
+   *  itself in a browser tab of its own; the pages already greeted are greeted again. */
+  setDrawsContextMenus(drawsContextMenus: boolean): void {
+    if (this.drawsContextMenus === drawsContextMenus) return;
+    this.drawsContextMenus = drawsContextMenus;
+    this.pageDriver?.greetAll();
   }
 
   /** Whether the embedder said it relays no provider sign-in, which each page is told in its handshake. */

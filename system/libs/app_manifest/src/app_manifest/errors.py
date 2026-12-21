@@ -34,6 +34,11 @@ class SuiteSelectionError(AppManifestError):
     uncommitted changes, or a pass scope file has no fork point or no longer describes HEAD."""
 
 
+class CriticalReachError(AppManifestError):
+    """Which critical apps a change reaches cannot be told: a manifest that might be critical does
+    not load, or a program file or command that runs a critical app cannot be read."""
+
+
 class AppRegistrationError(AppManifestError):
     """The registration script could not upsert the app's row: it is missing, failed, or did not finish."""
 
