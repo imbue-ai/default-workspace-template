@@ -1,1 +1,0 @@
-Workspace images build from scratch again. The provisioner now installs OpenCode 1.19.5 from its GitHub release, checked against a sha256, instead of through OpenCode's live install script, which no longer finds that version.

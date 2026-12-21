@@ -12,6 +12,8 @@ installed binary over a host dir shaped like a workspace's: a record naming the 
 something other than ``localhost``, and one agent with a real ATIF stream. A change to
 mngr's addressing, or to what it makes of the records a harness writes, shows up here
 rather than as archives with no ``chats/`` member or with every line's speaker rewritten.
+The same listing's work dir is how the collector finds a worker's task logs, so that
+column is checked against the installed mngr too.
 """
 
 from __future__ import annotations
@@ -83,7 +85,9 @@ def _atif_stream_records(
     ]
 
 
-def _agent_with_events_dir(host_dir: Path, agent_name: str, events_source: str) -> Path:
+def _agent_with_events_dir(
+    host_dir: Path, agent_name: str, events_source: str, work_dir: str = "/tmp/test"
+) -> Path:
     """A minimal agent record under ``host_dir``; returns its ``events/<source>`` dir."""
     agent_id = AgentId.generate()
     agent_dir = get_agent_state_dir_path(host_dir, agent_id)
@@ -95,7 +99,7 @@ def _agent_with_events_dir(host_dir: Path, agent_name: str, events_source: str) 
                 "name": agent_name,
                 "type": "claude",
                 "command": "sleep 1",
-                "work_dir": "/tmp/test",
+                "work_dir": work_dir,
                 "create_time": "2026-01-01T00:00:00+00:00",
             }
         )
@@ -226,3 +230,31 @@ def test_only_the_chats_a_report_keeps_are_fetched_through_the_installed_mngr(
     ], f"collected in {time.monotonic() - started:.1f}s"
     assert all("what did the update change" in content for _, content, _ in members)
     assert collector.fetched_agent_ids == {ids_by_name[name] for name in kept}
+
+
+@pytest.mark.timeout(120)
+def test_a_workers_task_logs_are_found_through_the_work_dir_the_installed_mngr_lists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker's worktree is wherever mngr put it, so the collector learns it from
+    the listing; an mngr that stopped rendering ``{work_dir}`` in a list template
+    would leave every worker's test-gate logs out of the report."""
+    host_dir = _workspace_shaped_host_dir(tmp_path)
+    worktree = tmp_path / "worktrees" / "update-self-0123"
+    gate_log = worktree / "data" / ".tasks" / "update-self" / "gate5" / "chat.log"
+    gate_log.parent.mkdir(parents=True)
+    gate_log.write_text("6 failed, 4560 passed\n")
+    _agent_with_events_dir(
+        host_dir, "update-self", "claude/common_transcript", work_dir=str(worktree)
+    )
+    mngr_binary = _use_installed_mngr(host_dir, tmp_path, monkeypatch)
+    collector = Collector(
+        mngr_binary=mngr_binary, workspace_dir=str(tmp_path / "workspace")
+    )
+
+    members, dropped = collector.collect_task_log_members(60.0)
+
+    assert [(name, content) for name, content, _written_at in members] == [
+        ("task-logs/update-self/update-self/gate5/chat.log", "6 failed, 4560 passed")
+    ]
+    assert dropped == 0
