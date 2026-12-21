@@ -16,6 +16,7 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Added: Element menu `extraRows` can be check rows and one-level submenus, and action rows take an `icon` and a `tone` (`danger`, `quiet`); `/_static/context_menu.js` draws them in the workspace theme. New `.agents/shared/references/right-click-menus.md`, referenced by `build-app`, shows how an app adds its own rows.
 - Added: "Copy image" in an image's right-click menu, where the page can read the image.
 - Added: `system/test_context_menu_rules.py` fails on any app's right-click handler that prevents the default, user apps included, unless an `// own-context-menu: <reason> -- <why>` marker explains it.
+- Added: Bug reports include recent `.log` files under `data/.tasks/` (workspace and each agent worktree) as `task-logs/<owner>/<path>`, each secret-scanned on its own, so backgrounded command and update test-gate output reaches the report.
 
 ### Changed
 
@@ -31,6 +32,7 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: The Caretaker's disk finding fires at or below the gauge's warning level instead of at 85% used, names the space left and the level, and no longer counts a shared docker disk's host files as the workspace's own.
 - Changed: On a phone, sending a chat message closes the on-screen keyboard and keeps it closed, instead of reopening it.
 - Changed: The show-around tour's Discord button uses the tracked link `https://tryimbue.link/studiodiscord`.
+- Changed: The `datalib` skill installs Datalib v0.64.0: `problems` rows are only `error` or `warning` (columns `stage`, `outcome`, `render_version` removed), Beeper sources can fetch older messages, the app's tabs are rows of panes with the Library tree as sole sidebar, and older stores upgrade in place.
 
 ### Removed
 
