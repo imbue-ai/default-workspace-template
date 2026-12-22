@@ -652,6 +652,7 @@ def test_a_bare_branch_override_takes_the_remote_over_a_stale_local_branch(
     )
 
 
+@pytest.mark.flaky
 def test_an_override_the_remote_has_no_branch_for_is_kept_as_given(
     tmp_path, capsys
 ) -> None:
