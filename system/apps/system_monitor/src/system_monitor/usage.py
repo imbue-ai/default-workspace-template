@@ -120,6 +120,7 @@ def group_usage(
     program_names: Mapping[str, str] | None = None,
     worker_names: Mapping[str, str] | None = None,
     stoppable_programs: Set[str] = frozenset(),
+    never_stopped_agents: Set[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """Split the memory programs hold into the groups the page shows, counting ``size`` of each, and the CPU
     beside it when the sampler's per-process shares (``cpu_by_pid``) are at hand.
@@ -137,7 +138,9 @@ def group_usage(
     Chats, their code helpers and checks, apps and browsers carry the target their Stop button acts on: the
     chat's id (``chat_ids``: agent id -> chat id), or a worker's agent name (``worker_names``: agent id -> name),
     the agent whose code helpers or checks, the app's program for a program the workspace may quit
-    (``stoppable_programs``, the built-in apps' among the Workspace items included), or the browser's name.
+    (``stoppable_programs``, the built-in apps' among the Workspace items included), or the browser's name. A
+    chat the stop rule never stops (``never_stopped_agents``: the main chat, the services agent, a room's
+    reader) carries none, so the page offers no Stop it would refuse.
     """
     chats: dict[str, int] = {}
     # A chat's code helpers, and its test runs and code checks, each a row of their own.
@@ -187,12 +190,13 @@ def group_usage(
             chats[chat] = chats.get(chat, 0) + amount
             chats_cpu[chat] = chats_cpu.get(chat, 0.0) + share
             worker_name = (worker_names or {}).get(who.key)
-            chat_stops.setdefault(
-                chat,
-                {"kind": "worker", "id": worker_name}
-                if worker_name is not None
-                else {"kind": "chat", "id": (chat_ids or {}).get(who.key, who.key)},
-            )
+            if who.key not in never_stopped_agents:
+                chat_stops.setdefault(
+                    chat,
+                    {"kind": "worker", "id": worker_name}
+                    if worker_name is not None
+                    else {"kind": "chat", "id": (chat_ids or {}).get(who.key, who.key)},
+                )
         elif who is not None and who.kind is OwnerKind.PROGRAM and who.key in apps:
             app = apps[who.key]
             app_mem[app] = app_mem.get(app, 0) + amount
@@ -282,6 +286,7 @@ def exact_usage(
     cpu_usage: float | None = None,
     worker_names: Mapping[str, str] | None = None,
     stoppable_programs: Set[str] = frozenset(),
+    never_stopped_agents: Set[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """The groups by anonymous memory, then Shared, Temporary files, and System rows, adding up to ``used``.
 
@@ -305,6 +310,7 @@ def exact_usage(
         program_names=program_names,
         worker_names=worker_names,
         stoppable_programs=stoppable_programs,
+        never_stopped_agents=never_stopped_agents,
     )
     shared = sum(p.shmem for p in procs.values() if p.shmem is not None)
     groups.append(
@@ -331,6 +337,7 @@ def scaled_usage(
     cpu_usage: float | None = None,
     worker_names: Mapping[str, str] | None = None,
     stoppable_programs: Set[str] = frozenset(),
+    never_stopped_agents: Set[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """The groups by resident size, shrunk to the memory in use less the scratch space's, then a
     Temporary files row (when /tmp is held in memory) and a System row for what the programs
@@ -348,6 +355,7 @@ def scaled_usage(
             program_names=program_names,
             worker_names=worker_names,
             stoppable_programs=stoppable_programs,
+            never_stopped_agents=never_stopped_agents,
         ),
         max(0, used - in_scratch),
     )

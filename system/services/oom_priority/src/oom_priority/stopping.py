@@ -18,8 +18,11 @@ app's stop runs ``mngr stop`` and ``mngr observe`` (about 200 MiB), and a worker
 memory guard's line and have it stop something else. So:
 
 - ``stop`` kills the agent's process tree at once (its main processes from the agent-pid registry, and everything
-  under them), which frees its memory and costs almost none, and writes a ``memory_stop`` line to the shed ledger.
-  A killed chat starts again with its next message;
+  under them), and the process group of each command the chat started with ``run_in_background.py``, whose
+  detached runner sits outside that tree (``background_runners``); left running, a runner would report its
+  command's end, and the chat app would start the stopped chat to take it. That frees its memory and costs almost
+  none, and writes a ``memory_stop`` line to the shed ledger. A killed chat starts again with its next message, and
+  the chat app then tells it, from the markers the runners leave, which of those commands will never report;
 - ``clean_up`` finishes each recorded stop later, once the memory is free, one at a time: a chat through the chat
   app's ``POST /api/chats/<chat id>/stop``, the reversible ``mngr stop`` the chat's own Stop runs; a worker with
   ``create_worker.py stop``, whose archive label tells its lead the worker was stopped on purpose (a plain ``mngr
@@ -60,6 +63,7 @@ from typing import Final, NamedTuple
 from urllib.parse import quote
 
 from oom_priority import app_registry, ledger, owners
+from oom_priority.background_runners import BackgroundRunner, runners_by_pid
 from oom_priority.owners import (
     AgentFacts,
     AgentKind,
@@ -385,14 +389,13 @@ def stop_browser(name: str, repo_root: Path) -> None:
     _post(f"{screen_url}/browsers/{quote(name, safe='')}/stop", "the Screen")
 
 
-def _claude_pids_of(agent_id: str, proc_dir: Path) -> list[int]:
-    """The claude processes whose command line names ``agent_id``'s state dir: an agent the registry has no live
-    entry for, as ``processes.agent_pids`` finds one. Reads only command lines."""
-    pids: list[int] = []
+def _command_lines(proc_dir: Path) -> dict[int, list[str]]:
+    """Every process's command line, by pid; a process that is gone or not ours to read is left out."""
+    lines: dict[int, list[str]] = {}
     try:
         entries = list(proc_dir.iterdir())
     except OSError:
-        return pids
+        return lines
     for entry in entries:
         if not entry.name.isdigit():
             continue
@@ -400,14 +403,32 @@ def _claude_pids_of(agent_id: str, proc_dir: Path) -> list[int]:
             argv = [a for a in (entry / "cmdline").read_bytes().split(b"\0") if a]
         except OSError:
             continue
-        words = [a.decode(errors="replace") for a in argv]
-        if (
-            words
-            and Path(words[0]).name == _CLAUDE_PROGRAM
-            and chat_agent_id(" ".join(words)) == agent_id
-        ):
-            pids.append(int(entry.name))
-    return pids
+        lines[int(entry.name)] = [a.decode(errors="replace") for a in argv]
+    return lines
+
+
+def _claude_pids_of(agent_id: str, proc_dir: Path) -> list[int]:
+    """The claude processes whose command line names ``agent_id``'s state dir: an agent the registry has no live
+    entry for, as ``processes.agent_pids`` finds one. Reads only command lines."""
+    return [
+        pid
+        for pid, words in _command_lines(proc_dir).items()
+        if words
+        and Path(words[0]).name == _CLAUDE_PROGRAM
+        and chat_agent_id(" ".join(words)) == agent_id
+    ]
+
+
+def chat_runners(
+    agent_id: str, chat_id: str, proc_dir: Path = _PROC_DIR
+) -> dict[int, BackgroundRunner]:
+    """The detached runners of the commands started with ``run_in_background.py`` by ``agent_id`` or for its chat
+    (an earlier agent of the chat, retired by a handoff, started some), by pid."""
+    return {
+        pid: runner
+        for pid, runner in runners_by_pid(_command_lines(proc_dir)).items()
+        if runner.agent_id == agent_id or runner.chat_id == chat_id
+    }
 
 
 def agent_main_pids(agent_id: str, proc_dir: Path = _PROC_DIR) -> list[int]:
@@ -417,23 +438,50 @@ def agent_main_pids(agent_id: str, proc_dir: Path = _PROC_DIR) -> list[int]:
     )
 
 
-def kill_agent_processes(agent_id: str, proc_dir: Path = _PROC_DIR) -> list[int]:
-    """SIGKILL ``agent_id``'s main processes and everything under them; the pids told to go, empty when it runs
-    none. A main process goes first, so it starts nothing new while its children are killed. Raises
-    StopRefusedError for a process that is not ours to kill."""
+def _sigkill(pid: int) -> None:
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return  # gone on its own between the walk and now
+    except PermissionError as error:
+        raise StopRefusedError(
+            _FORBIDDEN, f"Process {pid} is not ours to stop"
+        ) from error
+
+
+def _sigkill_group(leader: int) -> None:
+    """SIGKILL the process group ``leader`` leads, so a command's processes that left its tree go with it; a runner
+    leads the group of the session it starts. Nothing when ``leader`` leads no group of its own."""
+    try:
+        if os.getpgid(leader) != leader:
+            return
+        os.killpg(leader, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    except PermissionError as error:
+        raise StopRefusedError(
+            _FORBIDDEN, f"Process group {leader} is not ours to stop"
+        ) from error
+
+
+def kill_agent_processes(
+    agent_id: str, chat_id: str, proc_dir: Path = _PROC_DIR
+) -> list[int]:
+    """SIGKILL ``agent_id``'s main processes and everything under them, then each background command of its chat
+    with its runner; the pids told to go, empty when it runs none. A main process goes first, so it starts nothing
+    new while the rest are killed. Raises StopRefusedError for a process that is not ours to kill."""
     roots = agent_main_pids(agent_id, proc_dir)
     pids = [
         pid for root in roots for pid in (root, *list_descendant_pids(root, proc_dir))
     ]
     for pid in pids:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            continue  # gone on its own between the walk and now
-        except PermissionError as error:
-            raise StopRefusedError(
-                _FORBIDDEN, f"Process {pid} is not ours to stop"
-            ) from error
+        _sigkill(pid)
+    for runner_pid in chat_runners(agent_id, chat_id, proc_dir):
+        runner_tree = [runner_pid, *list_descendant_pids(runner_pid, proc_dir)]
+        _sigkill_group(runner_pid)
+        for pid in runner_tree:
+            _sigkill(pid)
+        pids.extend(runner_tree)
     return pids
 
 
@@ -442,7 +490,7 @@ def _kill_agents(kind: StopKind, agents: list[AgentFacts], proc_dir: Path) -> No
     StopRefusedError when none of them runs a process."""
     is_any_killed = False
     for agent in agents:
-        pids = kill_agent_processes(agent.agent_id, proc_dir)
+        pids = kill_agent_processes(agent.agent_id, agent.chat_id, proc_dir)
         if pids:
             is_any_killed = True
             ledger.append_memory_stop(

@@ -44,7 +44,9 @@ leaves the others intact:
   neither critical nor internal itself), with how many windows show it, since that is what decides
   whether stopping it takes something off the user's screen;
 - browsers, from the Screen service's ``GET /browsers``, and who drives the Screen they run on, from
-  its ``GET /api/state``.
+  its ``GET /api/state``;
+- what the memory guard stopped in the last hour, from the shed ledger's ``process_shed`` lines
+  (``oom_priority.ledger``), named on the line under the free memory.
 
 Whatever cannot be stopped is listed with why, down to the processes nothing above started, and
 the shared memory, the files in ``/tmp`` and the rest of what is in use close the list. A source
@@ -70,7 +72,7 @@ import shlex
 import shutil
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
@@ -88,6 +90,7 @@ sys.path.insert(
 )
 
 from chat_background_tasks import markers
+from oom_priority import ledger
 from oom_priority.app_registry import SCREEN_APP_NAME, app_title, is_stoppable_app
 from oom_priority.meminfo import (
     HOST_MEMINFO_PATH,
@@ -107,6 +110,7 @@ from oom_priority.owners import (
     resolve_screen_service_url,
     resolve_shell_url,
 )
+from oom_priority.paths import shed_ledger_path
 from oom_priority.processes import (
     Owner,
     OwnerKind,
@@ -194,6 +198,10 @@ GUARD_ORDER_DEFAULT_ROWS: Final[int] = 15
 COMMAND_COLUMN_WIDTH: Final[int] = 100
 SCRATCH_DIR: Final[Path] = Path("/tmp")
 KIB_PER_MIB: Final[int] = 1024
+# How far back ``list`` names what the memory guard stopped, and how many of the largest rows it cannot offer
+# ``list --stoppable`` names after what it can.
+RECENT_SHEDS_WINDOW: Final[timedelta] = timedelta(hours=1)
+NOT_OFFERED_ROWS: Final[int] = 3
 README_SECTION: Final[str] = (
     'system/services/oom_priority/README.md, "Workspace memory"'
 )
@@ -383,15 +391,28 @@ class HeldEntry(NamedTuple):
     aliases: tuple[str, ...] = ()
 
 
+class NotRunning(NamedTuple):
+    """A chat, worker or browser its owner lists that runs no process here, so holds no memory: a stop of it is
+    refused with its state rather than as unknown. ``state`` is None while the owner still lists it as running
+    (its processes were killed before the owner noticed)."""
+
+    kind: StopKind
+    name: str
+    aliases: tuple[str, ...]
+    state: str | None
+
+
 class AgentSection(NamedTuple):
     """The chats and workers that could be stopped, or None when the chat app could not be read,
     plus what went wrong. ``others`` is the other agents holding memory, each with why it is not a
-    candidate; ``roles`` the language servers and the test runs and code checks agents started."""
+    candidate; ``roles`` the language servers and the test runs and code checks agents started;
+    ``not_running`` the chats and workers the chat app lists that run nothing here."""
 
     candidates: tuple[AgentCandidate, ...] | None
     notes: tuple[str, ...]
     others: tuple[HeldEntry, ...]
     roles: tuple[RoleCandidate, ...]
+    not_running: tuple[NotRunning, ...] = ()
 
 
 class AppSection(NamedTuple):
@@ -405,11 +426,13 @@ class AppSection(NamedTuple):
 
 class BrowserSection(NamedTuple):
     """The running browsers, or None when they could not be determined, plus what went wrong.
-    ``others`` is the other browsers holding memory, each with why it is not a candidate."""
+    ``others`` is the other browsers holding memory, each with why it is not a candidate;
+    ``not_running`` the browsers the Screen service lists that are not running."""
 
     candidates: tuple[BrowserCandidate, ...] | None
     notes: tuple[str, ...]
     others: tuple[HeldEntry, ...]
+    not_running: tuple[NotRunning, ...] = ()
 
 
 class Totals(NamedTuple):
@@ -421,6 +444,13 @@ class Totals(NamedTuple):
     shared_kib: int | None
     temporary_files_kib: int | None
     system_kib: int | None
+
+
+class RecentShed(NamedTuple):
+    """One process the memory guard stopped lately: when, and what it was (an agent by name, else its program)."""
+
+    at: datetime
+    what: str
 
 
 class Report(NamedTuple):
@@ -437,6 +467,8 @@ class Report(NamedTuple):
     unowned: tuple[HeldEntry, ...]
     totals: Totals
     processes: Mapping[int, Process]
+    # What the memory guard stopped in the last ``RECENT_SHEDS_WINDOW``, oldest first.
+    recent_sheds: tuple[RecentShed, ...]
 
 
 class Sources(NamedTuple):
@@ -451,6 +483,7 @@ class Sources(NamedTuple):
     chat_app_url: str | None
     screen_service_url: str
     shell_url: str
+    shed_ledger: Path
     now: datetime
 
 
@@ -740,6 +773,17 @@ def collect_agent_section(
         notes=tuple(notes),
         others=tuple(others),
         roles=roles,
+        not_running=tuple(
+            NotRunning(
+                StopKind.WORKER if agent.kind is AgentKind.WORKER else StopKind.CHAT,
+                agent.name,
+                (agent.agent_id, agent.chat_id, agent.title),
+                None if agent.may_hold_memory else agent.state,
+            )
+            for agent in agents
+            if agent.kind in (AgentKind.CHAT, AgentKind.WORKER)
+            and not table.held_by(OwnerKind.AGENT, agent.agent_id).process_pids
+        ),
     )
 
 
@@ -889,13 +933,20 @@ def collect_browser_section(
         for browser in records
         if browser.get("lifecycle") == BROWSER_RUNNING_LIFECYCLE
     }
+    not_running = tuple(
+        NotRunning(
+            StopKind.BROWSER, name, (), str(browser.get("lifecycle") or "not running")
+        )
+        for browser in records
+        if isinstance(name := browser.get("id"), str) and name not in running_names
+    )
     unlisted = held_browsers(
         table,
         "the Screen service does not list it as running",
         except_names=[name for name in running_names if isinstance(name, str)],
     )
     if not running_names:
-        return BrowserSection((), (), tuple(unlisted))
+        return BrowserSection((), (), tuple(unlisted), not_running)
 
     # Only the shell knows whether a window shows the Screen, which decides the group it is offered in.
     windows = shell.windows
@@ -918,9 +969,10 @@ def collect_browser_section(
                     ]
                 )
             ),
+            not_running,
         )
     running = running_browsers(records, table, windows.is_screen_shown, screen)
-    return BrowserSection(tuple(running), (), tuple(unlisted))
+    return BrowserSection(tuple(running), (), tuple(unlisted), not_running)
 
 
 # Apps
@@ -1100,6 +1152,31 @@ def collect_app_section(
 # The report
 
 
+def read_recent_sheds(
+    records: Sequence[Mapping[str, Any]], now: datetime
+) -> tuple[RecentShed, ...]:
+    """The memory guard's ``process_shed`` records of the last ``RECENT_SHEDS_WINDOW``, oldest first; a record
+    whose time does not parse is left out."""
+    sheds: list[RecentShed] = []
+    for record in records:
+        if record.get("type") != ledger.RECORD_TYPE_PROCESS_SHED:
+            continue
+        try:
+            at = ledger.parse_timestamp(str(record.get("timestamp", "")))
+        except ValueError:
+            continue
+        if now - at > RECENT_SHEDS_WINDOW:
+            continue
+        agent_name = record.get("agent_name")
+        what = (
+            f"the {agent_name} agent"
+            if isinstance(agent_name, str) and agent_name
+            else str(record.get("comm") or "a process")
+        )
+        sheds.append(RecentShed(at, what))
+    return tuple(sorted(sheds, key=lambda shed: shed.at))
+
+
 def collect_report(sources: Sources) -> Report:
     agents, agent_notes = read_chat_app_agents(sources)
     pids_by_program = sources.read_supervised_pids()
@@ -1137,6 +1214,9 @@ def collect_report(sources: Sources) -> Report:
         ),
         totals=read_totals(free_memory, table, sources.read_scratch_kib()),
         processes=table.processes,
+        recent_sheds=read_recent_sheds(
+            ledger.read_records(sources.shed_ledger), sources.now
+        ),
     )
 
 
@@ -1298,6 +1378,9 @@ def report_to_json(report: Report) -> dict[str, object]:
             "others": _held_to_json(report.browsers.others),
         },
         "unowned": _held_to_json(report.unowned),
+        "recent_sheds": [
+            {"at": _iso(shed.at), "what": shed.what} for shed in report.recent_sheds
+        ],
         "totals": {
             "in_use_kib": report.totals.in_use_kib,
             "shared_kib": report.totals.shared_kib,
@@ -1322,6 +1405,8 @@ class Row(NamedTuple):
     process_pids: tuple[int, ...]
     # Whatever else names it: an agent's id and chat id, an app's name.
     aliases: tuple[str, ...]
+    # When a chat's or worker's chat was last engaged with; None for every other row, and for one never engaged.
+    last_engaged_at: datetime | None = None
 
 
 def _engaged(agent: AgentCandidate, now: datetime) -> str:
@@ -1353,6 +1438,7 @@ def report_rows(report: Report) -> list[Row]:
                 ),
                 process_pids=agent.process_pids,
                 aliases=(agent.agent_id, agent.chat_id),
+                last_engaged_at=agent.last_engaged_at,
             )
         )
     for role in report.agents.roles:
@@ -1484,6 +1570,33 @@ def render_free_memory(free: FreeMemory | None) -> str:
     return f"Free memory: {_mib(free.free_kib)} ({free.field} from {free.source}{total}){room}"
 
 
+def _offer_order(row: Row) -> tuple[bool, datetime, bool, int]:
+    """The order ``list --stoppable`` offers a group's rows in: chats and workers first, the one unused the longest
+    first (never engaged with before any), then the rest, largest first."""
+    is_agent = row.kind in (AgentKind.CHAT.value, AgentKind.WORKER.value)
+    engaged = row.last_engaged_at or datetime.min.replace(tzinfo=timezone.utc)
+    return (not is_agent, engaged, *_memory_order(row.anonymous_kib))
+
+
+def render_recent_sheds(report: Report) -> list[str]:
+    """What the memory guard stopped lately, on one line, or nothing when it stopped nothing."""
+    sheds = report.recent_sheds
+    if not sheds:
+        return []
+    counts: dict[str, int] = {}
+    for shed in sheds:
+        counts[shed.what] = counts.get(shed.what, 0) + 1
+    named = ", ".join(
+        f"{what} ({'once' if count == 1 else f'{count} times'})"
+        for what, count in sorted(counts.items(), key=lambda item: -item[1])
+    )
+    ago = _duration((report.generated_at - sheds[-1].at).total_seconds())
+    return [
+        f"The memory guard stopped {'1 process' if len(sheds) == 1 else f'{len(sheds)} processes'} in the last "
+        f"hour, the last {ago} ago: {named}"
+    ]
+
+
 def _row_cells(row: Row) -> tuple[str, ...]:
     return (row.kind, row.name, row.title or "-", _mib(row.anonymous_kib))
 
@@ -1501,6 +1614,7 @@ def render_everything(report: Report) -> str:
     """Everything holding memory in one table, largest first, closed by what no process holds."""
     lines = [
         render_free_memory(report.free_memory),
+        *render_recent_sheds(report),
         "",
         "Holding memory, largest first:",
     ]
@@ -1538,13 +1652,16 @@ def render_everything(report: Report) -> str:
 def render_stoppable(report: Report) -> str:
     """Only what could be stopped: first what interrupts nothing and takes nothing off the user's
     screen, then the apps and browsers a window shows, then what is in use, which stops only with
-    ``stop --force``.
+    ``stop --force``. Each group lists its chats and workers first, unused the longest first, then
+    the rest largest first (``_offer_order``). The free memory heads it, with what the guard stopped
+    in the last hour under it, and the ``NOT_OFFERED_ROWS`` largest rows it cannot offer close it,
+    in a table of their own that no ``stop`` takes.
 
     ``update-self``'s prose, which comes from a later release, runs ``list --stoppable`` from the
     workspace's own copy of this command and reads what that copy prints. So the arguments keep
     working, and a row keeps its KIND and the NAME a stop takes
     (``.agents/skills/update-self/references/handoff-contract.md``)."""
-    lines = [render_free_memory(report.free_memory)]
+    lines = [render_free_memory(report.free_memory), *render_recent_sheds(report)]
     rows = report_rows(report)
     groups = (
         (
@@ -1561,7 +1678,9 @@ def render_stoppable(report: Report) -> str:
         ),
     )
     for heading, can_stop in groups:
-        group = [row for row in rows if row.can_stop is can_stop]
+        group = sorted(
+            (row for row in rows if row.can_stop is can_stop), key=_offer_order
+        )
         lines += ["", heading]
         lines += (
             _table(
@@ -1580,6 +1699,20 @@ def render_stoppable(report: Report) -> str:
         )
         if candidates is None
     ]
+    not_offered = [
+        row
+        for row in rows
+        if row.can_stop in (CanStop.NO, CanStop.UNKNOWN) and row.anonymous_kib
+    ][:NOT_OFFERED_ROWS]
+    if not_offered:
+        lines += [
+            "",
+            "Also holding memory, not offered above (largest first; `list` has every row):",
+        ]
+        lines += _table(
+            ("KIND", "NAME", "TITLE", "MEMORY", "DETAIL"),
+            [(*_row_cells(row), row.detail) for row in not_offered],
+        )
     lines.append("")
     lines += [
         f"unknown: which {label} could be stopped (see the note below); unknown is not none"
@@ -1922,6 +2055,25 @@ def plan_stop(report: Report, kind: StopKind, target: str) -> StopPlan:
         [row for row in report_rows(report) if row.kind == kind.value], target
     )
     if not rows:
+        stopped = next(
+            (
+                entry
+                for entry in (*report.agents.not_running, *report.browsers.not_running)
+                if entry.kind is kind
+                and target.casefold()
+                in {name.casefold() for name in (entry.name, *entry.aliases)}
+            ),
+            None,
+        )
+        if stopped is not None:
+            how = (
+                "runs no process here"
+                if stopped.state is None
+                else f"is not running ({stopped.state})"
+            )
+            raise StopNotOfferedError(
+                f"{stopped.name} {how}, so it holds no memory to free"
+            )
         raise StopNotOfferedError(f"no {kind.value} is called {target!r}")
     names = sorted({row.name for row in rows})
     if len(names) > 1:
@@ -2162,6 +2314,7 @@ def _collect_live_report(now: datetime) -> Report:
             chat_app_url=resolve_chat_app_url(main_checkout),
             screen_service_url=resolve_screen_service_url(main_checkout, os.environ),
             shell_url=resolve_shell_url(os.environ),
+            shed_ledger=shed_ledger_path(),
             now=now,
         )
     )

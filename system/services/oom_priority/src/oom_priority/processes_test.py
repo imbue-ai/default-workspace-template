@@ -290,3 +290,100 @@ def test_an_agents_language_servers_and_test_runs_are_its_own_groups_with_everyt
         procs, {20: "agent-abc"}, "agent-abc", role.LANGUAGE_SERVER
     ) == [21, 22, 27]
     assert processes.role_pids_of_agent(procs, {}, "agent-nobody", role.CHECK) == []
+
+
+def test_a_command_an_agent_runs_in_the_background_is_the_agents_and_a_test_there_its_test_run() -> (
+    None
+):
+    runner = "/home/user/workspace/system/scripts/workspace_bare_scripts/run_in_background.py"
+    update_self_runner = (
+        ".agents/skills/update-self/python/update_self_skill/run_in_background.py"
+    )
+    venv_python = "/home/user/workspace/.venv/bin/python3"
+    procs = {
+        20: Process(
+            20, 1, 0, ["claude", "--settings", "/home/user/.mngr/agents/agent-abc/x"]
+        ),
+        # The detached runner sits under pid 1, outside the agent's tree, with the command under it.
+        60: Process(
+            60,
+            1,
+            0,
+            [
+                venv_python,
+                runner,
+                "--foreground",
+                "--chat-id",
+                "chat-abc",
+                "--description",
+                "Run the tests",
+                "--agent-id",
+                "agent-abc",
+                "--",
+                "uv",
+                "run",
+                "--no-sync",
+                "pytest",
+            ],
+        ),
+        61: Process(61, 60, 0, ["uv", "run", "--no-sync", "pytest"]),
+        62: Process(62, 61, 0, [venv_python, "/home/user/workspace/.venv/bin/pytest"]),
+        70: Process(
+            70,
+            1,
+            0,
+            [
+                "python3",
+                update_self_runner,
+                "--foreground",
+                "--agent-id",
+                "agent-abc",
+                "--",
+                "sleep",
+                "300",
+            ],
+        ),
+        71: Process(71, 70, 0, ["sleep", "300"]),
+        # A runner started outside any agent has no agent to belong to.
+        80: Process(
+            80,
+            1,
+            0,
+            [
+                "python3",
+                runner,
+                "--foreground",
+                "--chat-id",
+                "chat-x",
+                "--",
+                "sleep",
+                "9",
+            ],
+        ),
+        # The script run in the caller's tool call, before it detaches, is not a runner: the agent's own work.
+        90: Process(
+            90,
+            20,
+            0,
+            ["python3", runner, "--description", "Run the tests", "--", "pytest"],
+        ),
+    }
+    roots = processes.owner_roots(procs, {20: "agent-abc"}, {})
+
+    placed = {pid: processes.place(pid, procs, roots) for pid in procs}
+
+    agent = Owner(OwnerKind.AGENT, "agent-abc")
+    role = processes.ProcessRole
+    assert {pid: (p.owner, p.role) for pid, p in placed.items()} == {
+        20: (agent, role.OWN),
+        60: (agent, role.OWN),
+        61: (agent, role.CHECK),
+        62: (agent, role.CHECK),
+        70: (agent, role.OWN),
+        71: (agent, role.OWN),
+        80: (None, role.OWN),
+        90: (agent, role.OWN),
+    }
+    assert sorted(
+        processes.role_pids_of_agent(procs, {20: "agent-abc"}, "agent-abc", role.CHECK)
+    ) == [61, 62]

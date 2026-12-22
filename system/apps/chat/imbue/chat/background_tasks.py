@@ -99,6 +99,15 @@ class BackgroundTaskReader(FrozenModel):
         """
         return tuple(BackgroundTask(**task._asdict()) for task in markers.end_runners(self.root, str(chat_id)))
 
+    def stop_runners(self, chat_id: ChatId) -> tuple[BackgroundTask, ...]:
+        """End the chat's ``run_in_background.py`` runners, their commands with them, keeping their markers, so that
+        none reports into the chat once it is stopped (the send would start it again) and its agent is told of them
+        on its next message (``claim_unreported_runner_ends``); returns those it signalled, oldest first.
+
+        An OSError from listing the chat's directory or reading a marker in it propagates, as for ``end_runners``.
+        """
+        return tuple(BackgroundTask(**task._asdict()) for task in markers.stop_runners(self.root, str(chat_id)))
+
     def create_root(self) -> None:
         """Create the marker root, so the shell's avatar, which watches it only once it exists, sees the first task
         as it lands."""

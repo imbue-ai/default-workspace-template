@@ -708,3 +708,62 @@ def test_language_servers_stop_as_asked_and_a_test_run_only_when_forced(
     assert refused.value.detail == (
         "In use: a test or check in progress: the agent sees it fail"
     )
+
+
+def test_a_chats_background_commands_are_killed_with_it_whichever_of_its_agents_started_them(
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
+) -> None:
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [chat_app_agent("agent-chat", name="trip", chat_id="chat-trip")]
+    }
+    chat = _AgentProcesses(proc_dir, "agent-chat", "trip")
+    # A runner leads a session of its own, outside the agent's tree, with its command under it. The command is
+    # left out of the fake /proc tree, so only a kill of the runner's process group reaches it. Both hold the
+    # pipe the runner prints to, so reading it to its end waits until neither runs.
+    runner = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import subprocess; command = subprocess.Popen(['sleep', '61437']); "
+            "print('started', flush=True); command.wait()",
+        ],
+        start_new_session=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert runner.stdout is not None
+    assert runner.stdout.readline() == "started\n"
+    write_fake_process(
+        proc_dir,
+        runner.pid,
+        start_ticks=runner.pid,
+        comm="python3",
+        argv=[
+            sys.executable,
+            "/home/user/workspace/system/scripts/workspace_bare_scripts/run_in_background.py",
+            "--foreground",
+            "--chat-id",
+            "chat-trip",
+            "--description",
+            "Run the tests",
+            # Started by the chat's earlier agent, which a handoff retired: the chat's all the same.
+            "--agent-id",
+            "agent-retired",
+            "--",
+            "sleep",
+            "61437",
+        ],
+    )
+
+    stopping.stop(StopKind.CHAT, "chat-trip", tmp_path, proc_dir=proc_dir)
+
+    assert runner.wait(timeout=10) == -signal.SIGKILL
+    # The pipe ends only once the command, which the runner's own kill would not reach, is gone too.
+    assert runner.stdout.read() == ""
+    assert chat.exited() == (-signal.SIGKILL, -signal.SIGKILL)
+    [record] = [
+        record
+        for record in ledger.read_records()
+        if record["type"] == ledger.RECORD_TYPE_MEMORY_STOP
+    ]
+    assert runner.pid in record["pids"]

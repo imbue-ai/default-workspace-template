@@ -323,7 +323,11 @@ the only sign of its end. The tasks
 are the chat's, so a handoff moves nothing: the successor reads the same
 directory. A recurrence of a recurring chat (below) ends the chat's runners and
 removes their markers before it stops the previous agent, so no task of one
-run reports to the next. A switch stops the agent, which ends its tasks: the harness's own end
+run reports to the next. A Stop of the chat (`POST /api/chats/<id>/stop`) ends
+the chat's runners before `mngr stop` but keeps their markers: a runner left
+running would report its command's end, which the stop ends too, and the send
+would start the stopped chat again; the agent hears of them after its next
+message instead, as below. A switch stops the agent, which ends its tasks: the harness's own end
 unreported, while the runner reports how its command ended to the chat. The
 handoff prompt tells the successor which was which, and Claude Code itself tells
 a Claude that resumes after a restart (a rebind, or any other) which of its own

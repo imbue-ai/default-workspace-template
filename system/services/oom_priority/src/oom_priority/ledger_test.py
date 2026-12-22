@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -84,6 +85,27 @@ def test_a_new_shed_after_delivery_is_pending_again(runtime: Path) -> None:
 def test_pending_shed_is_scoped_to_the_named_agent(runtime: Path) -> None:
     ledger.append_shed_record(pid=1, comm="claude", agent_name="alpha", is_worker=False)
     assert not ledger.has_pending_shed("beta")
+
+
+def test_only_a_memory_stop_that_owes_a_notice_is_pending(runtime: Path) -> None:
+    """A line an older ``stopping`` wrote has no ``notice_owed``: its agent may have started many times since."""
+    path = ledger.shed_ledger_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    old_stop = {
+        "timestamp": "2026-12-16T19:40:03.411974Z",
+        "type": "memory_stop",
+        "kind": "chat",
+        "agent_id": "agent-1",
+        "agent_name": "alpha",
+        "chat_id": "chat-1",
+        "pids": [41],
+    }
+    path.write_text(json.dumps(old_stop) + "\n")
+    new_stop = ledger.append_memory_stop("chat", "agent-1", "alpha", "chat-1", [42])
+
+    assert ledger.pending_memory_stop_timestamps(ledger.read_records(), "alpha") == [
+        new_stop
+    ]
 
 
 def test_read_records_skips_malformed_lines(runtime: Path) -> None:
