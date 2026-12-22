@@ -20,9 +20,9 @@ across files that would otherwise drift silently:
    ``CLAUDE_CONFIG_DIR`` to its per-agent dir in its env, and everything it
    spawns (supervisord services, the bootstrap's / system_interface's
    ``mngr create`` calls) would inherit that pin.
-3. The chat app's baked model catalog fixture is lifted from one claude build, so it must be
-   the one for the pinned version: a bump that forgets to regenerate it would otherwise pass
-   every catalog test against the old binary's models.
+3. The chat app's live model catalog fixture records what one claude build was observed to
+   resolve its aliases to, so it must be the one for the pinned version: a bump that forgets to
+   capture a new one would otherwise pass every catalog test against the old build's models.
 """
 
 from __future__ import annotations
