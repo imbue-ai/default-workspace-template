@@ -105,7 +105,7 @@ def test_no_catalog_key_shadows_another_in_the_prefix_pass() -> None:
             assert not other.startswith(key), f"{key} shadows {other} in the prefix pass"
 
 
-def test_fast_mode_follows_the_binary_not_model_rank() -> None:
+def test_fast_mode_follows_the_model_not_its_rank() -> None:
     # Fast mode is per model (the baked-in catalog's fast_mode capability, or the live fixture for
     # the models 2.1.355 adds), not per family or rank: Opus 4.7 and 4.6 had it removed, Fable 5.2
     # has it where Fable 5.1 does not, and Opus 5.5 has it where Opus 5.6 does not.
@@ -190,12 +190,12 @@ def _options_with_model_facts() -> list[tuple[ModelOption, str, _ModelFacts]]:
     ]
 
 
-def test_offered_options_track_the_binarys_alias_table() -> None:
+def test_offered_options_track_the_pinned_claudes_alias_table() -> None:
     # The upgrade bug this guards: a pin bump repoints an alias (2.1.280 moved `opus` from
     # claude-opus-5 to claude-opus-5-5) while the catalog keeps the old reported id, so the
     # picker offers a switch that lands on a model the entry does not describe. Every offered
-    # option switches with an alias, so its reported id must be exactly what the binary says
-    # that alias resolves to.
+    # option switches with an alias, so its reported id must be exactly what the pinned claude
+    # resolves that alias to.
     aliases = _pinned_aliases()
     resolved = {
         option.id: aliases[option.id.removesuffix("[1m]")] for option in CLAUDE_CATALOG.options if option.in_picker
@@ -205,20 +205,20 @@ def test_offered_options_track_the_binarys_alias_table() -> None:
     }
 
 
-def test_every_option_label_is_the_binarys_display_name() -> None:
-    # A label is what the user reads in the model bar, and the binary names each model in its
-    # own `/model` picker from display_name -- so the two disagreeing means the chat calls a
+def test_every_option_label_is_claudes_display_name() -> None:
+    # A label is what the user reads in the model bar, and claude names each model in its own
+    # `/model` picker by its display name -- so the two disagreeing means the chat calls a
     # model something claude does not.
     for option, model_id, facts in _options_with_model_facts():
-        assert option.label == facts.display_name, f"{model_id} is {facts.display_name!r} in the binary"
+        assert option.label == facts.display_name, f"claude names {model_id} {facts.display_name!r}"
 
 
-def test_supports_fast_is_the_binarys_fast_mode_capability() -> None:
+def test_supports_fast_is_claudes_fast_mode_support() -> None:
     # supports_fast is not cosmetic either way: resolve_model_choice drops a live read's fast flag
     # on a model that does not declare it, so a missing flag shows fast off on a session running
     # fast, and offering fast on a model that does not have it sends a /fast the session rejects.
-    # The answer is in the binary's capability list, so take it from there rather than from the
-    # release notes' prose.
+    # The answer is what claude itself says (the baked catalog's capability list, or /fast in a
+    # live session), so take it from there rather than from the release notes' prose.
     for option, model_id, facts in _options_with_model_facts():
         assert option.supports_fast == facts.is_fast_mode_supported, model_id
 
