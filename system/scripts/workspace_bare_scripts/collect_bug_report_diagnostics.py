@@ -58,14 +58,12 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
-import threading
 import time
 import zipfile
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, NamedTuple, TypeVar
+from typing import Any, NamedTuple
 
 from supervisord_client.errors import SupervisorError
 from supervisord_client.rpc import all_process_info, supervisor_socket_path
@@ -83,16 +81,9 @@ SCAN_GATE_DIR = WORKSPACE_DIR + "/.agents/skills/publish-template/scripts"
 # them. Named here rather than inline so a test can point it at a stub.
 MNGR_BINARY = "mngr"
 
-# How many mngr calls run at once: each is a whole CLI start, and a report makes
-# one or two per agent.
-MNGR_CALL_CONCURRENCY = 4
-
 # The lifecycle state of an agent whose tmux session is gone, so it has no pane
 # to capture.
 STOPPED_AGENT_STATE = "STOPPED"
-
-_Item = TypeVar("_Item")
-_Result = TypeVar("_Result")
 
 # The kernel's own readings, named here rather than inline so the host-health
 # section can be exercised against fixtures.
@@ -249,7 +240,7 @@ AGENTS_DIR = os.path.dirname(os.environ.get("MNGR_AGENT_STATE_DIR", ""))
 # a harness that logs somewhere else is silently uncollected. Replace them with
 # a per-agent list mngr itself reports (a `get_diagnostic_log_paths` on the
 # agent plugin interface, surfaced through a `mngr` subcommand), the way
-# `fetch_transcript` already leaves the set of harnesses to mngr.
+# `fetch_transcripts` already leaves the set of harnesses to mngr.
 AGENT_LOG_GLOBS = ("*.log", "logs/*.log", "plugin/*/home/tui_log/*.log")
 
 # Harness log databases, read alongside the text logs above. Codex writes one:
@@ -855,14 +846,44 @@ def strip_records(content: str, line_numbers: Collection[int]) -> str | None:
     return "\n".join(lines)
 
 
-def map_concurrently(
-    function: Callable[[_Item], _Result], items: Sequence[_Item]
-) -> list[_Result]:
-    """``function`` applied to every item, ``MNGR_CALL_CONCURRENCY`` at a time, in the items' order."""
-    if not items:
-        return []
-    with ThreadPoolExecutor(max_workers=MNGR_CALL_CONCURRENCY) as executor:
-        return list(executor.map(function, items))
+def payloads_from_records(
+    output: str,
+    targets: Sequence[str],
+    render_record: Callable[[dict[str, object]], str | None],
+) -> dict[str, str | None]:
+    """Each target's payload in a multi-target mngr call's JSONL records; None for a target mngr reported failed.
+
+    Only whole lines count: a call cut short can end mid-record, and half a
+    record is no answer. A target with no record is absent.
+    """
+    payload_by_target: dict[str, str | None] = {}
+    for line in output.splitlines(keepends=True):
+        if not line.endswith("\n"):
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or record.get("target") not in targets:
+            continue
+        payload_by_target[record["target"]] = (
+            None if record.get("error") is not None else render_record(record)
+        )
+    return payload_by_target
+
+
+def render_pane_record(record: dict[str, object]) -> str | None:
+    """The pane text one ``mngr capture`` record carries."""
+    content = record.get("content")
+    return content if isinstance(content, str) else None
+
+
+def render_transcript_record(record: dict[str, object]) -> str | None:
+    """One ``mngr transcript`` record's events, as the JSONL a single-target call prints."""
+    events = record.get("events")
+    if not isinstance(events, list):
+        return None
+    return "".join(json.dumps(event, separators=(",", ":")) + "\n" for event in events)
 
 
 class ScanOutcome(NamedTuple):
@@ -1014,7 +1035,6 @@ class Collector:
         self._gather_by: float | None = None
         # The mngr calls the deadline cut short, as subcommand -> targets.
         self._cut_short: dict[str, set[str]] = {}
-        self._cut_short_lock = threading.Lock()
 
     def select_agent_log_dbs(self, agent_id: str) -> list[str]:
         """One agent's harness log databases, newest first.
@@ -1233,20 +1253,25 @@ class Collector:
             os.path.join(self.agents_dir, agent_id), AGENT_LOG_GLOBS
         )
 
-    def capture_pane(self, target: str, timeout: float) -> str | None:
-        """One agent's tmux scrollback, or None when it could not be captured.
+    def capture_panes(self, targets: Sequence[str], timeout: float) -> dict[str, str]:
+        """Each agent's tmux scrollback, by target; an agent whose pane could not be captured is absent.
 
-        ``target`` is the pinned ``id@host-id.provider`` form from ``list_agents``.
+        ``targets`` are the pinned ``id@host-id.provider`` forms from ``list_agents``,
+        all captured in one ``mngr capture``.
 
         ``--no-start`` for the same reason the host's ``mngr exec`` passes it: a bug
         report asks a workspace what happened, it does not boot anything to find
         out. An agent that is stopped therefore contributes no pane, which is
         correct -- its pane no longer exists.
         """
-        captured = self.run_mngr(["capture", target, "--full", "--no-start"], timeout)
-        if captured is None or not captured.strip():
-            return None
-        return "\n".join(captured.splitlines()[-MAX_PANE_LINES:])
+        captured_by_target = self.run_mngr_for_each_target(
+            "capture", targets, ["--full", "--no-start"], render_pane_record, timeout
+        )
+        return {
+            target: "\n".join(captured.splitlines()[-MAX_PANE_LINES:])
+            for target, captured in captured_by_target.items()
+            if captured is not None and captured.strip()
+        }
 
     def collect_agent_log_db_members(
         self,
@@ -1306,16 +1331,15 @@ class Collector:
         agents = self.list_agents(timeout)
         pane_by_agent_id: dict[str, str | None] = {}
         if is_pane_included:
-            # A stopped agent's pane is gone, and asking mngr for it costs a CLI start
-            # that only fails.
+            # A stopped agent's pane is gone, so asking mngr for it only gets a failure.
             capturable = [
                 agent for agent in agents if agent.state != STOPPED_AGENT_STATE
             ]
-            panes = map_concurrently(
-                lambda agent: self.capture_pane(agent.target, timeout), capturable
+            pane_by_target = self.capture_panes(
+                [agent.target for agent in capturable], timeout
             )
             pane_by_agent_id = {
-                agent.agent_id: pane for agent, pane in zip(capturable, panes)
+                agent.agent_id: pane_by_target.get(agent.target) for agent in capturable
             }
         for agent in agents:
             agent_dir_member = safe_member_component(agent.name)
@@ -1366,15 +1390,11 @@ class Collector:
         absent.
         """
         subcommand, target = args[0], args[1] if len(args) > 1 else ""
-        is_deadline_bound = False
-        if self._gather_by is not None:
-            remaining = self._gather_by - time.monotonic()
-            if remaining < MIN_MNGR_CALL_SECONDS:
-                self._record_cut_short(subcommand, target)
-                return None
-            if remaining < timeout:
-                timeout = remaining
-                is_deadline_bound = True
+        call_timeout = self._call_timeout(timeout)
+        if call_timeout is None:
+            self._record_cut_short(subcommand, [target])
+            return None
+        timeout, is_deadline_bound = call_timeout
         try:
             proc = subprocess.run(
                 [self.mngr_binary, *args],
@@ -1384,7 +1404,7 @@ class Collector:
             )
         except subprocess.TimeoutExpired:
             if is_deadline_bound:
-                self._record_cut_short(subcommand, target)
+                self._record_cut_short(subcommand, [target])
             return None
         except Exception:
             return None
@@ -1392,15 +1412,74 @@ class Collector:
             return None
         return proc.stdout
 
-    def _record_cut_short(self, subcommand: str, target: str) -> None:
-        with self._cut_short_lock:
-            self._cut_short.setdefault(subcommand, set()).add(target)
+    def run_mngr_for_each_target(
+        self,
+        subcommand: str,
+        targets: Sequence[str],
+        flags: Sequence[str],
+        render_record: Callable[[dict[str, object]], str | None],
+        timeout: float,
+    ) -> dict[str, str | None]:
+        """Ask one mngr subcommand about every target in a single call: each target's payload, by target.
+
+        One call rather than one per target because each mngr call costs a Python
+        start and a discovery pass, seconds apiece under gVisor. With several
+        targets mngr writes one JSONL record per target as soon as that target is
+        done, so a call stopped by its timeout still answers for every target it
+        finished; ``render_record`` turns a record into the text a single-target
+        call prints, which is what a lone target gets instead. A target mngr
+        reported failed maps to None, and one it never answered for is absent.
+
+        The deadline applies as in ``run_mngr``, and every target a call the
+        deadline skipped or stopped left unanswered is recorded as cut short.
+        """
+        if not targets:
+            return {}
+        call_timeout = self._call_timeout(timeout)
+        if call_timeout is None:
+            self._record_cut_short(subcommand, targets)
+            return {}
+        timeout, is_deadline_bound = call_timeout
+        try:
+            proc = subprocess.run(
+                [self.mngr_binary, subcommand, *targets, *flags, "--format", "jsonl"],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as e:
+            # A killed call's output arrives as bytes whatever mode it ran in.
+            partial = e.stdout.decode("utf-8", errors="replace") if e.stdout else ""
+            answered = payloads_from_records(partial, targets, render_record)
+            if is_deadline_bound:
+                self._record_cut_short(
+                    subcommand, [t for t in targets if t not in answered]
+                )
+            return answered
+        except Exception:
+            return {}
+        if len(targets) == 1:
+            return {targets[0]: proc.stdout if proc.returncode == 0 else None}
+        return payloads_from_records(proc.stdout, targets, render_record)
+
+    def _call_timeout(self, timeout: float) -> tuple[float, bool] | None:
+        """A mngr call's timeout under the deadline (see ``run_mngr``), and whether the deadline set it; None when it is too late to start one."""
+        if self._gather_by is None:
+            return timeout, False
+        remaining = self._gather_by - time.monotonic()
+        if remaining < MIN_MNGR_CALL_SECONDS:
+            return None
+        if remaining < timeout:
+            return remaining, True
+        return timeout, False
+
+    def _record_cut_short(self, subcommand: str, targets: Iterable[str]) -> None:
+        self._cut_short.setdefault(subcommand, set()).update(targets)
 
     def was_cut_short(self, subcommand: str, target: str | None = None) -> bool:
         """Whether a ``subcommand`` call (for ``target``, or for any target) ran out of the collection's time."""
-        with self._cut_short_lock:
-            targets = self._cut_short.get(subcommand, set())
-            return bool(targets) if target is None else target in targets
+        targets = self._cut_short.get(subcommand, set())
+        return bool(targets) if target is None else target in targets
 
     def _query_agents(self, timeout: float) -> tuple[ListedAgent, ...]:
         """Ask mngr which agents exist, at most once per run.
@@ -1490,11 +1569,14 @@ class Collector:
         """
         return list(self._query_agents(timeout))
 
-    def fetch_transcript(self, target: str, timeout: float) -> str | None:
-        """One agent's conversation as raw JSONL, or None when it has none.
+    def fetch_transcripts(
+        self, targets: Sequence[str], timeout: float
+    ) -> dict[str, str]:
+        """Each agent's conversation as raw JSONL, by target; an agent with none is absent.
 
-        ``target`` is the pinned ``id@host-id.provider`` form from ``list_agents``,
-        so resolving it never fans out to the unreachable cloud providers.
+        ``targets`` are the pinned ``id@host-id.provider`` forms from
+        ``list_agents``, so resolving them never fans out to the unreachable cloud
+        providers, and all of them are read in one ``mngr transcript``.
 
         ``mngr transcript`` rather than ``mngr event``: it writes the stream's ATIF
         records verbatim, where the event reader overwrites each record's ``source``
@@ -1507,24 +1589,28 @@ class Collector:
         Inline images are stubbed here, as soon as mngr answers, so a chat's image
         bytes are never held beside the rest of the collection.
         """
-        events = self.run_mngr(["transcript", target, "--format", "jsonl"], timeout)
-        if events is None or not events.strip():
-            return None
-        return stub_inline_images(events)
+        events_by_target = self.run_mngr_for_each_target(
+            "transcript", targets, [], render_transcript_record, timeout
+        )
+        return {
+            target: stub_inline_images(events)
+            for target, events in events_by_target.items()
+            if events is not None and events.strip()
+        }
 
     def select_chats_to_read(
         self, chats: Sequence[Sequence[ListedAgent]]
     ) -> list[Sequence[ListedAgent]]:
         """The chats worth fetching, in their listed order: those that could be selected.
 
-        Each fetch is a whole mngr CLI start, and a busy workspace holds far more
-        chats than a report keeps, so the selection ``collect_transcript_members``
-        makes is applied here first, by when mngr last saw each chat's agents
-        working: every chat inside the recency window, and the newest up to the
-        floor. That clock is refreshed on a poll while an agent works, so it can
-        trail a chat's newest event by an interval and miss a turn shorter than
-        one; a chat whose recent turns were all that short can be left out. That
-        is accepted: this only narrows what is fetched.
+        Every chat fetched costs mngr a transcript read, and a busy workspace holds
+        far more chats than a report keeps, so the selection
+        ``collect_transcript_members`` makes is applied here first, by when mngr
+        last saw each chat's agents working: every chat inside the recency window,
+        and the newest up to the floor. That clock is refreshed on a poll while an
+        agent works, so it can trail a chat's newest event by an interval and miss
+        a turn shorter than one; a chat whose recent turns were all that short can
+        be left out. That is accepted: this only narrows what is fetched.
 
         A chat any of whose segments mngr reports no activity time for is always
         fetched: its recency is unknown, and ``mngr transcript`` is the authority on
@@ -1544,7 +1630,7 @@ class Collector:
         return [chat for index, chat in enumerate(chats) if index in chosen]
 
     def read_chat(
-        self, segments: Sequence[ListedAgent], timeout: float
+        self, segments: Sequence[ListedAgent], events_by_target: Mapping[str, str]
     ) -> tuple[str, str] | None:
         """One chat's whole conversation and the harness it is running on, or None when it has none.
 
@@ -1556,7 +1642,7 @@ class Collector:
         conversation = []
         harness = ""
         for segment in segments:
-            events = self.fetch_transcript(segment.target, timeout)
+            events = events_by_target.get(segment.target)
             if events is None:
                 continue
             if not events.endswith("\n"):
@@ -1590,10 +1676,11 @@ class Collector:
         fetched = []
         used_names: set[str] = set()
         chats = self.select_chats_to_read(group_into_chats(self.list_agents(timeout)))
-        for segments, chat in zip(
-            chats,
-            map_concurrently(lambda segments: self.read_chat(segments, timeout), chats),
-        ):
+        events_by_target = self.fetch_transcripts(
+            [segment.target for segments in chats for segment in segments], timeout
+        )
+        for segments in chats:
+            chat = self.read_chat(segments, events_by_target)
             if chat is None:
                 continue
             events, harness = chat

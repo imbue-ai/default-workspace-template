@@ -17,6 +17,7 @@ import shlex
 import shutil
 import sqlite3
 import string
+import sys
 import time
 import zipfile
 from collections.abc import Mapping, Sequence
@@ -24,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from mngr_cli_contract.contract import assert_mngr_argv_valid
 from supervisord_client.testing import fake_supervisord
 
 from workspace_bare_scripts import collect_bug_report_diagnostics as diagnostics
@@ -176,6 +178,73 @@ def _target_for(name: str) -> str:
     return f"{_agent_id_for(name)}@stub-host-id.local"
 
 
+_MNGR_STUB_SCRIPT = """\
+import json
+import sys
+import time
+
+config = json.load(open(CONFIG_PATH, encoding="utf-8"))
+with open(config["argv_log"], "a", encoding="utf-8") as log:
+    log.write(" ".join(sys.argv[1:]) + "\\n")
+if config["exit_code"]:
+    sys.exit(config["exit_code"])
+command, rest = sys.argv[1], sys.argv[2:]
+if command in config["hanging_subcommands"]:
+    time.sleep(600)
+if command == "list":
+    sys.stdout.write(config["listing"])
+    sys.exit(0)
+if command not in ("capture", "transcript"):
+    sys.exit(1)
+targets = []
+for arg in rest:
+    if arg.startswith("--"):
+        break
+    targets.append(arg)
+
+
+def answer(target):
+    agent_id = target.split("@", 1)[0]
+    if command == "capture":
+        pane = config["panes"].get(agent_id)
+        if pane is None:
+            return None, "Agent is stopped and automatic starting is disabled."
+        return pane, None
+    events = config["events"].get(agent_id)
+    if events is None:
+        return None, "No common transcript found."
+    return events, None
+
+
+if len(targets) == 1:
+    payload, error = answer(targets[0])
+    if error is not None:
+        sys.exit(1)
+    sys.stdout.write(payload)
+    sys.exit(0)
+stall_after = config["stall_after_records"].get(command)
+is_any_failed = False
+for index, target in enumerate(targets):
+    if stall_after is not None and index == stall_after:
+        time.sleep(600)
+    payload, error = answer(target)
+    is_any_failed = is_any_failed or error is not None
+    agent_id = target.split("@", 1)[0]
+    record = {"target": target, "agent_id": agent_id, "name": agent_id, "error": error}
+    if command == "capture":
+        record["content"] = payload
+    else:
+        record["events"] = (
+            None
+            if payload is None
+            else [json.loads(line) for line in payload.splitlines() if line.strip()]
+        )
+    sys.stdout.write(json.dumps(record, separators=(",", ":")) + "\\n")
+    sys.stdout.flush()
+sys.exit(1 if is_any_failed else 0)
+"""
+
+
 def _write_mngr_stub(
     tmp_path: Path,
     *,
@@ -186,21 +255,24 @@ def _write_mngr_stub(
     stopped_agents: Sequence[str] = (),
     active_by_agent: Mapping[str, float] | None = None,
     work_dir_by_agent: Mapping[str, Path] | None = None,
-    transcript_rendezvous_dir: Path | None = None,
     exit_code: int = 0,
     hanging_subcommands: Sequence[str] = (),
+    stall_after_records: Mapping[str, int] | None = None,
 ) -> Path:
     """Write a stub standing in for the workspace's mngr.
 
     The collector asks mngr three things -- which agents exist, what was said in
-    one, and what is on one's pane -- so the stub answers exactly those three
+    them, and what is on their panes -- so the stub answers exactly those three
     shapes: the pipe template
     ``{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{agent_activity_time}|{work_dir}``
-    for ``list``, raw JSONL for ``transcript``, and pane text for ``capture``. Both
-    per-agent targets arrive as the pinned ``id@host-id.provider`` form the
-    listing handed out, so the stub keys its canned answers by the id in front
-    of the ``@``. An agent with no canned pane exits nonzero, as the real
-    ``mngr capture`` does for an agent that is not running.
+    for ``list``, and for ``transcript`` and ``capture`` what the real CLI
+    prints: a lone target's plain output (the canned JSONL, or the pane text),
+    or one JSONL record per target when there are several, written as each
+    target is done. Targets arrive as the pinned ``id@host-id.provider`` form
+    the listing handed out, so the stub keys its canned answers by the id in
+    front of the ``@``. An agent with no canned pane fails, as the real
+    ``mngr capture`` does for an agent that is not running, and one with no
+    canned events fails as an agent with no transcript does.
 
     ``chat_of_agent`` maps an agent name to the ``(chat id, sequence)`` it is a
     segment of; an agent absent from it lists with both label columns empty,
@@ -211,23 +283,12 @@ def _write_mngr_stub(
     An agent in ``work_dir_by_agent`` lists that checkout as its work dir; any
     other lists none.
 
-    With a ``transcript_rendezvous_dir``, each ``transcript`` call announces itself
-    there and waits (up to five seconds) for a second call to be in flight before
-    answering, then records how many calls it saw: one call at a time sees only
-    itself.
-
     Every call of a subcommand in ``hanging_subcommands`` (``list``,
-    ``transcript``, ``capture``) hangs instead of answering, as a wedged or badly
-    overloaded mngr does.
+    ``transcript``, ``capture``) hangs before answering anything, as a wedged or
+    badly overloaded mngr does. ``stall_after_records`` instead makes a
+    multi-target call hang after writing that many of its records, so a test can
+    watch the collection's deadline cut it short part way.
     """
-    events_dir = tmp_path / "stub-events"
-    events_dir.mkdir(parents=True, exist_ok=True)
-    for agent_name, events in (events_by_agent or {}).items():
-        (events_dir / _agent_id_for(agent_name)).write_text(events, encoding="utf-8")
-    panes_dir = tmp_path / "stub-panes"
-    panes_dir.mkdir(parents=True, exist_ok=True)
-    for agent_name, pane in (panes_by_agent or {}).items():
-        (panes_dir / _agent_id_for(agent_name)).write_text(pane, encoding="utf-8")
     chat_labels = chat_of_agent or {}
     active_times = active_by_agent or {}
     work_dirs = work_dir_by_agent or {}
@@ -245,48 +306,31 @@ def _write_mngr_stub(
         )
         for name in agents
     )
-    listing_path = tmp_path / "stub-listing.txt"
-    listing_path.write_text(listing, encoding="utf-8")
-    argv_log = tmp_path / "stub-argv.log"
-    hang = (
-        'case "$1" in {}) exec sleep 600 ;; esac\n'.format(
-            "|".join(hanging_subcommands)
-        )
-        if hanging_subcommands
-        else ""
+    config_path = tmp_path / "stub-config.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "argv_log": str(tmp_path / "stub-argv.log"),
+                "exit_code": exit_code,
+                "listing": listing,
+                "events": {
+                    _agent_id_for(name): events
+                    for name, events in (events_by_agent or {}).items()
+                },
+                "panes": {
+                    _agent_id_for(name): pane
+                    for name, pane in (panes_by_agent or {}).items()
+                },
+                "hanging_subcommands": list(hanging_subcommands),
+                "stall_after_records": dict(stall_after_records or {}),
+            }
+        ),
+        encoding="utf-8",
     )
     script = tmp_path / "mngr-stub"
     script.write_text(
-        "#!/bin/sh\n"
-        f'printf "%s\\n" "$*" >> "{argv_log}"\n'
-        f"if [ {exit_code} -ne 0 ]; then exit {exit_code}; fi\n"
-        f"{hang}"
-        'if [ "$1" = "list" ]; then\n'
-        f'  cat "{listing_path}"\n'
-        "  exit 0\n"
-        "fi\n"
-        'if [ "$1" = "transcript" ]; then\n'
-        '  agent_id="${2%%@*}"\n'
-        f'  rendezvous="{transcript_rendezvous_dir or ""}"\n'
-        '  if [ -n "$rendezvous" ]; then\n'
-        '    mkdir -p "$rendezvous/started-$agent_id"\n'
-        "    i=0\n"
-        '    while set -- "$rendezvous"/started-*; [ $# -lt 2 ] && [ $i -lt 50 ]; do\n'
-        "      i=$((i + 1)); sleep 0.1\n"
-        "    done\n"
-        '    echo $# > "$rendezvous/seen-$agent_id"\n'
-        "  fi\n"
-        f'  f="{events_dir}/$agent_id"\n'
-        '  if [ -f "$f" ]; then cat "$f"; fi\n'
-        "  exit 0\n"
-        "fi\n"
-        'if [ "$1" = "capture" ]; then\n'
-        '  agent_id="${2%%@*}"\n'
-        f'  f="{panes_dir}/$agent_id"\n'
-        '  if [ -f "$f" ]; then cat "$f"; exit 0; fi\n'
-        "  exit 1\n"
-        "fi\n"
-        "exit 1\n",
+        "#!{}\nCONFIG_PATH = {!r}\n".format(sys.executable, str(config_path))
+        + _MNGR_STUB_SCRIPT,
         encoding="utf-8",
     )
     script.chmod(0o755)
@@ -871,15 +915,17 @@ def _fetched_transcripts(tmp_path: Path) -> set[str]:
     """The agent names the stub was asked for a transcript of."""
     invocations = (tmp_path / "stub-argv.log").read_text(encoding="utf-8")
     return {
-        line.split()[1].split("@", 1)[0].removeprefix("agent-")
+        target.split("@", 1)[0].removeprefix("agent-")
         for line in invocations.splitlines()
         if line.startswith("transcript ")
+        for target in line.split()[1:]
+        if not target.startswith("--") and target != "jsonl"
     }
 
 
 def test_only_the_chats_a_report_can_keep_are_fetched(tmp_path: Path) -> None:
-    """Every fetch is a whole mngr CLI start, so a busy workspace's chats past the
-    window and the floor are never asked for."""
+    """Every chat fetched costs mngr a transcript read, so a busy workspace's chats
+    past the window and the floor are never asked for."""
     now = time.time()
     events_by_agent = {
         "fresh": _transcript_events("fresh", timestamp=_stamp_seconds_ago(60))
@@ -1656,12 +1702,14 @@ def test_main_prints_only_the_base64_zip_line_with_all_content_on_a_clean_scan(
         ).decode("utf-8")
         metadata = json.loads(archive.read("metadata.json").decode("utf-8"))
         assert set(metadata) == {"workspace", "host_health", "services"}
-        assert '"seq": "agent-newer"' in archive.read(
-            "chats/agent-newer-codex.jsonl"
-        ).decode("utf-8")
-        assert '"seq": "agent-older"' in archive.read(
-            "chats/agent-older-claude.jsonl"
-        ).decode("utf-8")
+        assert [
+            json.loads(line)["seq"]
+            for line in archive.read("chats/agent-newer-codex.jsonl").splitlines()
+        ] == ["agent-newer"]
+        assert [
+            json.loads(line)["seq"]
+            for line in archive.read("chats/agent-older-claude.jsonl").splitlines()
+        ] == ["agent-older"]
         # Each chat's own last-modified time rides on its member.
         modified_year_by_name = {
             info.filename: info.date_time[0] for info in archive.infolist()
@@ -2736,29 +2784,41 @@ def test_capturing_a_pane_never_starts_a_stopped_agent(tmp_path: Path) -> None:
     )
     collector = _collector(mngr_binary=stub)
 
-    assert collector.capture_pane("agent-chatty@stub-host-id.local", 5.0) == "on screen"
+    assert collector.capture_panes([_target_for("chatty")], 5.0) == {
+        _target_for("chatty"): "on screen"
+    }
 
     invocations = (tmp_path / "stub-argv.log").read_text(encoding="utf-8")
     capture_calls = [
         line for line in invocations.splitlines() if line.startswith("capture ")
     ]
     assert capture_calls == [
-        "capture agent-chatty@stub-host-id.local --full --no-start"
+        "capture agent-chatty@stub-host-id.local --full --no-start --format jsonl"
     ]
 
 
-def test_an_agent_that_is_not_running_contributes_no_pane(tmp_path: Path) -> None:
-    """A stopped agent has no pane to read, and mngr says so by failing. That is
-    an absence, not an error the report should carry."""
-    stub = _write_mngr_stub(tmp_path, agents=("chatty",))
+@pytest.mark.parametrize("is_alone", [True, False])
+def test_an_agent_that_is_not_running_contributes_no_pane(
+    tmp_path: Path, is_alone: bool
+) -> None:
+    """A stopped agent has no pane to read, and mngr says so by failing -- the
+    whole call when it is the only target, its own record when there are several.
+    That is an absence, not an error the report should carry, and it costs the
+    other agents nothing."""
+    stub = _write_mngr_stub(
+        tmp_path, agents=("chatty", "awake"), panes_by_agent={"awake": "awake pane\n"}
+    )
     collector = _collector(mngr_binary=stub)
+    names = ("chatty",) if is_alone else ("chatty", "awake")
 
-    assert collector.capture_pane("agent-chatty@stub-host-id.local", 5.0) is None
+    panes = collector.capture_panes([_target_for(name) for name in names], 5.0)
+
+    assert panes == ({} if is_alone else {_target_for("awake"): "awake pane"})
 
 
 def test_a_stopped_agent_is_never_asked_for_its_pane(tmp_path: Path) -> None:
     """A stopped agent's tmux session is gone, so asking mngr for its pane only
-    spends a CLI start on a failure."""
+    gets a failure."""
     stub = _write_mngr_stub(
         tmp_path,
         agents=("awake", "asleep"),
@@ -2773,30 +2833,96 @@ def test_a_stopped_agent_is_never_asked_for_its_pane(tmp_path: Path) -> None:
     invocations = (tmp_path / "stub-argv.log").read_text(encoding="utf-8")
     assert [
         line for line in invocations.splitlines() if line.startswith("capture ")
-    ] == ["capture agent-awake@stub-host-id.local --full --no-start"]
+    ] == ["capture agent-awake@stub-host-id.local --full --no-start --format jsonl"]
 
 
-def test_chats_are_read_several_at_a_time(tmp_path: Path) -> None:
-    """Each read is a whole mngr CLI start, so reads overlap: every read here
-    finds another in flight beside it."""
+def test_every_chat_and_pane_is_read_in_one_mngr_call(tmp_path: Path) -> None:
+    """Each mngr call is a whole CLI start and discovery pass, seconds apiece
+    under gVisor, so the conversations are read in one ``mngr transcript`` and
+    the panes in one ``mngr capture``, however many agents there are -- and each
+    agent's records still land in its own member."""
     names = ("first", "second", "third", "fourth")
-    rendezvous = tmp_path / "rendezvous"
-    rendezvous.mkdir()
+    agents_dir = tmp_path / "agents"
     stub = _write_mngr_stub(
         tmp_path,
         agents=names,
         events_by_agent={name: _chat_events(name) for name in names},
-        transcript_rendezvous_dir=rendezvous,
+        panes_by_agent={name: f"{name} pane\n" for name in names},
     )
-    collector = _collector(mngr_binary=stub)
+    collector = _collector(mngr_binary=stub, agents_dir=agents_dir)
 
-    members = collector.collect_transcript_members(30.0)
+    chats = collector.collect_transcript_members(30.0)
+    panes, _dropped = collector.collect_agent_log_members(30.0, is_pane_included=True)
 
-    assert len(members) == len(names)
-    seen_in_flight = [
-        int((rendezvous / f"seen-{_agent_id_for(name)}").read_text()) for name in names
+    assert sorted(name for name, _, _ in chats) == sorted(
+        f"chats/{name}-claude.jsonl" for name in names
+    )
+    for name, content, _ in chats:
+        speaker = name.removeprefix("chats/").removesuffix("-claude.jsonl")
+        assert [json.loads(line)["seq"] for line in content.splitlines()] == [speaker]
+    assert sorted(content for _, content, _ in panes) == sorted(
+        f"{name} pane" for name in names
+    )
+    invocations = (tmp_path / "stub-argv.log").read_text(encoding="utf-8").splitlines()
+    every_target = " ".join(_target_for(name) for name in names)
+    assert [line for line in invocations if line.startswith("transcript ")] == [
+        f"transcript {every_target} --format jsonl"
     ]
-    assert min(seen_in_flight) >= 2
+    assert [line for line in invocations if line.startswith("capture ")] == [
+        f"capture {every_target} --full --no-start --format jsonl"
+    ]
+    # The expected argvs above are hand-written, so the live CLI is what says they are well-formed.
+    for invocation in invocations:
+        assert_mngr_argv_valid(["mngr", *invocation.split()])
+
+
+@pytest.mark.timeout(30)
+def test_a_deadline_that_cuts_a_call_short_keeps_the_agents_it_finished(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """mngr writes each agent's record as soon as that agent is done, so a call
+    the deadline stops part way still ships the agents it got through, and the
+    notes count only the ones it did not."""
+    gate = tmp_path / "gate"
+    _write_stub_scan_gate(gate, exit_code=0)
+    names = ("first", "second", "third")
+    stub = _write_mngr_stub(
+        tmp_path,
+        agents=names,
+        events_by_agent={name: _chat_events(name) for name in names},
+        panes_by_agent={name: f"{name} pane\n" for name in names},
+        stall_after_records={"transcript": 1},
+    )
+    collector = _collector(
+        mngr_binary=stub,
+        workspace_dir=tmp_path / "workspace",
+        scan_gate_dir=gate,
+        agents_dir=tmp_path / "agents",
+    )
+
+    started = time.monotonic()
+    collector.run(
+        ["--logs", "--transcript", "--scan-timeout=300", "--budget-seconds=8"]
+    )
+    elapsed = time.monotonic() - started
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        names_in_archive = archive.namelist()
+        notes = _notes_lines(archive)
+    assert [n for n in names_in_archive if n.startswith("chats/")] == [
+        "chats/first-claude.jsonl"
+    ]
+    # The transcript call spent the time the panes would have had.
+    assert [n for n in names_in_archive if n.endswith("/pane.txt")] == []
+    assert (
+        "recent chats: 2 chat(s) could not be read in full before the collection's time ran out"
+        in notes
+    )
+    assert (
+        "agent logs: 3 agent pane(s) could not be captured before the collection's time ran out"
+        in notes
+    )
+    assert elapsed < 8
 
 
 def test_a_chatty_agent_log_cannot_crowd_the_rest_out_of_the_archive(

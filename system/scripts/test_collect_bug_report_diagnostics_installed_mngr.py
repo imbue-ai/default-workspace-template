@@ -7,7 +7,7 @@ so ``mngr list`` names the host after that record (``workspace-1``) rather than
 ``localhost``, and a target composed from the listing is only as good as the installed
 mngr's willingness to resolve it.
 
-So this drives the collector's ``list_agents`` -> ``fetch_transcript`` path against the
+So this drives the collector's ``list_agents`` -> ``fetch_transcripts`` path against the
 installed binary over a host dir shaped like a workspace's: a record naming the host
 something other than ``localhost``, and one agent with a real ATIF stream. A change to
 mngr's addressing, or to what it makes of the records a harness writes, shows up here
@@ -22,6 +22,7 @@ import json
 import os
 import shutil
 import time
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -187,9 +188,11 @@ class _FetchRecordingCollector(Collector):
         super().__init__(mngr_binary=mngr_binary)
         self.fetched_agent_ids: set[str] = set()
 
-    def fetch_transcript(self, target: str, timeout: float) -> str | None:
-        self.fetched_agent_ids.add(target.split("@", 1)[0])
-        return super().fetch_transcript(target, timeout)
+    def fetch_transcripts(
+        self, targets: Sequence[str], timeout: float
+    ) -> dict[str, str]:
+        self.fetched_agent_ids.update(target.split("@", 1)[0] for target in targets)
+        return super().fetch_transcripts(targets, timeout)
 
 
 @pytest.mark.timeout(180)
