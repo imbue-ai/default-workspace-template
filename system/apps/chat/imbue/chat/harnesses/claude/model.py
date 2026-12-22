@@ -29,9 +29,11 @@ of the model, and this is a property of the harness. Haiku has no ``[1m]`` varia
 
 The switch alias and the reported id are different strings, and the suffix shows up in
 both: an agent launched as ``opus[1m]`` reports ``claude-opus-5-6[1m]``. Fast mode is a
-per-model capability, the ``fast_mode`` capability in the binary's baked-in model catalog
--- not a property of a family or of rank, so do not infer it from either: Fable 5.2 has
-it and Fable 5.1 does not, and Opus 5.5 has it and Opus 5.6 does not.
+per-model capability -- the ``fast_mode`` capability in the 2.1.331 binary's baked-in model
+catalog, and for the models 2.1.355 adds, whether ``/fast`` offers it in a live session
+(``live_model_catalog_v2_1_355.json``) -- not a property of a family or of rank, so do not
+infer it from either: Fable 5.2 has it and Fable 5.1 does not, and Opus 5.5 has it and
+Opus 5.6 does not.
 
 The picker offers exactly four models -- the current Fable, Opus, Sonnet and Haiku. Every
 other option is declared with ``in_picker=False``: matchable if a live read reports it,
@@ -136,8 +138,9 @@ _OFFERED_MODELS: tuple[ModelOption, ...] = (
 # either -- they exist so the catalog describes the whole model surface, and each one should
 # say what its model actually does.
 #
-# supports_fast therefore follows the fast_mode capability in the binary's baked-in model
-# catalog rather than being set permissively, and a test checks every option against it.
+# supports_fast therefore follows the fast_mode capability in the 2.1.331 binary's baked-in
+# model catalog, or the live fixture for the models 2.1.355 adds, rather than being set
+# permissively, and a test checks every option against them.
 # Opus 4.7 and 4.6 had fast removed, which is also why their legacy claude-opus-4-*-fast
 # ids are dead and cannot arrive with fast on. The field is not cosmetic:
 # resolve_model_choice DROPS a live read's fast flag on a model that does not declare it,
@@ -216,8 +219,8 @@ _HIDDEN_MODELS: tuple[ModelOption, ...] = tuple(
 #         key = option.harness_reported_model_id or option.id
 #         print(option.label, option.id, key, option.in_picker, option.supports_fast)
 #
-# test_every_binary_model_id_resolves pins the id list this has to cover, so regenerate
-# that list against the pinned binary whenever CLAUDE_CODE_VERSION moves.
+# test_every_binary_model_id_resolves pins the id list this has to cover, so extend that
+# list against the pinned binary whenever CLAUDE_CODE_VERSION moves.
 CLAUDE_CATALOG: HarnessCatalog = HarnessCatalog(
     options=_OFFERED_MODELS + _HIDDEN_MODELS,
     switch_mode=SwitchMode.EAGER_THEN_RECONCILE,
