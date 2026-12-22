@@ -980,7 +980,7 @@ start_arg__extend = ["--security-opt=no-new-privileges", "--workdir=/", "--resta
 # Same first-boot seed as the docker template; see comment there.
 post_host_create_command__extend = ["/usr/local/bin/default-workspace-template-seed"]
 # Install the outer-VM boot unit so the agent recovers after a VPS reboot even
-# without the desktop app; same as the pool_host template..
+# without the desktop app; the aws, gcp and azure templates carry the same unit.
 post_host_create_outer_command__extend = [
     """
 set -eu
@@ -1042,7 +1042,30 @@ for cid in $(docker ps -aq --filter "label=com.imbue.mngr.host-id"); do
         FAILED=1
     fi
 done
-exit "$FAILED"
+
+# A failed run sleeps before it exits, doubling from 5s up to 300s with each
+# consecutive failure: the path unit fires a failed run again at once and the
+# unit must not rate-limit its starts, so without this a failure that cannot
+# clear retries every few seconds for as long as the VM is up. The count is
+# on /run, so a boot starts it over.
+if [ "$FAILED" -eq 0 ]; then
+    rm -f /run/minds-autostart.failures
+    exit 0
+fi
+FAILURES=$(cat /run/minds-autostart.failures 2>/dev/null || echo 0)
+case "$FAILURES" in ''|*[!0-9]*) FAILURES=0 ;; esac
+FAILURES=$((FAILURES + 1))
+echo "$FAILURES" > /run/minds-autostart.failures
+DELAY=5
+ROUND=1
+while [ "$ROUND" -lt "$FAILURES" ] && [ "$DELAY" -lt 300 ]; do
+    DELAY=$((DELAY * 2))
+    ROUND=$((ROUND + 1))
+done
+[ "$DELAY" -gt 300 ] && DELAY=300
+echo "start failed ($FAILURES in a row); retrying in ${DELAY}s" >&2
+sleep "$DELAY"
+exit 1
 BOOT
 chmod +x /usr/local/sbin/minds-outer-autostart.sh
 cat > /etc/systemd/system/minds-autostart.service <<'UNIT'
@@ -1113,11 +1136,10 @@ systemctl restart --no-block minds-autostart.service
 ]
 
 # Provider-agnostic DEFAULT_WORKSPACE_TEMPLATE pool-host build recipe (the imbue-cloud pool bake stacks
-# this on top of `main` for BOTH OVH VPSes and lima slices -- they build the same
-# container image). No `provider` is declared: the create address selects it
-# (`@host.ovh` for OVH, `@host.imbue_cloud_slice` for a slice), mirroring the
-# `aws` / `imbue_cloud` templates. Declaring `provider = "ovh"` here used to make
-# slice bakes fail ("conflicting providers": the slice address vs this template).
+# this on top of `main` for slices, the only pool hosts it bakes). No `provider` is declared: the
+# create address selects it (`@host.imbue_cloud_slice`), mirroring the `aws` / `imbue_cloud`
+# templates. Declaring `provider = "ovh"` here used to make slice bakes fail ("conflicting
+# providers": the slice address vs this template).
 [create_templates.pool_host]
 # The Screen's ICE muxes (docs/system/specs/screen/spec.md section 5.1).
 publish__extend = ["59000/udp", "59000/tcp"]
@@ -1136,155 +1158,15 @@ idle_mode = "disabled"
 #
 # `--restart=unless-stopped` brings the agent container back after a pool-VM
 # reboot; the container entrypoint then self-heals sshd and runs the image's
-# container start hook, which relaunches the services agent. The outer boot
-# unit installed below relaunches it after a VM reboot as well.
+# container start hook, which relaunches the services agent. The slice VM's
+# workspace autostart (below) relaunches it after a VM reboot as well.
 start_arg__extend = ["--security-opt=no-new-privileges", "--workdir=/", "--restart=unless-stopped"]
 # Same first-boot seed as the docker template; see comment there.
 post_host_create_command__extend = ["/usr/local/bin/default-workspace-template-seed"]
-# Install systemd units on the OUTER pool/slice VM that, on every VM boot,
-# start the agent container and relaunch the system-services agent inside it
-# -- so the workspace recovers from a VM reboot even when the Imbue Studio desktop app
-# is not running. A path unit watches for the /mngr-btrfs data volume and only
-# then triggers the start service: on slices, lima mounts the data disk (and
-# recreates the /mngr-btrfs symlink) at a highly variable point late in boot,
-# so a service ordered merely After=docker.service raced the mount and left
-# the container down until an operator intervened (mngr-internal#266). Same
-# event-driven shape as scripts/minds_lima_autostart.sh, which fixed this race
-# for the lima direct-VM mode. Runs once on the VM (post_host_create_command /
-# default-workspace-template-seed has already seeded /home/user/workspace in
-# the container, so the installer can be copied out of it). The units persist
-# across leases and container rebuilds (the script finds the container by mngr
-# label, not by name).
-post_host_create_outer_command__extend = [
-    """
-set -eu
-cat > /usr/local/sbin/minds-outer-autostart.sh <<'BOOT'
-#!/bin/sh
-# Start every mngr-managed agent container and relaunch the system-services
-# agent inside it (in its full host+agent env, via the shared in-container
-# start script). Containers are found by the fixed mngr label, so this
-# survives container rebuilds. Triggered by minds-autostart.path once the
-# /mngr-btrfs data volume is ready (mngr-internal#266); the wait below makes
-# a premature trigger park until the mount actually exists instead of
-# failing repeatedly (root-fs debris shadowed under the unmounted mountpoint
-# once satisfied the old glob trigger early -- see the field report on
-# default-workspace-template#381). Any step that still fails makes the unit
-# fail, so breakage is visible in systemd instead of being swallowed.
-# `mngr start` is idempotent + flock-serialized, so racing the desktop
-# client is safe.
-set -u
-
-# Wait for the data volume to actually be mounted: generous hard bound, plus
-# a warning when it took suspiciously long. The trigger normally fires only
-# after the mount, so any wait at all here is unusual; on slices lima can
-# take many minutes to mount the disk on boot. Type=oneshot has no start
-# timeout, so systemd will not kill this wait.
-WAITED=0
-until mountpoint -q "$(readlink -f /mngr-btrfs)"; do
-    if [ "$WAITED" -ge 1800 ]; then
-        echo "timed out after ${WAITED}s waiting for /mngr-btrfs to be mounted" >&2
-        exit 1
-    fi
-    sleep 5
-    WAITED=$((WAITED + 5))
-done
-if [ "$WAITED" -gt 60 ]; then
-    echo "warning: waited ${WAITED}s for /mngr-btrfs to be mounted" >&2
-fi
-
-FAILED=0
-for cid in $(docker ps -aq --filter "label=com.imbue.mngr.host-id"); do
-    docker start "$cid" >/dev/null
-    if [ "$(docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null)" != "true" ]; then
-        echo "agent container $cid did not reach running" >&2
-        FAILED=1
-        continue
-    fi
-    # Run the in-container start script from whichever location this
-    # container's generation carries. A container older than the script
-    # itself has none: for those, make sure sshd is up (its entrypoint is a
-    # bare keep-alive) and succeed with a journal notice -- a permanently
-    # missing script must not fail the unit, because the path unit
-    # retriggers a failing oneshot with no rate limit (the unit sets
-    # StartLimitIntervalSec=0 for transient failures), which would hot-loop
-    # forever on a condition that can never clear.
-    # CLEANUP: drop the /mngr/code candidate and the sshd fallback once no
-    # leased workspace container predates minds-v0.3.2 (the first version
-    # that ships minds_start_services_agent.sh).
-    if ! docker exec --workdir / "$cid" bash -lc 'for s in /home/user/workspace/system/scripts/minds_start_services_agent.sh /mngr/code/scripts/minds_start_services_agent.sh; do if test -x "$s"; then exec "$s"; fi; done; mkdir -p /run/sshd; grep -lxs sshd /proc/[0-9]*/comm >/dev/null 2>&1 || /usr/sbin/sshd -o MaxSessions=100 -o MaxStartups=100:30:200 || echo "warning: could not start sshd in this container" >&2; echo "no minds_start_services_agent.sh in this container generation; started container and sshd only" >&2'; then
-        echo "relaunching the services agent in container $cid failed" >&2
-        FAILED=1
-    fi
-done
-exit "$FAILED"
-BOOT
-chmod +x /usr/local/sbin/minds-outer-autostart.sh
-cat > /etc/systemd/system/minds-autostart.service <<'UNIT'
-[Unit]
-Description=Start the Imbue Studio system-services agent once the data volume is up
-After=docker.service
-Requires=docker.service
-# Never rate-limit starts: while the trigger condition holds, a failing
-# service re-triggers immediately, and hitting the default start limit
-# propagates unit-start-limit-hit to minds-autostart.path -- permanently
-# disabling the watcher (observed on a staging box reboot; see the field
-# report on default-workspace-template#381).
-StartLimitIntervalSec=0
-
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-ExecStart=/usr/local/sbin/minds-outer-autostart.sh
-UNIT
-cat > /etc/systemd/system/minds-autostart.path <<'UNIT'
-[Unit]
-Description=Watch for the mngr data volume and start the Imbue Studio workspace
-
-[Path]
-# The marker file is created exclusively by this installer, behind a hard
-# mountpoint check, so it can only ever exist on the mounted data volume.
-# The bare /mngr-btrfs symlink persists (dangling) across reboots, and even
-# entries under it cannot be trusted: root-fs debris shadowed beneath the
-# unmounted mountpoint (a stale snapshot-helper request once mkdir'd
-# /mngr-btrfs/snapshots pre-mount) defeated the previous
-# PathExistsGlob=/mngr-btrfs/* condition and fired the service before the
-# volume existed. The wake-up event is the symlink recreation the provision
-# script performs right after mounting on each boot.
-PathExists=/mngr-btrfs/.minds-volume-ready
-Unit=minds-autostart.service
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-# The readiness marker the path unit watches may only ever be created here,
-# behind a hard mount check, so it can never appear on the unmounted root fs
-# (the way shadow debris under the mountpoint defeated the old glob trigger).
-if ! mountpoint -q "$(readlink -f /mngr-btrfs)"; then
-    echo "refusing to install minds-autostart: /mngr-btrfs is not a mounted volume" >&2
-    exit 1
-fi
-touch /mngr-btrfs/.minds-volume-ready
-# The service is only ever triggered by the path unit, so it cannot run before
-# the data volume exists. Remove any direct boot enablement left by the
-# previous installer (a no-op on fresh VMs), revive units a past boot may have
-# left dead of a start-rate limit (re-running this installer is the fleet
-# backfill path), then enable + start the watcher. Starting the path unit
-# alone does NOT fire the service when it is already active -- the previous
-# installer's boot-time oneshot swallowed its own failures and exited 0, and
-# RemainAfterExit=yes then latches the unit active, which is exactly the
-# state of a VM recovered from a wedge -- so explicitly restart the service
-# to run the start NOW. --no-block keeps this installer fast (the service
-# body may legitimately wait minutes for the data-volume mount), and the run
-# is safe on a healthy workspace (`docker start` and `mngr start` are
-# no-ops).
-rm -f /etc/systemd/system/multi-user.target.wants/minds-autostart.service
-systemctl daemon-reload
-systemctl reset-failed minds-autostart.path minds-autostart.service 2>/dev/null || true
-systemctl enable minds-autostart.path
-systemctl start minds-autostart.path
-systemctl restart --no-block minds-autostart.service
-""",
-]
+# No outer boot unit here: a slice VM gets the workspace autostart (a watcher that, on every
+# VM boot, starts the agent container and relaunches the services agent) from mngr's slice
+# guest units when it is carved, and `minds-admin install-vm-guest-units` updates it on
+# leased VMs. The vultr, aws, gcp and azure templates still install their own copy.
 
 # template for AWS EC2 VPS provider (aws mode)
 [create_templates.aws]
@@ -1318,7 +1200,7 @@ start_arg__extend = ["--security-opt=no-new-privileges", "--workdir=/", "--resta
 # Same first-boot seed as the docker template; see comment there.
 post_host_create_command__extend = ["/usr/local/bin/default-workspace-template-seed"]
 # Install the outer-VM boot unit so the agent recovers after an EC2 reboot even
-# without the desktop app; same as the pool_host template..
+# without the desktop app; identical to the vultr template's unit.
 post_host_create_outer_command__extend = [
     """
 set -eu
@@ -1380,7 +1262,30 @@ for cid in $(docker ps -aq --filter "label=com.imbue.mngr.host-id"); do
         FAILED=1
     fi
 done
-exit "$FAILED"
+
+# A failed run sleeps before it exits, doubling from 5s up to 300s with each
+# consecutive failure: the path unit fires a failed run again at once and the
+# unit must not rate-limit its starts, so without this a failure that cannot
+# clear retries every few seconds for as long as the VM is up. The count is
+# on /run, so a boot starts it over.
+if [ "$FAILED" -eq 0 ]; then
+    rm -f /run/minds-autostart.failures
+    exit 0
+fi
+FAILURES=$(cat /run/minds-autostart.failures 2>/dev/null || echo 0)
+case "$FAILURES" in ''|*[!0-9]*) FAILURES=0 ;; esac
+FAILURES=$((FAILURES + 1))
+echo "$FAILURES" > /run/minds-autostart.failures
+DELAY=5
+ROUND=1
+while [ "$ROUND" -lt "$FAILURES" ] && [ "$DELAY" -lt 300 ]; do
+    DELAY=$((DELAY * 2))
+    ROUND=$((ROUND + 1))
+done
+[ "$DELAY" -gt 300 ] && DELAY=300
+echo "start failed ($FAILURES in a row); retrying in ${DELAY}s" >&2
+sleep "$DELAY"
+exit 1
 BOOT
 chmod +x /usr/local/sbin/minds-outer-autostart.sh
 cat > /etc/systemd/system/minds-autostart.service <<'UNIT'
@@ -1533,7 +1438,30 @@ for cid in $(docker ps -aq --filter "label=com.imbue.mngr.host-id"); do
         FAILED=1
     fi
 done
-exit "$FAILED"
+
+# A failed run sleeps before it exits, doubling from 5s up to 300s with each
+# consecutive failure: the path unit fires a failed run again at once and the
+# unit must not rate-limit its starts, so without this a failure that cannot
+# clear retries every few seconds for as long as the VM is up. The count is
+# on /run, so a boot starts it over.
+if [ "$FAILED" -eq 0 ]; then
+    rm -f /run/minds-autostart.failures
+    exit 0
+fi
+FAILURES=$(cat /run/minds-autostart.failures 2>/dev/null || echo 0)
+case "$FAILURES" in ''|*[!0-9]*) FAILURES=0 ;; esac
+FAILURES=$((FAILURES + 1))
+echo "$FAILURES" > /run/minds-autostart.failures
+DELAY=5
+ROUND=1
+while [ "$ROUND" -lt "$FAILURES" ] && [ "$DELAY" -lt 300 ]; do
+    DELAY=$((DELAY * 2))
+    ROUND=$((ROUND + 1))
+done
+[ "$DELAY" -gt 300 ] && DELAY=300
+echo "start failed ($FAILURES in a row); retrying in ${DELAY}s" >&2
+sleep "$DELAY"
+exit 1
 BOOT
 chmod +x /usr/local/sbin/minds-outer-autostart.sh
 cat > /etc/systemd/system/minds-autostart.service <<'UNIT'
@@ -1686,7 +1614,30 @@ for cid in $(docker ps -aq --filter "label=com.imbue.mngr.host-id"); do
         FAILED=1
     fi
 done
-exit "$FAILED"
+
+# A failed run sleeps before it exits, doubling from 5s up to 300s with each
+# consecutive failure: the path unit fires a failed run again at once and the
+# unit must not rate-limit its starts, so without this a failure that cannot
+# clear retries every few seconds for as long as the VM is up. The count is
+# on /run, so a boot starts it over.
+if [ "$FAILED" -eq 0 ]; then
+    rm -f /run/minds-autostart.failures
+    exit 0
+fi
+FAILURES=$(cat /run/minds-autostart.failures 2>/dev/null || echo 0)
+case "$FAILURES" in ''|*[!0-9]*) FAILURES=0 ;; esac
+FAILURES=$((FAILURES + 1))
+echo "$FAILURES" > /run/minds-autostart.failures
+DELAY=5
+ROUND=1
+while [ "$ROUND" -lt "$FAILURES" ] && [ "$DELAY" -lt 300 ]; do
+    DELAY=$((DELAY * 2))
+    ROUND=$((ROUND + 1))
+done
+[ "$DELAY" -gt 300 ] && DELAY=300
+echo "start failed ($FAILURES in a row); retrying in ${DELAY}s" >&2
+sleep "$DELAY"
+exit 1
 BOOT
 chmod +x /usr/local/sbin/minds-outer-autostart.sh
 cat > /etc/systemd/system/minds-autostart.service <<'UNIT'

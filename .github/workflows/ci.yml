@@ -150,6 +150,13 @@ jobs:
         if: vars.ENFORCE_LEDGER_STARTER == 'true'
         run: uv run --no-sync system/scripts/workspace_scripts/check_ledger_starter.py
 
+      # Every create template that installs the outer boot unit must install the same one. Opt-in through
+      # the ENFORCE_OUTER_AUTOSTART_COPIES repository variable, like check-changelog: a workspace repo
+      # inherits this workflow, and its settings are its own to edit.
+      - name: Check the outer autostart copies
+        if: vars.ENFORCE_OUTER_AUTOSTART_COPIES == 'true'
+        run: uv run --no-sync system/scripts/workspace_scripts/check_outer_autostart_copies.py
+
       # Opt-in through the ENFORCE_RUFF repository variable, like check-changelog:
       # workspace repos made from the template inherit this workflow, and their
       # own apps were never held to the template's lint. The root config excludes
