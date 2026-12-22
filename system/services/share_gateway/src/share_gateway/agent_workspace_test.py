@@ -5,6 +5,7 @@ import pytest
 
 from share_gateway.agent_workspace import WorkspaceCoordinates
 from share_gateway.agent_workspace import app_origins_for
+from share_gateway.agent_workspace import read_launch_mode
 from share_gateway.agent_workspace import read_workspace_coordinates
 from share_gateway.caddyfile import RegisteredApp
 
@@ -53,6 +54,19 @@ def test_read_workspace_coordinates_logs_records_it_cannot_read(
     assert coordinates.host_id == ""
     logged = capsys.readouterr().err
     assert f"Could not read the workspace record at {host_dir / 'data.json'}" in logged
+
+
+def test_read_launch_mode_reads_the_services_agents_label(tmp_path: Path) -> None:
+    labelled = tmp_path / "labelled"
+    labelled.mkdir()
+    (labelled / "data.json").write_text(json.dumps({"labels": {"launch_mode": "IMBUE_CLOUD"}}))
+    unlabelled = tmp_path / "unlabelled"
+    unlabelled.mkdir()
+    (unlabelled / "data.json").write_text(json.dumps({"labels": {"workspace_display_name": "Research Lab"}}))
+
+    assert read_launch_mode({"MNGR_AGENT_STATE_DIR": str(labelled)}) == "IMBUE_CLOUD"
+    assert read_launch_mode({"MNGR_AGENT_STATE_DIR": str(unlabelled)}) == ""
+    assert read_launch_mode({}) == ""
 
 
 def test_app_origins_are_the_grantable_apps_or_the_named_ones_that_are_registered() -> None:
