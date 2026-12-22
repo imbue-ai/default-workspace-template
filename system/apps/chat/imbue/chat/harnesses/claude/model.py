@@ -60,7 +60,7 @@ no earlier key shadows a later one.
 
 Hidden options are not decoration: they make the catalog complete against what the
 harness can report, and each says what its model actually does. ``supports_fast`` follows
-the binary's ``fast_mode`` capability. Efforts stay permissive -- per-model effort support
+the per-model fast support described above. Efforts stay permissive -- per-model effort support
 is not stated plainly anywhere and the matching gate gives a shrug on a level the option
 does not declare, so guessing narrow trades a real risk for nothing.
 """

@@ -106,9 +106,9 @@ def test_no_catalog_key_shadows_another_in_the_prefix_pass() -> None:
 
 
 def test_fast_mode_follows_the_binary_not_model_rank() -> None:
-    # fast_mode is per model in the binary's baked-in catalog, not per family or rank: Opus
-    # 4.7 and 4.6 had it removed, Fable 5.2 has it where Fable 5.1 does not, and Opus 5.5 has
-    # it where Opus 5.6 does not.
+    # Fast mode is per model (the baked-in catalog's fast_mode capability, or the live fixture for
+    # the models 2.1.355 adds), not per family or rank: Opus 4.7 and 4.6 had it removed, Fable 5.2
+    # has it where Fable 5.1 does not, and Opus 5.5 has it where Opus 5.6 does not.
     # resolve_model_choice drops a live read's fast flag on a model that does not declare it,
     # so a missing flag here shows fast off on a session that is running -- and billing --
     # fast. Not a cosmetic field on the hidden entries.
