@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0 H0 V40" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+    <radialGradient id="glow" cx="0.5" cy="0" r="0.75">
+      <stop offset="0" stop-color="#9aa2ff" stop-opacity="0.22"/>
+      <stop offset="0.6" stop-color="#9aa2ff" stop-opacity="0.03"/>
+      <stop offset="1" stop-color="#9aa2ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fade" cx="0.5" cy="0.4" r="0.8">
+      <stop offset="0.4" stop-color="#08080a" stop-opacity="0"/>
+      <stop offset="1" stop-color="#08080a" stop-opacity="1"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="#08080a"/>
+  <rect width="1600" height="1000" fill="url(#grid)"/>
+  <rect width="1600" height="1000" fill="url(#glow)"/>
+  <rect width="1600" height="1000" fill="url(#fade)"/>
+</svg>

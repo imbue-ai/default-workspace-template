@@ -1,0 +1,344 @@
+/* Midnight Craft, part by part: near-black panels separated by hairlines, a faint top highlight on anything you
+   can press, one lavender-blue accent, and tight Inter type. */
+
+/* The parts, drawn from this theme's own --theme-* values (set in tokens.css): buttons, fields, title bars, menus,
+   dialogs, the taskbar, tiles, and rows. The theme's own touches follow at the end of the file. */
+
+::selection {
+  background: var(--theme-selection-bg);
+  color: var(--theme-selection-fg);
+}
+code,
+pre,
+kbd {
+  font-family: var(--font-mono);
+}
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: var(--theme-heading-weight);
+  letter-spacing: var(--theme-heading-track);
+}
+
+/* Windows: the frame draws only its edge, so the app's page shows through. */
+[data-part="window-frame"] {
+  border: var(--theme-frame-border);
+  background: transparent;
+}
+
+/* The title bar. */
+[data-part="title-bar"] {
+  gap: 4px;
+  padding: 0 8px;
+  border-bottom: var(--theme-title-rule);
+  background: var(--theme-title-bg-idle);
+  color: var(--theme-title-fg-idle);
+}
+[data-part="title-bar"][data-focused="true"] {
+  background: var(--theme-title-bg);
+  color: var(--theme-title-fg);
+}
+[data-part="window-title"] {
+  font-family: var(--theme-title-font);
+  font-weight: var(--theme-title-weight);
+  font-size: var(--theme-title-size);
+  letter-spacing: var(--theme-title-track);
+  text-transform: var(--theme-title-case);
+  color: var(--theme-title-fg);
+  opacity: 1;
+  padding-right: 8px;
+}
+[data-part="title-bar"][data-focused="false"] [data-part="window-title"] {
+  color: var(--theme-title-fg-idle);
+}
+[data-part="window-control"] {
+  border-radius: var(--theme-control-radius);
+  color: var(--theme-title-fg);
+}
+[data-part="title-bar"][data-focused="false"] [data-part="window-control"] {
+  color: var(--theme-title-fg-idle);
+}
+[data-part="window-control"]:hover {
+  background: var(--theme-control-hover-bg);
+  color: var(--theme-title-fg);
+}
+[data-part="window-control"][data-control="close"]:hover {
+  background: var(--theme-close-hover-bg);
+  color: var(--theme-close-hover-fg);
+}
+
+/* Push buttons. */
+[data-part="button"] {
+  border: var(--theme-button-border-width) solid var(--theme-button-border);
+  border-radius: var(--theme-button-radius);
+  background: var(--theme-button-bg);
+  color: var(--theme-button-fg);
+  font-family: var(--theme-button-font);
+  font-weight: var(--theme-button-weight);
+  letter-spacing: var(--theme-button-track);
+  text-transform: var(--theme-button-case);
+  box-shadow: var(--theme-button-shadow);
+  transition: transform var(--dur-fast) ease, box-shadow var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+[data-part="button"]:not(:disabled):not([aria-disabled="true"]):hover {
+  border-color: var(--theme-button-border-hover);
+  background: var(--theme-button-bg-hover);
+  color: var(--theme-button-fg);
+}
+[data-part="button"]:not(:disabled):not([aria-disabled="true"]):active {
+  background: var(--theme-button-bg-active);
+  box-shadow: var(--theme-button-shadow-active);
+  transform: var(--theme-button-press);
+}
+[data-part="button"]:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.45;
+  box-shadow: none;
+}
+[data-part="button"][data-variant="primary"],
+[data-part="button"][data-variant="primary"]:not(:disabled):not([aria-disabled="true"]):hover {
+  border-color: var(--theme-primary-border);
+  background: var(--theme-primary-bg);
+  color: var(--theme-primary-fg);
+}
+[data-part="button"][data-variant="primary"]:not(:disabled):not([aria-disabled="true"]):hover {
+  background: var(--theme-primary-bg-hover);
+}
+[data-part="button"][data-variant="destructive"],
+[data-part="button"][data-variant="destructive"]:not(:disabled):not([aria-disabled="true"]):hover {
+  border-color: var(--theme-danger-border);
+  background: var(--c-danger);
+  color: var(--theme-danger-fg);
+}
+[data-part="button"][data-variant="destructive"]:not(:disabled):not([aria-disabled="true"]):hover {
+  background: var(--c-danger-hover);
+}
+[data-part="button"]:is([data-variant="inverse"], [data-variant="stop"]),
+[data-part="button"]:is([data-variant="inverse"], [data-variant="stop"]):not(:disabled):not([aria-disabled="true"]):hover {
+  border-color: var(--theme-inverse-border);
+  background: var(--c-inverse-surface);
+  color: var(--theme-inverse-fg);
+}
+[data-part="button"]:is([data-variant="inverse"], [data-variant="stop"]):not(:disabled):not([aria-disabled="true"]):hover {
+  background: var(--c-inverse-surface-hover);
+}
+/* Quiet buttons and icon buttons carry no edge or shadow; they tint on hover. */
+[data-part="button"]:is([data-variant="ghost"], [data-variant="ghost-destructive"], [data-variant="ghost-inverse"]),
+[data-part="button"][data-shape="icon"]:not([data-variant="primary"], [data-variant="destructive"], [data-variant="inverse"], [data-variant="stop"], [data-variant="secondary"]) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+[data-part="button"]:is([data-variant="ghost"], [data-variant="ghost-destructive"], [data-variant="ghost-inverse"]):not(:disabled):not([aria-disabled="true"]):hover,
+[data-part="button"][data-shape="icon"]:not(:disabled):not([aria-disabled="true"]):hover {
+  border-color: transparent;
+  background: var(--c-fill-hover);
+  box-shadow: none;
+}
+[data-part="button"]:is([data-variant="ghost"], [data-variant="ghost-destructive"], [data-variant="ghost-inverse"]):not(:disabled):not([aria-disabled="true"]):active,
+[data-part="button"][data-shape="icon"]:not(:disabled):not([aria-disabled="true"]):active {
+  background: var(--c-fill-active);
+  box-shadow: none;
+  transform: none;
+}
+[data-part="button"][data-variant="ghost"] {
+  color: var(--c-text-primary);
+}
+[data-part="button"][data-variant="ghost-destructive"],
+[data-part="button"][data-variant="ghost-destructive"]:not(:disabled):not([aria-disabled="true"]):hover {
+  color: var(--c-danger);
+}
+/* Ghost-inverse sits on a dark overlay (the image viewer's), whatever the theme. */
+[data-part="button"][data-variant="ghost-inverse"],
+[data-part="button"][data-variant="ghost-inverse"]:not(:disabled):not([aria-disabled="true"]):hover {
+  color: #ffffff;
+}
+[data-part="button"][data-variant="ghost-inverse"]:not(:disabled):not([aria-disabled="true"]):hover {
+  background: rgb(255 255 255 / 0.15);
+}
+[data-part="button"][data-shape="icon"][aria-pressed="true"],
+[data-part="button"][data-shape="icon"][aria-pressed="true"]:not(:disabled):not([aria-disabled="true"]):hover {
+  background: var(--c-accent-light);
+  color: var(--theme-accent-ink);
+}
+
+/* Fields. */
+[data-part="field"],
+[data-part="select"],
+input[type="text"],
+input[type="search"],
+input[type="email"],
+input[type="url"],
+input[type="password"],
+input[type="number"],
+textarea,
+select {
+  border: var(--theme-field-border-width) solid var(--theme-field-border);
+  border-radius: var(--theme-field-radius);
+  background: var(--theme-field-bg);
+  color: var(--c-text-primary);
+  box-shadow: var(--theme-field-shadow);
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--c-text-faint);
+}
+select,
+[data-part="select"] {
+  padding-left: 10px;
+}
+[data-part="field"]:focus-within,
+[data-part="select"]:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  border-color: var(--theme-focus);
+  outline: 2px solid var(--theme-focus-ring);
+  outline-offset: var(--theme-focus-offset);
+}
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--c-accent);
+}
+
+/* Menus. */
+[data-part="menu"] {
+  border: var(--theme-popup-border);
+  border-radius: var(--theme-popup-radius);
+  background: var(--theme-popup-bg);
+  color: var(--c-text-primary);
+  box-shadow: var(--c-shadow-overlay);
+  padding: 4px;
+}
+[data-part="menu-item"] {
+  border-radius: var(--theme-row-radius);
+  color: var(--c-text-primary);
+}
+[data-part="menu-item"]:not([aria-disabled="true"]):is(:hover, [data-highlighted="true"]) {
+  background: var(--theme-highlight-bg);
+  color: var(--theme-highlight-fg);
+}
+[data-part="menu-item"][aria-disabled="true"] {
+  color: var(--c-text-faint);
+}
+[data-part="menu-separator"] {
+  background: var(--c-border);
+}
+
+/* Dialogs. */
+[data-part="dialog"] {
+  border: var(--theme-popup-border);
+  border-radius: var(--theme-dialog-radius);
+  background: var(--theme-popup-bg);
+  color: var(--c-text-primary);
+  box-shadow: var(--c-shadow-overlay);
+}
+[data-part="dialog-title"] {
+  font-family: var(--font-display);
+  font-weight: var(--theme-heading-weight);
+  letter-spacing: var(--theme-heading-track);
+  color: var(--c-text-primary);
+}
+
+[data-part="tooltip"] {
+  border-radius: var(--theme-row-radius);
+  background: var(--theme-tooltip-bg);
+  color: var(--theme-tooltip-fg);
+}
+
+[data-part="badge"] {
+  border-radius: var(--theme-badge-radius);
+  font-family: var(--theme-badge-font);
+}
+
+/* The taskbar and its entries. */
+[data-part="taskbar"] {
+  border-top: var(--theme-taskbar-rule);
+  background: var(--desk-taskbar-surface);
+  color: var(--c-text-primary);
+}
+[data-part="taskbar-entry"] {
+  border: 1px solid transparent;
+  border-radius: var(--theme-entry-radius);
+  color: var(--c-text-primary);
+}
+[data-part="taskbar-entry"]:hover {
+  background: var(--c-fill-hover);
+}
+[data-part="taskbar-entry"][data-focused="true"] {
+  border-color: var(--theme-entry-focus-border);
+  background: var(--theme-entry-focus-bg);
+  color: var(--theme-entry-focus-fg);
+}
+[data-part="taskbar-entry"] * {
+  color: inherit;
+}
+[data-part="launcher-field"] input,
+[data-part="launcher-field"] textarea {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+[data-part="launcher-field"] {
+  border: var(--theme-field-border-width) solid var(--theme-field-border);
+  border-radius: var(--theme-launcher-radius);
+  background: var(--theme-field-bg);
+  box-shadow: var(--theme-field-shadow);
+  color: var(--c-text-primary);
+}
+
+/* Desktop icon names. */
+[data-part="shortcut-label"] > * {
+  color: var(--theme-shortcut-fg);
+  font-family: var(--font-sans);
+  font-weight: 600;
+}
+
+/* Lists: the current row in the highlight. */
+[data-part="list-row"] {
+  border-radius: var(--theme-row-radius);
+  color: var(--c-text-primary);
+}
+[data-part="list-row"][aria-current="true"] {
+  background: var(--theme-current-bg);
+  color: var(--theme-current-fg);
+  box-shadow: var(--theme-current-mark);
+}
+
+/* Tiles. */
+[data-part="tile"] {
+  border: var(--theme-tile-border);
+  border-radius: var(--theme-tile-radius);
+  background: var(--theme-tile-bg);
+  color: var(--c-text-primary);
+  box-shadow: var(--theme-tile-shadow);
+  transition: transform var(--dur-fast) ease, box-shadow var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+[data-part="tile"]:not([aria-disabled="true"]):hover {
+  border-color: var(--theme-tile-border-hover);
+  box-shadow: var(--theme-tile-shadow-hover);
+}
+[data-part="tile"][aria-pressed="true"] {
+  border-color: var(--c-accent);
+  background: var(--theme-tile-chosen-bg);
+}
+
+/* -------------------- This theme's own touches. */
+
+/* Badges are hairline mono chips; the tooltip carries a hairline edge so it lifts off the black. */
+[data-part="badge"] {
+  border-color: var(--theme-hairline-strong);
+  letter-spacing: 0.02em;
+}
+[data-part="tooltip"] {
+  border: 1px solid var(--theme-hairline-strong);
+}
+/* Keyboard keys read as small raised chips. */
+kbd {
+  border: 1px solid var(--theme-hairline-strong);
+  border-radius: 4px;
+  background: var(--theme-raised);
+  padding: 0 4px;
+}

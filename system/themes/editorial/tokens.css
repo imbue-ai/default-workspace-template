@@ -1,0 +1,219 @@
+/* Editorial: an original newspaper look. Off-white paper, black ink, serif display headlines, a column grid
+   feeling, and one red accent. Playfair Display sets headlines and titles, Libre Franklin the text, Courier
+   Prime the code; all three ship in fonts/ under the SIL Open Font License. */
+
+@font-face {
+  font-family: "Playfair Display";
+  src: url("fonts/PlayfairDisplay-VariableFont_wght.ttf") format("truetype");
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Libre Franklin";
+  src: url("fonts/LibreFranklin-VariableFont_wght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Courier Prime";
+  src: url("fonts/CourierPrime-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Courier Prime";
+  src: url("fonts/CourierPrime-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --theme-paper: #f7f4ec;
+  --theme-paper-2: #efebe0;
+  --theme-sheet: #fcfaf5;
+  --theme-ink: #111111;
+  --theme-ink-2: #3c3a36;
+  --theme-ink-3: #6b6760;
+  --theme-rule: #cfc9bb;
+  --theme-red: #b3121b;
+  --theme-red-hover: #940e16;
+
+  --theme-selection-bg: #f2d3cf;
+  --theme-selection-fg: var(--theme-ink);
+  --theme-heading-weight: 800;
+  --theme-heading-track: -0.01em;
+  --theme-frame-border: 1px solid var(--theme-ink);
+  --theme-title-rule: 3px double var(--theme-ink);
+  --theme-title-bg: var(--theme-sheet);
+  --theme-title-fg: var(--theme-ink);
+  --theme-title-bg-idle: var(--theme-paper-2);
+  --theme-title-fg-idle: var(--theme-ink-3);
+  --theme-title-font: var(--font-display);
+  --theme-title-weight: 800;
+  --theme-title-size: 15px;
+  --theme-title-track: 0;
+  --theme-title-case: none;
+  --theme-control-radius: 0;
+  --theme-control-hover-bg: var(--theme-paper-2);
+  --theme-close-hover-bg: var(--theme-red);
+  --theme-close-hover-fg: #ffffff;
+  --theme-button-border-width: 1px;
+  --theme-button-border: var(--theme-ink);
+  --theme-button-border-hover: var(--theme-ink);
+  --theme-button-radius: 0;
+  --theme-button-bg: var(--theme-sheet);
+  --theme-button-bg-hover: var(--theme-paper-2);
+  --theme-button-bg-active: #e4dfd1;
+  --theme-button-fg: var(--theme-ink);
+  --theme-button-font: var(--font-sans);
+  --theme-button-weight: 700;
+  --theme-button-track: 0.12em;
+  --theme-button-case: uppercase;
+  --theme-button-shadow: none;
+  --theme-button-shadow-active: inset 0 0 0 1px var(--theme-ink);
+  --theme-button-press: none;
+  --theme-primary-border: var(--theme-red);
+  --theme-primary-bg: var(--theme-red);
+  --theme-primary-bg-hover: var(--theme-red-hover);
+  --theme-primary-fg: #ffffff;
+  --theme-danger-border: var(--theme-red-hover);
+  --theme-danger-fg: #ffffff;
+  --theme-inverse-border: var(--theme-ink);
+  --theme-inverse-fg: var(--theme-paper);
+  --theme-accent-ink: var(--theme-red);
+  --theme-field-border-width: 1px;
+  --theme-field-border: var(--theme-ink-3);
+  --theme-field-radius: 0;
+  --theme-field-bg: var(--theme-sheet);
+  --theme-field-shadow: none;
+  --theme-focus: var(--theme-ink);
+  --theme-focus-ring: rgb(179 18 27 / 0.35);
+  --theme-focus-offset: 1px;
+  --theme-popup-border: 1px solid var(--theme-ink);
+  --theme-popup-radius: 0;
+  --theme-popup-bg: var(--theme-sheet);
+  --theme-dialog-radius: 0;
+  --theme-row-radius: 0;
+  --theme-highlight-bg: var(--theme-ink);
+  --theme-highlight-fg: var(--theme-paper);
+  --theme-tooltip-bg: var(--theme-ink);
+  --theme-tooltip-fg: var(--theme-paper);
+  --theme-badge-radius: 0;
+  --theme-badge-font: var(--font-sans);
+  --theme-taskbar-rule: 3px double var(--theme-ink);
+  --theme-entry-radius: 0;
+  --theme-entry-focus-border: var(--theme-ink);
+  --theme-entry-focus-bg: var(--theme-sheet);
+  --theme-entry-focus-fg: var(--theme-ink);
+  --theme-launcher-radius: 0;
+  --theme-shortcut-fg: var(--theme-ink);
+  --theme-current-bg: var(--theme-paper-2);
+  --theme-current-fg: var(--theme-ink);
+  --theme-current-mark: inset 3px 0 0 var(--theme-red);
+  --theme-tile-border: 1px solid var(--theme-rule);
+  --theme-tile-border-hover: var(--theme-ink);
+  --theme-tile-radius: 0;
+  --theme-tile-bg: var(--theme-sheet);
+  --theme-tile-shadow: inset 0 3px 0 var(--theme-ink);
+  --theme-tile-shadow-hover: inset 0 3px 0 var(--theme-red);
+  --theme-tile-chosen-bg: #f6e6e2;
+
+  --c-bg: #f7f4ec;
+  --c-bg-sidebar: #efebe0;
+  --c-bg-chat: #fcfaf5;
+  --c-bg-composer: #fcfaf5;
+  --c-bg-code: #efebe0;
+  --c-bg-user-bubble: #efebe0;
+  --c-bubble-other: #fcfaf5;
+  --c-fill-faint: rgb(17 17 17 / 0.03);
+  --c-fill-hover: rgb(17 17 17 / 0.06);
+  --c-fill-active: rgb(17 17 17 / 0.1);
+  --c-text-primary: #111111;
+  --c-text-secondary: #3c3a36;
+  --c-text-faint: #6b6760;
+  --c-border: #cfc9bb;
+  --c-border-faint: #e2ddd0;
+  --c-border-strong: #111111;
+  --c-border-code: #cfc9bb;
+  --c-accent: #b3121b;
+  --c-accent-hover: #940e16;
+  --c-accent-light: #f6e6e2;
+  --c-text-on-accent: #ffffff;
+  --c-surface: #fcfaf5;
+  --c-surface-secondary: #efebe0;
+  --c-inverse-surface: #111111;
+  --c-inverse-surface-hover: #2b2a27;
+  --c-stop-button: #111111;
+  --c-stop-button-hover: #2b2a27;
+  --c-danger: #b3121b;
+  --c-danger-hover: #940e16;
+  --c-danger-bg: #f6e6e2;
+  --c-danger-border: #e0a9a4;
+  --c-warning: #8a5a00;
+  --c-warning-bg: #f4ead0;
+  --c-success: #2f5e3a;
+  --c-success-bg: #e3ecdf;
+  --c-success-border: #a9c2a6;
+  --c-step-pending: #cfc9bb;
+  --c-step-done: #111111;
+  --c-shadow-raised: 0 1px 0 #111111;
+  --c-shadow-overlay: 4px 4px 0 rgb(17 17 17 / 0.85);
+
+  --font-sans: "Libre Franklin", "Franklin Gothic", "Helvetica Neue", sans-serif;
+  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+  --font-mono: "Courier Prime", "Courier New", monospace;
+  --font-size-heading-lg: 28px;
+  --font-size-heading: 20px;
+  --weight-regular: 400;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 2px;
+
+  --desk-default-wallpaper: url("assets/wallpaper.svg");
+  --desk-backdrop: #efebe0;
+  --desk-title-bar-height: 38px;
+  --desk-window-radius: 0px;
+  --desk-taskbar-height: 48px;
+  --desk-taskbar-entry-size: 36px;
+  --desk-window-shadow: 5px 5px 0 rgb(17 17 17 / 0.85);
+  --desk-taskbar-surface: #fcfaf5;
+  --desk-taskbar-entry-shadow: none;
+  --desk-icon-radius: 4px;
+  --desk-icon-shadow: 0 0 0 1px #111111;
+  --desk-icon-shadow-lifted: 0 0 0 1px #111111, 4px 4px 0 #111111;
+  --desk-shortcut-label-shadow: drop-shadow(0 0 1px #f7f4ec) drop-shadow(0 0 2px #f7f4ec) drop-shadow(0 0 3px #f7f4ec);
+  --desk-avatar-color: #b3121b;
+  --desk-avatar-shadow-color: #111111;
+  --desk-toast-radius: 0px;
+  --desk-phone-sheet-radius: 4px;
+  --desk-phone-tile-radius: 4px;
+
+  --term-background: #fcfaf5;
+  --term-foreground: #111111;
+  --term-cursor: #b3121b;
+  --term-selection: #f2d3cf;
+  --term-ansi-0: #111111;
+  --term-ansi-1: #b3121b;
+  --term-ansi-2: #2f5e3a;
+  --term-ansi-3: #8a5a00;
+  --term-ansi-4: #1f3f6b;
+  --term-ansi-5: #6b2a5a;
+  --term-ansi-6: #24605e;
+  --term-ansi-7: #cfc9bb;
+  --term-ansi-8: #6b6760;
+  --term-ansi-9: #d2262f;
+  --term-ansi-10: #437a50;
+  --term-ansi-11: #a87410;
+  --term-ansi-12: #2d5893;
+  --term-ansi-13: #8c3d78;
+  --term-ansi-14: #33807d;
+  --term-ansi-15: #f7f4ec;
+}

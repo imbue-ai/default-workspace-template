@@ -1,0 +1,30 @@
+/* The K-State: Aqua Splash. The K-State's paper, ink, type and hard shadows, with Pantone's 2027 Color of the
+   Year, PANTONE 14-4812 Aqua Splash (#85ced1 on screen), in the orange's place as the one accent. It is a light
+   colour, so ink, not white, sits on it. Every token left out keeps the K-State's value. */
+
+:root {
+  /* The part styles fill primary buttons and the send pill with --theme-orange, and the maximize light and
+     selected rows with the mints: point them at the aqua. */
+  --theme-orange: #85ced1;
+  --theme-mint: #c9ebec;
+  --theme-mint-2: #85ced1;
+  /* The focused title bar, the taskbar's current window, and chosen rows and text: aqua tints, not peach and
+     lilac. Purple stays only as the back window's offset shadow and the checkbox, the brand's print offset. */
+  --theme-peach: #dff2f2;
+  --theme-lilac: #c9ebec;
+
+  --c-bg-user-bubble: rgb(133 206 209 / 0.28);
+  --c-accent: #85ced1;
+  --c-accent-hover: #6cc2c6;
+  --c-accent-light: #e3f4f4;
+  --c-text-on-accent: #202124;
+  --c-success-border: #85ced1;
+
+  --desk-default-wallpaper: url("assets/wallpaper.svg");
+  --desk-avatar-color: #85ced1;
+
+  --term-cursor: #85ced1;
+  --term-selection: #2f5f61;
+  --term-ansi-6: #85ced1;
+  --term-ansi-14: #c9ebec;
+}

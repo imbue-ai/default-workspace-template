@@ -1,0 +1,41 @@
+contract = 1
+id = "catppuccin-mocha"
+name = "Catppuccin Mocha"
+description = "Soft pastel accents on deep mocha surfaces, rounded pill buttons, Nunito and JetBrains Mono, from the Catppuccin palette."
+base = "standard"
+
+[styles]
+files = ["tokens.css", "parts.css"]
+
+[chrome]
+title_align = "start"
+leading = ["icon", "title"]
+trailing = ["refresh", "menu", "minimize", "maximize", "close"]
+
+
+[icons]
+guide = "icons/guide.md"
+format = "svg"
+size = 216
+rendering = "smooth"
+background = "transparent"
+derive = "none"
+references = ["icons/app.svg", "icons/files.svg", "icons/chat.svg"]
+
+[[attribution]]
+name = "Catppuccin palette (Mocha)"
+url = "https://github.com/catppuccin/palette"
+license = "MIT"
+files = ["tokens.css", "LICENSE-catppuccin.txt"]
+
+[[attribution]]
+name = "Nunito"
+url = "https://fonts.google.com/specimen/Nunito"
+license = "OFL-1.1"
+files = ["fonts/Nunito-VariableFont_wght.ttf", "fonts/LICENSE-Nunito.txt"]
+
+[[attribution]]
+name = "JetBrains Mono"
+url = "https://github.com/JetBrains/JetBrainsMono"
+license = "OFL-1.1"
+files = ["fonts/JetBrainsMono-VariableFont_wght.ttf", "fonts/LICENSE-JetBrainsMono.txt"]
