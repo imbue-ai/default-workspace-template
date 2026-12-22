@@ -15,9 +15,9 @@ export const CASCADE_WIDTH = 0.6;
 export const CASCADE_HEIGHT = 0.7;
 export const CASCADE_CYCLE = 6;
 
-/** How far in from the backdrop's edges, in pixels, a window whose app declares a corner to open in
- *  (``opens_at``) first shows. */
-export const OPEN_CORNER_INSET_PX = 16;
+/** How far in from the backdrop's edges a window whose app declares a corner to open in (``opens_at``) first shows,
+ *  as a fraction of each of the backdrop's dimensions: the onboarding prototype's checklist frame. */
+export const OPEN_CORNER_INSET = 0.02;
 
 export const SNAPPED_LEFT_FRAME: Frame = Object.freeze({ x: 0, y: 0, width: 0.5, height: 1 });
 export const SNAPPED_RIGHT_FRAME: Frame = Object.freeze({ x: 0.5, y: 0, width: 0.5, height: 1 });
@@ -106,8 +106,9 @@ export function isOpenFrameDeclared(settings: WindowSettings): boolean {
 
 /** Where a window of an app with ``settings`` first shows on a client's backdrop, ``placedCount`` windows already
  *  placed there: the cascade frame, at the width and height the app declares in pixels (each at most the
- *  backdrop's), and in the corner it declares, ``OPEN_CORNER_INSET_PX`` in from the backdrop's edges. The cascade
- *  frame itself while the backdrop's size is unknown (null), since a size in pixels means nothing without it. */
+ *  backdrop's), and in the corner it declares, ``OPEN_CORNER_INSET`` of each of the backdrop's dimensions in from
+ *  its edges. The cascade frame itself while the backdrop's size is unknown (null), since a size in pixels means
+ *  nothing without it. */
 export function openFrame(settings: WindowSettings, backdrop: PixelSize | null, placedCount: number): Frame {
   const cascade = cascadeFrame(placedCount);
   if (backdrop === null || !isOpenFrameDeclared(settings)) return cascade;
@@ -117,12 +118,7 @@ export function openFrame(settings: WindowSettings, backdrop: PixelSize | null, 
     case "cascade":
       return clampFrameIntoUnitSquare(cascade.x, cascade.y, width, height);
     case "bottom_left":
-      return clampFrameIntoUnitSquare(
-        OPEN_CORNER_INSET_PX / backdrop.width,
-        1 - height - OPEN_CORNER_INSET_PX / backdrop.height,
-        width,
-        height,
-      );
+      return clampFrameIntoUnitSquare(OPEN_CORNER_INSET, 1 - height - OPEN_CORNER_INSET, width, height);
   }
 }
 

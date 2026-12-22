@@ -13,19 +13,32 @@ import {
 } from "../testing/records";
 import { DesktopStore } from "./DesktopStore";
 import { runTourAction } from "./tourActions";
+import { avatarVisitOf } from "./avatarVisitOf";
+import type { AvatarVisit } from "../model/avatarVisit";
+
+/** A visit over ``over``, where motion is welcome. */
+function visitOf(over: DesktopStore): AvatarVisit {
+  return avatarVisitOf(
+    over,
+    () => true,
+    () => undefined,
+  );
+}
 
 const CLIENT = "client-1";
 const NO_LINK = { desktopId: null, open: null, launch: null };
 
 let api: FakeDesktopApi;
+let socket: FakeDesktopSocket;
 let store: DesktopStore;
 
 /** A store over what ``api`` holds now, started. */
 async function startedStore(): Promise<DesktopStore> {
+  socket = new FakeDesktopSocket();
   const started = new DesktopStore({
     clientId: CLIENT,
     api,
-    socket: new FakeDesktopSocket(),
+    socket,
     metrics: themeMetricsRecord(),
     modes: { isPhone: false, isTouch: false },
     redraw: () => undefined,
@@ -69,7 +82,7 @@ describe("what the shell does for the tour", () => {
   it("brings the avatar's window forward, restoring it when it is minimized", () => {
     expect(placementOf(store.getState().layout, "win-9").is_minimized).toBe(true);
 
-    runTourAction(store, "show-avatar-window");
+    runTourAction(store, visitOf(store), "show-avatar-window");
 
     expect(placementOf(store.getState().layout, "win-9").is_minimized).toBe(false);
     expect(activeFocusedWindowId(store.getState())).toBe("win-9");
@@ -79,7 +92,7 @@ describe("what the shell does for the tour", () => {
     api.relayDeliveries = [{ app: "items", window_id: "win-5", has_no_desktop_window: false }];
     const layoutBefore = store.getState().layout;
 
-    runTourAction(store, "show-onboarding-checklist");
+    runTourAction(store, visitOf(store), "show-onboarding-checklist");
     await settle();
 
     expect(api.relayedMessages).toEqual([
@@ -93,9 +106,54 @@ describe("what the shell does for the tour", () => {
     api.apps = [appRecord("docs"), chatLikeAppRecord("buddy")];
     const bare = await startedStore();
 
-    runTourAction(bare, "show-onboarding-checklist");
+    runTourAction(bare, visitOf(bare), "show-onboarding-checklist");
     await settle();
 
     expect(api.relayedMessages).toEqual([]);
+  });
+
+  describe("introducing the onboarding checklist", () => {
+    /** The shell's layout of this client with the checklist's window, win-5, restored in front, delivered as the
+     *  shell's broadcast of it. */
+    async function deliverChecklistShown(): Promise<void> {
+      api.writeLayout("home", CLIENT, {
+        updated_at: null,
+        placements: [placementRecord("win-1"), placementRecord("win-5")],
+      });
+      socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-shell" });
+      await settle();
+    }
+
+    beforeEach(() => {
+      api.relayDeliveries = [{ app: "items", window_id: "win-5", has_no_desktop_window: false }];
+    });
+
+    it("shows it as the tour's end does, and has the avatar visit its window as it comes on screen", async () => {
+      const visit = visitOf(store);
+
+      runTourAction(store, visit, "introduce-onboarding-checklist");
+      await settle();
+      expect(api.relayedMessages.map((message) => message.type)).toEqual(["onboarding:show-checklist"]);
+      expect(visit.frame()).toBeNull();
+
+      await deliverChecklistShown();
+      expect(visit.frame()).toEqual({
+        windowId: "win-5",
+        window: "held",
+        isAvatarAway: false,
+        spin: null,
+        line: null,
+      });
+    });
+
+    it("has no visit for the checklist the tour's end shows", async () => {
+      const visit = visitOf(store);
+
+      runTourAction(store, visit, "show-onboarding-checklist");
+      await settle();
+      await deliverChecklistShown();
+
+      expect(visit.frame()).toBeNull();
+    });
   });
 });

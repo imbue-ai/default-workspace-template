@@ -2970,16 +2970,26 @@ export class DesktopStore {
    *  asked for the page by hand, so a relay that fails is logged and the user is told nothing, and the shell starts
    *  an app that is stopped before it shows the page: with no click waiting on an answer, the window can wait for
    *  the app instead of coming up on its loading page. For the same reason the page layer leaves the keyboard with
-   *  whatever holds it as the window comes in front, so somebody typing keeps typing. */
-  async showRegisteredPage(type: string): Promise<void> {
-    if (isPreviewShell() || this.soloWindowId !== null || !isEmbedderMessageHandled(this.state, type)) return;
+   *  whatever holds it as the window comes in front, so somebody typing keeps typing. Settles with the windows that
+   *  show the page, none when nothing was shown. */
+  async showRegisteredPage(type: string): Promise<readonly string[]> {
+    if (isPreviewShell() || this.soloWindowId !== null || !isEmbedderMessageHandled(this.state, type)) return [];
     const relay = this.relayMessage({ type }, SHELL_SENDER, true);
-    this.pageDriver?.leaveKeyboardWhileShowing(appsShowingMessage(this.state, type), relay.then(shownWindowIds));
+    const shown = relay.then(shownWindowIds);
+    this.pageDriver?.leaveKeyboardWhileShowing(appsShowingMessage(this.state, type), shown);
     try {
-      await relay;
+      return await shown;
     } catch (error) {
       console.warn(`[si] could not show the page registered for ${type}`, error);
+      return [];
     }
+  }
+
+  /** Whether the window is drawn at the height it keeps: its app does not fit it to its page, or its page has said
+   *  how tall its content is and its chrome has been measured. */
+  isWindowSized(windowId: string): boolean {
+    if (!windowSettingsOf(this.state, windowId).fits_content_height) return true;
+    return this.contentSizeByWindowId.has(windowId) && this.chromeHeightByWindowId.has(windowId);
   }
 
   /** The page of a window whose app declares ``fits_content_height`` said how tall its content is, in pixels, at
