@@ -7,5 +7,3 @@ The bug-report collector read each agent's conversation and pane with its own `m
 - The collection deadline still applies. mngr writes each agent's record as soon as that agent is done, so a call the deadline stops part way still ships the agents it finished, and `collection-notes.txt` counts only the chats and panes it did not reach.
 
 - mngr is pinned to a build whose `capture` and `transcript` accept several targets, which the collector needs.
-
-- update-self's test that an override with no upstream branch is kept as given is marked flaky: its local `git clone` can stall past the 10s test limit in CI.
