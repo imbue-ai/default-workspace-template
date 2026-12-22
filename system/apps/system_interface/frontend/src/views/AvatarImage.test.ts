@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "../testing/dom";
 import m from "mithril";
+import { drawnBody } from "@imbue/workspace-ui/src/testing/canvas";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { appRecord, avatarStateRecord, windowRecord } from "../testing/records";
@@ -137,13 +138,12 @@ describe("switching to the character on a live page", () => {
     unmountViews();
   });
 
-  /** The highest the character's body rises over `count` frames, in viewBox units. */
+  /** The highest the character's body rises over `count` frames, in the rig's units. */
   async function highestOver(root: HTMLElement, count: number): Promise<number> {
     let highest = 0;
     for (let i = 0; i < count; i++) {
       await vi.advanceTimersByTimeAsync(16);
-      const transform = root.querySelector("[data-character-body]")?.getAttribute("transform") ?? "";
-      highest = Math.max(highest, -Number(/translate\(-?[\d.]+ (-?[\d.]+)\)/.exec(transform)?.[1] ?? 0));
+      highest = Math.max(highest, -(drawnBody(root)?.y ?? 0));
     }
     return highest;
   }

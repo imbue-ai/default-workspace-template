@@ -84,6 +84,9 @@ export type BlobFrame = {
   d: string;
   /** Group transform: float and tilt, applied outside the path. */
   transform: string;
+  /** The same float and tilt as numbers: the body's shift, in viewBox units, and its lean, in radians clockwise. */
+  shift: { x: number; y: number };
+  tilt: number;
   /** Body anchors and handles -- the outline before it is written as a path. */
   anchors: BlobAnchor[];
   /** Current squash, as (horizontal, vertical) scale. */
@@ -579,6 +582,8 @@ export function createBlobRig(overrides: Partial<BlobRigConfig> = {}) {
     return {
       d: pathFromAnchors(anchors),
       transform: `translate(${tx.toFixed(2)} ${ty.toFixed(2)}) rotate(${deg.toFixed(2)})`,
+      shift: { x: tx, y: ty },
+      tilt: tiltS.value,
       anchors,
       scale: [sx, sy],
       shadow: {

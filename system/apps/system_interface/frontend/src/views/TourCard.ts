@@ -378,6 +378,18 @@ function subjectKey(tour: TourController): string {
       : state.phase;
 }
 
+/** Start ``sheet``'s turn where the page's clock says every turn is, rather than from now, so a sheet made later (the
+ *  tail of a bubble already turning) turns in step with the rest. */
+function turnInStep(sheet: HTMLElement): void {
+  const periodMs = parseFloat(getComputedStyle(sheet).animationDuration) * 1000;
+  if (periodMs > 0) sheet.style.animationDelay = `${-(performance.now() % periodMs)}ms`;
+}
+
+/** The sheet of every hue a band of the tour's outline shows through (``.tour-sheet``, which sizes and turns it). */
+function turningSheet(): m.Vnode {
+  return m("span", { class: "tour-sheet", oncreate: (vnode) => turnInStep(vnode.dom as HTMLElement) });
+}
+
 /** The bubble under the box's words: the surface, its outline, and the tail at what the box is about, which is away
  *  while the bubble travels. ``place`` gives the bubble the box's size, which the bubble takes on its way. */
 function bubbleView(arrow: TourPlacement["arrow"], size: Size, isSized: boolean, isArrived: boolean): m.Children {
@@ -391,7 +403,11 @@ function bubbleView(arrow: TourPlacement["arrow"], size: Size, isSized: boolean,
     },
     [
       m("div", { class: "absolute inset-0 rounded-xl bg-surface-raised shadow-overlay" }),
-      m("div", { class: "tour-bubble-outline absolute inset-0 rounded-xl border-2 border-transparent" }),
+      m(
+        "div",
+        { class: "tour-bubble-outline absolute inset-0 rounded-xl border-2 border-transparent" },
+        turningSheet(),
+      ),
       tail === null || arrow === null
         ? null
         : m(
@@ -410,7 +426,11 @@ function bubbleView(arrow: TourPlacement["arrow"], size: Size, isSized: boolean,
             },
             [
               m("span", { class: "absolute inset-0 bg-surface-raised", style: { clipPath: tail.fillClip } }),
-              m("span", { class: "tour-tail-outline absolute inset-0", style: { clipPath: tail.outlineClip } }),
+              m(
+                "span",
+                { class: "tour-tail-outline absolute inset-0", style: { clipPath: tail.outlineClip } },
+                turningSheet(),
+              ),
             ],
           ),
     ],
@@ -742,23 +762,27 @@ export function TourRing(): m.Component<TourRingAttrs> {
       const ringed = ringedBy(vnode.attrs);
       if (ringed === null) return null;
       const { box, cornerRadius } = ringed;
-      return m("div", {
-        "aria-hidden": "true",
-        "data-tour-ring": ringed.name,
-        class:
-          `tour-ring ${ringed.isControl ? "tour-ring-control " : ""}pointer-events-none fixed z-floating ` +
-          (isHeld ? TRAVELLING_CLASS : ARRIVED_CLASS),
-        style: {
-          left: `${box.left}px`,
-          top: `${box.top}px`,
-          width: `${box.width}px`,
-          height: `${box.height}px`,
-          // The band's inner corner stands as far out from the control's own as the band does from the control.
-          ...(cornerRadius === null
-            ? null
-            : { "--tour-ring-inner-radius": `${cornerRadius + CONTROL_RING_GAP_PX}px` }),
+      return m(
+        "div",
+        {
+          "aria-hidden": "true",
+          "data-tour-ring": ringed.name,
+          class:
+            `tour-ring ${ringed.isControl ? "tour-ring-control " : ""}pointer-events-none fixed z-floating ` +
+            (isHeld ? TRAVELLING_CLASS : ARRIVED_CLASS),
+          style: {
+            left: `${box.left}px`,
+            top: `${box.top}px`,
+            width: `${box.width}px`,
+            height: `${box.height}px`,
+            // The band's inner corner stands as far out from the control's own as the band does from the control.
+            ...(cornerRadius === null
+              ? null
+              : { "--tour-ring-inner-radius": `${cornerRadius + CONTROL_RING_GAP_PX}px` }),
+          },
         },
-      });
+        turningSheet(),
+      );
     },
   };
 }

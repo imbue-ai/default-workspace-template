@@ -155,6 +155,7 @@ export function WelcomeCharacter(): m.Component<WelcomeCharacterAttrs> {
     },
     view(vnode) {
       const { stage } = vnode.attrs;
+      const isShown = stage.move !== null && !stage.isFlown;
       return m(
         "div",
         {
@@ -165,7 +166,7 @@ export function WelcomeCharacter(): m.Component<WelcomeCharacterAttrs> {
             width: `${DRAWN_PX}px`,
             height: `${DRAWN_PX}px`,
             transformOrigin: "0 0",
-            visibility: stage.move === null || stage.isFlown ? "hidden" : "visible",
+            visibility: isShown ? "visible" : "hidden",
           },
           "aria-hidden": "true",
           "data-welcome-character": "",
@@ -178,6 +179,7 @@ export function WelcomeCharacter(): m.Component<WelcomeCharacterAttrs> {
           interactive: false,
           jumpCount: stage.jumpCount,
           landingCount: stage.landingCount,
+          isShown,
         }),
       );
     },

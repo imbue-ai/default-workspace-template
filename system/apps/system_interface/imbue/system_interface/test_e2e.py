@@ -3788,6 +3788,82 @@ def test_the_avatar_wears_the_mood_of_the_agents_file_and_the_chooser_changes_ev
             )
 
 
+# How many tile rasterizations a still shell may run in ``_IDLE_TRACE_SECONDS``: a caret's blink, a late font. Anything
+# the shell redraws on every frame runs one or more each frame, over a hundred in that time.
+_IDLE_RASTER_BUDGET = 10
+_IDLE_TRACE_SECONDS = 2.0
+# The tour's cards before the first that draws a ring (the model picker's): the avatar's, which the card's tail points
+# at, and the workspace switcher's, which the Imbue Studio chrome rings.
+_TOUR_CARDS_BEFORE_A_RING = ("agent", "workspace")
+
+
+def _raster_tasks_while_idle(page: Page) -> int:
+    """How many tiles the compositor rasterized over ``_IDLE_TRACE_SECONDS`` of the page sitting still, read from a
+    trace of the compositor's raster work. A transform or opacity animation, or a canvas, rasterizes no tiles; an
+    infinite animation of anything else, a per-frame write to the DOM, or an animated image rasterizes some every
+    frame."""
+    session = page.context.new_cdp_session(page)
+    events: list[dict[str, Any]] = []
+    is_complete = threading.Event()
+    session.on("Tracing.dataCollected", lambda message: events.extend(message["value"]))
+    session.on("Tracing.tracingComplete", lambda _message: is_complete.set())
+    session.send(
+        "Tracing.start",
+        {"traceConfig": {"includedCategories": ["cc"]}, "transferMode": "ReportEvents"},
+    )
+    page.wait_for_timeout(_IDLE_TRACE_SECONDS * 1000)
+    session.send("Tracing.end")
+    # The trace arrives as protocol events, which Playwright delivers only while it waits on the page.
+    deadline = time.monotonic() + 10.0
+    while not is_complete.is_set():
+        assert time.monotonic() < deadline, "the trace never completed"
+        page.wait_for_timeout(50)
+    session.detach()
+    return sum(1 for event in events if event.get("name") == "RasterTask" and event.get("ph") in ("X", "B"))
+
+
+def _assert_still(page: Page, what: str) -> None:
+    # Whatever the last change started (a mood's pose, a card sliding in) is let finish first.
+    page.wait_for_timeout(1500)
+    rasters = _raster_tasks_while_idle(page)
+    assert rasters <= _IDLE_RASTER_BUDGET, (
+        f"{what}: the shell rasterized {rasters} tiles in {_IDLE_TRACE_SECONDS}s of sitting still; something in it "
+        "repaints every frame (frontend style guide, 'Nothing repaints while the shell sits still')"
+    )
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_still_shell_rasterizes_nothing_frame_after_frame(tmp_path: Path, page: Page) -> None:
+    """The shell sitting still redraws nothing frame after frame, whatever stays on screen: the imbue character as the
+    avatar, floating and in the tray, idle and while an agent works, and the tour's card with the ring around what it
+    is about. A shell that redraws every frame spends the page's tile memory each frame, and where that runs short the
+    starved layer flickers; it is judged from the compositor's own count of the tiles it rasterized."""
+    # Motion welcome, unlike the rest of the suite: under reduced motion nothing here moves at all.
+    page.emulate_media(reduced_motion="no-preference")
+    with _running_e2e_server(tmp_path, pin=("avatar", "independent", "floating")) as server:
+        _land(page, server)
+        entry = _pinned_entry(page)
+        expect(entry.locator("[data-character-body]")).to_have_count(1, timeout=15000)
+        _assert_still(page, "the idle avatar")
+
+        _write_agent_events(server.agent_events_path, "RUNNING")
+        expect(entry).to_have_attribute("data-mood", "working", timeout=15000)
+        _assert_still(page, "the avatar while an agent works")
+
+        # The tour's ring goes round the chat's window, or a control of it, from the model picker's card on: the pinned
+        # window is shown for it to go round, and the cards before that one are pressed through.
+        entry.click()
+        expect(_window(page, _pinned_window(server.base_url)["id"])).to_be_visible(timeout=15000)
+        page.locator("[data-launcher-field] textarea").click()
+        page.locator("[data-launcher-overlay] [data-tour-row]").click()
+        card = page.locator("[data-tour-card]")
+        for shown in _TOUR_CARDS_BEFORE_A_RING:
+            expect(card).to_have_attribute("data-tour-card", shown, timeout=10000)
+            card.locator("[data-tour-next]").click()
+        expect(page.locator("[data-tour-ring]")).to_be_visible(timeout=10000)
+        _assert_still(page, "the tour's card and ring")
+
+
 # A phone-shaped browser context, inlined so the emulated UA is pinned rather than drifting with the Playwright
 # version. The shell reads the phone layout off the viewport's size and touch off the coarse pointer.
 _MOBILE_CONTEXT_ARGS: dict[str, Any] = {

@@ -153,17 +153,12 @@
 
 /* The show-around tour's outline (views/TourCard.ts): a band of every hue at one lightness and chroma, so none shouts,
    turning slowly where motion is welcome. The card's bubble wears it, with the tail joined to it, and so does the ring
-   around what a card points at. The turn is a registered angle, since a plain custom property does not animate; it is
-   inherited, so a bubble's tail turns with the bubble it hangs from. */
-@property --tour-angle {
-  syntax: "<angle>";
-  inherits: true;
-  initial-value: 0deg;
-}
-
+   around what a card points at. Each band shows a sheet of the hues through it (``turningSheet``), and the sheet turns
+   by a transform, which the compositor runs on a layer it drew once: a turning gradient angle would repaint every band
+   on every frame. */
 @keyframes tour-turn {
   to {
-    --tour-angle: 360deg;
+    transform: rotate(360deg);
   }
 }
 
@@ -172,28 +167,54 @@
   --tour-hues:
     oklch(0.7 0.16 0), oklch(0.7 0.16 60), oklch(0.7 0.16 120), oklch(0.7 0.16 180), oklch(0.7 0.16 240),
     oklch(0.7 0.16 300), oklch(0.7 0.16 360);
+  --tour-ring-band: 4px;
+}
+
+/* Every band is a size container, so its sheet can be sized from the band. */
+.tour-ring,
+.tour-bubble-outline,
+.tour-tail-outline {
+  container-type: size;
+}
+
+/* The sheet is a square that covers its band at every angle: twice the reach from where it turns (the band's middle,
+   or the tail's ``--tour-centre-*``) to the band's farthest corner, which is past the content box by at most the
+   widest band. */
+.tour-sheet {
+  --tour-sheet-x: var(--tour-centre-x, 50cqw);
+  --tour-sheet-y: var(--tour-centre-y, 50cqh);
+  --tour-sheet-size: calc(
+    2 *
+      hypot(
+        max(var(--tour-sheet-x), 100cqw - var(--tour-sheet-x)) + var(--tour-ring-band),
+        max(var(--tour-sheet-y), 100cqh - var(--tour-sheet-y)) + var(--tour-ring-band)
+      )
+  );
+  position: absolute;
+  left: calc(var(--tour-sheet-x) - var(--tour-sheet-size) / 2);
+  top: calc(var(--tour-sheet-y) - var(--tour-sheet-size) / 2);
+  width: var(--tour-sheet-size);
+  height: var(--tour-sheet-size);
+  background: conic-gradient(var(--tour-hues));
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .tour-ring,
-  .tour-bubble {
+  .tour-sheet {
     animation: tour-turn 4s linear infinite;
   }
 }
 
 /* The ring around the control a card points at, or around the chat's window (``TourRing``, which gives the element
    the control's box, or the window's). The band is the element's transparent border, held outside that box by a
-   margin as wide as the band so it covers none of what it rings, painted by the gradient and cut out of the
-   gradient's fill by the mask. The band's inner corner is the window's own, or a control's, so its outer corner is
-   rounder by the band's width: the inner radius is the outer one less the border. A control whose corner the shell
-   cannot read (one in the chat's page) is given a small one. */
+   margin as wide as the band so it covers none of what it rings, and cut out of the sheet by the mask. The band's
+   inner corner is the window's own, or a control's, so its outer corner is rounder by the band's width: the inner
+   radius is the outer one less the border. A control whose corner the shell cannot read (one in the chat's page) is
+   given a small one. */
 .tour-ring {
-  --tour-ring-band: 4px;
   box-sizing: content-box;
   margin: calc(-1 * var(--tour-ring-band));
   border: var(--tour-ring-band) solid transparent;
   border-radius: calc(var(--tour-ring-inner-radius, var(--desk-window-radius)) + var(--tour-ring-band));
-  background: conic-gradient(from var(--tour-angle), var(--tour-hues)) border-box;
   mask:
     linear-gradient(black 0 0) padding-box,
     linear-gradient(black 0 0);
@@ -205,18 +226,14 @@
 }
 
 /* The bubble's outline: the same band, inside the bubble's own box (its width and corner are the element's classes).
-   The tail's two strokes are cut from the same sheet, which turns about the bubble's middle: the tail says where that
-   is from its own corner (``model/tourTail.ts``), so the outline runs unbroken from the bubble into the tail. */
+   The tail's two strokes are cut from a sheet that turns about the bubble's middle, in step with the bubble's: the
+   tail says where that is from its own corner (``model/tourTail.ts``), so the outline runs unbroken from the bubble
+   into the tail. */
 .tour-bubble-outline {
-  background: conic-gradient(from var(--tour-angle), var(--tour-hues)) border-box;
   mask:
     linear-gradient(black 0 0) padding-box,
     linear-gradient(black 0 0);
   mask-composite: exclude;
-}
-
-.tour-tail-outline {
-  background: conic-gradient(from var(--tour-angle) at var(--tour-centre-x) var(--tour-centre-y), var(--tour-hues));
 }
 
 /* The card's one bold button (Next, Done, Got it), and its links out, which wear their service's own colour. */
