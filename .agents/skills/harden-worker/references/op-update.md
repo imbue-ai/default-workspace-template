@@ -158,7 +158,9 @@ line, or raise a `question`, as
 Validate the creation per your creation reference, then run 2-3 scenarios. At
 least one must exercise the changed path (the absorbed incident in the emergent
 path; the changed path in the committed path); others exercise neighbouring or
-edge paths to catch regressions.
+edge paths to catch regressions. A committed bug fix also gets a regression
+test for the fault the task names, failing at `DIFF_BASE` and passing after
+the fix: the lead already diagnosed and fixed it, so do not do either again.
 
 If the change introduces a new persisted store or enlarges an existing one --
 newly fetching and storing data, adding a log/cache/archive, or widening what an

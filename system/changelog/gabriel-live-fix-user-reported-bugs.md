@@ -1,0 +1,1 @@
+`AGENTS.md` separates a fault the agent hits while doing something else, which is worked around and sent to `heal-creation`, from a fix the user asks for, which is made live and hardened with `update-creation`.
