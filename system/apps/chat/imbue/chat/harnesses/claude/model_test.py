@@ -384,7 +384,7 @@ def test_switch_fast_toggle_sends_only_fast(tmp_path: Path) -> None:
     resolver = ClaudeModelResolver.build(_agent_info(tmp_path))
     sent: list[str] = []
     result = resolver.switch(
-        ModelIdentity(model_id="opus[1m]", effort="medium", fast=True),
+        ModelIdentity(model_id="fable[1m]", effort="medium", fast=True),
         frozenset({ModelAxis.FAST}),
         lambda line: sent.append(line) or True,
     )
@@ -435,7 +435,7 @@ def test_switch_records_fast_off_durably(tmp_path: Path) -> None:
     # into the agent's launch settings (what a restart comes back with).
     resolver = ClaudeModelResolver.build(_agent_info(tmp_path))
     result = resolver.switch(
-        ModelIdentity(model_id="opus[1m]", effort="medium", fast=False),
+        ModelIdentity(model_id="fable[1m]", effort="medium", fast=False),
         frozenset({ModelAxis.FAST}),
         lambda _line: True,
     )
