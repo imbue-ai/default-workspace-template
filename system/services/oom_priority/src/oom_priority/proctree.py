@@ -12,39 +12,46 @@ from pathlib import Path
 _PROC_DIR = Path("/proc")
 
 
+def list_child_pids(pid: int, proc_dir: Path = _PROC_DIR) -> list[int]:
+    """The current direct children of ``pid``, via ``/proc/<pid>/task/*/children``.
+
+    Best-effort: empty when ``pid`` is gone or on a host without ``/proc`` (e.g. macOS).
+    gVisor lists a child process's threads in ``children`` beside the process itself; a
+    thread is left out, since its process is listed in its own right.
+    """
+    try:
+        tasks = list((proc_dir / str(pid) / "task").iterdir())
+    except OSError:
+        return []
+    children: list[int] = []
+    for task in tasks:
+        try:
+            children_text = (task / "children").read_text()
+        except OSError:
+            continue
+        for child_text in children_text.split():
+            if child_text.isdigit() and not is_thread(int(child_text), proc_dir):
+                children.append(int(child_text))
+    return children
+
+
 def list_descendant_pids(pid: int, proc_dir: Path = _PROC_DIR) -> list[int]:
-    """All current descendants of ``pid``, via ``/proc/<pid>/task/*/children``.
+    """All current descendants of ``pid``, walked through ``list_child_pids``.
 
     Best-effort: a process that exits mid-walk is skipped, and on a host without
     ``/proc`` (e.g. macOS) the result is empty. The ``seen`` guard makes the walk
-    terminate even on an inconsistent snapshot of a changing process tree. gVisor
-    lists a child process's threads in ``children`` beside the process itself; a
-    thread is left out, since its process is listed and walked in its own right.
+    terminate even on an inconsistent snapshot of a changing process tree.
     """
     seen: set[int] = {pid}
     frontier = [pid]
     descendants: list[int] = []
     while frontier:
-        current = frontier.pop()
-        task_dir = proc_dir / str(current) / "task"
-        try:
-            tasks = list(task_dir.iterdir())
-        except OSError:
-            continue
-        for task in tasks:
-            try:
-                children_text = (task / "children").read_text()
-            except OSError:
+        for child in list_child_pids(frontier.pop(), proc_dir):
+            if child in seen:
                 continue
-            for child_text in children_text.split():
-                if not child_text.isdigit() or int(child_text) in seen:
-                    continue
-                child = int(child_text)
-                seen.add(child)
-                if is_thread(child, proc_dir):
-                    continue
-                descendants.append(child)
-                frontier.append(child)
+            seen.add(child)
+            descendants.append(child)
+            frontier.append(child)
     return descendants
 
 

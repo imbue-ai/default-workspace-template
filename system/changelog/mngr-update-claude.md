@@ -1,0 +1,1 @@
+Claude Code moves to 2.1.355 (was 2.1.331): `agent_types.claude.version` in `.mngr/settings.toml` and the `CLAUDE_CODE_VERSION` default in `system/scripts/setup_system.sh` move together. Its `opus` alias now resolves to Claude Opus 5.6 and its `sonnet` alias to Claude Sonnet 5.6. A workspace picks it up on its next update, which reinstalls Claude Code and restarts its idle chats.

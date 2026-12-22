@@ -675,6 +675,16 @@ def test_loading_and_healthz_endpoints(tmp_path: Path) -> None:
     assert "refresh" in loading.get_data(as_text=True)
 
 
+def test_the_loading_page_says_what_the_page_itself_will_do(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path)
+
+    page = harness.client.get("/_auth/loading").get_data(as_text=True)
+
+    assert "<title>Starting up&hellip;</title>" in page
+    assert "<h1>Starting up&hellip;</h1>" in page
+    assert "<p>This page will load when startup finishes.</p>" in page
+
+
 def _inline_style_hash(html: str) -> str:
     style = html.split("<style>", 1)[1].split("</style>", 1)[0]
     return base64.b64encode(hashlib.sha256(style.encode("utf-8")).digest()).decode("ascii")

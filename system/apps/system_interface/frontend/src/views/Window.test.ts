@@ -22,6 +22,7 @@ function render(overrides: Partial<WindowAttrs> = {}): HTMLElement {
     stackIndex: 1,
     isFocused: true,
     isMoving: false,
+    arrival: null,
     isTouch: false,
     isOnViewedDesktop: false,
     isMenuOpen: false,
@@ -52,6 +53,14 @@ function controlNamesOf(element: HTMLElement): (string | null)[] {
 }
 
 describe("Window", () => {
+  it("says how it is coming on screen by itself, and nothing when it is simply drawn", () => {
+    expect(render().hasAttribute("data-window-arrival")).toBe(false);
+    unmountViews();
+    expect(render({ arrival: "held" }).getAttribute("data-window-arrival")).toBe("held");
+    unmountViews();
+    expect(render({ arrival: "sliding" }).getAttribute("data-window-arrival")).toBe("sliding");
+  });
+
   it("carries the contract's selectors, its rectangle, and its stacking order", () => {
     const element = render();
     expect(element.getAttribute("data-window-state")).toBe("NORMAL");
@@ -292,8 +301,14 @@ describe("Window", () => {
     const element = render({ app: appRecord("docs", { is_running: false, program: "" }), isStopped: true });
     const placeholder = element.querySelector("[data-stopped-app]") as HTMLElement;
     expect(placeholder.textContent).toContain("Docs");
-    expect(placeholder.textContent).toContain("not running (managed outside the workspace)");
+    expect(placeholder.textContent).toContain("Not running. This app is managed outside the workspace.");
     expect(placeholder.querySelector("button")).toBeNull();
+    unmountViews();
+    // An app with a program of its own says only that it is not running.
+    const supervised = render({ app: appRecord("docs", { is_running: false, program: "docs" }), isStopped: true });
+    const supervisedPlaceholder = supervised.querySelector("[data-stopped-app]") as HTMLElement;
+    expect(supervisedPlaceholder.textContent).toContain("Not running");
+    expect(supervisedPlaceholder.textContent).not.toContain("managed outside");
     unmountViews();
     // A stopped app the shell wakes on a request keeps its page: the parker answers it.
     expect(

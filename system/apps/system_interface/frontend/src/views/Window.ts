@@ -30,6 +30,7 @@ import { RESIZE_EDGES } from "../geometry/frames";
 import { windowChromeZIndex } from "../geometry/stacking";
 import type { PageFailureState, ShownFailure } from "@imbue/workspace-ui/src/app_contract";
 import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import type { WindowArrival } from "../model/avatarVisit";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { AppRecord, WindowRecord, WindowState } from "../model/records";
 import type { FailureConnection } from "../store/DesktopStore";
@@ -86,6 +87,8 @@ export interface WindowAttrs {
    *  drag ends, so each move slides the layer instead of repainting the window and what it passes over, repaints
    *  that run the renderer out of GPU tile memory. */
   readonly isMoving: boolean;
+  /** How the window comes on screen, or null when it is simply drawn. */
+  readonly arrival: WindowArrival | null;
   readonly isTouch: boolean;
   /** Whether the window is on somebody else's desktop, which this client views and cannot arrange (the multiplayer
    *  spec, section 8.3). */
@@ -125,7 +128,10 @@ export interface WindowAttrs {
  *  it back on a request. */
 export function stoppedPlaceholder(app: AppRecord | undefined): m.Vnode {
   const label = app?.display_name ?? "This app";
-  const detail = app !== undefined && app.program !== "" ? "stopped" : "not running (managed outside the workspace)";
+  const detail =
+    app !== undefined && app.program !== ""
+      ? "Not running"
+      : "Not running. This app is managed outside the workspace.";
   return m(
     "div",
     { "data-stopped-app": "", class: "flex h-full w-full flex-col items-center justify-center gap-3 bg-surface" },
@@ -269,6 +275,7 @@ export function Window(): m.Component<WindowAttrs> {
           "data-focused": isFocused ? "true" : "false",
           "data-pinned": window.is_pinned ? "true" : "false",
           "data-title-bar": (app?.window ?? STANDARD_WINDOW_SETTINGS).title_bar,
+          "data-window-arrival": attrs.arrival ?? undefined,
           ...partAttrs("window"),
           class: "window absolute",
           style: {

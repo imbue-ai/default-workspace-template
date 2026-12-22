@@ -49,13 +49,14 @@ import { reloadInterface } from "./reload";
 import { BOOT_NOT_RESPONDING_SENTENCE, DesktopStore } from "./store/DesktopStore";
 import { openBugReport } from "@imbue/workspace-ui/src/report-bug";
 import { runTourAction } from "./store/tourActions";
+import { avatarVisitOf } from "./store/avatarVisitOf";
 import { ShellSocket } from "./store/socket";
 import { wearTheme, wearWorkspaceColor } from "@imbue/workspace-ui/src/themes/themeClient";
 import { currentRenderModes, followRenderModes, readThemeMetrics, windowViewport } from "./theme/metrics";
 import { afterPageLoad } from "./theme/pageLoad";
 import { App, BACKDROP_AREA_ATTRIBUTE } from "./views/App";
 import { bootNotice } from "./views/BootNotice";
-import { tourTravelMs } from "./views/TourCard";
+import { isMotionWelcome, tourTravelMs } from "./views/TourCard";
 import { followShownTheme } from "./views/shownTheme";
 import { setIconTheme } from "./views/themeIcons";
 
@@ -211,6 +212,12 @@ function bootstrap(own: OwnClient): void {
     if (phase !== "out" && phase !== "in" && phase !== "released") return;
     desktopStore.setTearOut(windowId, phase);
   });
+  // The avatar's visit to the checklist as the agent's work puts it up (``model/avatarVisit.ts``); a page put out of
+  // sight ends it.
+  const visit = avatarVisitOf(desktopStore, isMotionWelcome, () => m.redraw());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") visit.interrupt();
+  });
   // The onboarding checklist and the show-around tour (``model/tour.ts``). What comes up by itself does so only
   // for the owner looking at the whole desktop, and an agent is at work while the avatar's status says so or a
   // page the shell frames does.
@@ -229,7 +236,7 @@ function bootstrap(own: OwnClient): void {
       (getOwnIdentity()?.owner ?? true),
     // Unknown until the first heartbeat answers, and nobody's record is settled on a guess.
     isViewerOwner: () => getOwnIdentity()?.owner === true,
-    performAction: (action) => runTourAction(desktopStore, action),
+    performAction: (action) => runTourAction(desktopStore, visit, action),
     report: (activity) => desktopStore.reportOnboardingActivity(activity),
     checklistWaitMs: checklistWaitFromSearch(window.location.search),
     redraw: () => m.redraw(),
@@ -254,6 +261,7 @@ function bootstrap(own: OwnClient): void {
           store: desktopStore,
           gestures,
           tour,
+          visit,
           notePagesAgentWorking: agentWorking.notePages,
           host: window.location.host,
           protocol: window.location.protocol,

@@ -337,14 +337,36 @@ def end_runners(root: Path, chat_id: str) -> list[BackgroundTask]:
     """
     signalled: list[BackgroundTask] = []
     for task in _runner_markers(chat_dir(root, chat_id)):
-        if is_task_live(task):
-            try:
-                os.killpg(task.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+        if _end_runner(task):
             signalled.append(task)
         remove_marker(root, chat_id, task.source, task.id)
     return _oldest_first(signalled)
+
+
+def stop_runners(root: Path, chat_id: str) -> list[BackgroundTask]:
+    """End the chat's ``run_in_background.py`` runners that still run, keeping their markers; returns the runners
+    it signalled, oldest first.
+
+    For a chat being stopped. A runner left running reports how its command ended (a stop of the agent ends the
+    command too), and the chat app starts a stopped chat to take the report, which undoes the stop. Ended here, a
+    runner leaves its marker behind, and the chat app tells the agent on its next message which of its commands
+    will never report (its ``claim_unreported_runner_ends``). An OSError reading the chat's directory propagates, as for
+    ``end_runners``.
+    """
+    return _oldest_first(
+        [task for task in _runner_markers(chat_dir(root, chat_id)) if _end_runner(task)]
+    )
+
+
+def _end_runner(task: BackgroundTask) -> bool:
+    """SIGTERM the process group a live runner leads, which ends it and its command; whether it was live."""
+    if not is_task_live(task):
+        return False
+    try:
+        os.killpg(task.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    return True
 
 
 def _runner_markers(directory: Path) -> list[BackgroundTask]:

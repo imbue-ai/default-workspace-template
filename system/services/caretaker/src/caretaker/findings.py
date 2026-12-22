@@ -220,20 +220,25 @@ def find_agent_listing_findings(listing: AgentListing, findings: Sequence[Findin
 
 @pure
 def find_process_findings(
-    facts: Mapping[int, ProcessFacts], running_agent_ids: Set[str] | None, ended_agent_ids: Set[str]
+    facts: Mapping[int, ProcessFacts],
+    running_agent_ids: Set[str] | None,
+    ended_agent_ids: Set[str],
+    listed_chat_ids: Set[str],
 ) -> tuple[Finding, ...]:
     """The processes left running after what started them is gone, and the finished ones nothing collected. The
     pids are the fingerprint: a different set is a new problem."""
     findings: list[Finding] = []
-    leftovers = find_leftovers(facts, running_agent_ids, ended_agent_ids)
+    leftovers = find_leftovers(facts, running_agent_ids, ended_agent_ids, listed_chat_ids)
     if leftovers:
         named = "; ".join(f"{leftover.pid} {leftover.command}" for leftover in leftovers[:_NAMED_PROCESSES])
+        is_one = len(leftovers) == 1
         findings.append(
             Finding(
                 key=NonEmptyStr("processes:leftover"),
                 kind=FindingKind.LEFTOVER_PROCESSES,
                 summary=NonEmptyStr(
-                    f"{len(leftovers)} processes are still running after what started them is gone: {named}"
+                    f"{len(leftovers)} {'process is' if is_one else 'processes are'} still running after what "
+                    f"started {'it' if is_one else 'them'} is gone: {named}"
                 ),
                 fingerprint=" ".join(str(leftover.pid) for leftover in leftovers),
             )
@@ -244,12 +249,14 @@ def find_process_findings(
             f"{zombie.pid} {zombie.comm} (parent {zombie.parent_pid}: {zombie.parent_command})"
             for zombie in zombies[:_NAMED_PROCESSES]
         )
+        is_one = len(zombies) == 1
         findings.append(
             Finding(
                 key=NonEmptyStr("processes:zombies"),
                 kind=FindingKind.ZOMBIE_PROCESSES,
                 summary=NonEmptyStr(
-                    f"{len(zombies)} finished processes were never collected by their parent: {named}"
+                    f"{len(zombies)} finished {'process was' if is_one else 'processes were'} never "
+                    f"collected by {'its' if is_one else 'their'} parent: {named}"
                 ),
                 fingerprint=" ".join(f"{zombie.parent_pid}:{zombie.pid}" for zombie in zombies),
             )
@@ -264,11 +271,12 @@ def read_process_findings(repo_root: Path) -> tuple[Finding, ...]:
         agents = read_agents(resolve_chat_app_url(repo_root))
     except OwnerUnreadableError as e:
         logger.warning("Could not tell which agents run, so their processes are not judged: {}", e)
-        return find_process_findings(read_process_facts(), None, frozenset())
+        return find_process_findings(read_process_facts(), None, frozenset(), frozenset())
     return find_process_findings(
         read_process_facts(),
         frozenset(agent.agent_id for agent in agents if agent.may_hold_memory),
         frozenset(agent.agent_id for agent in agents if agent.has_ended),
+        frozenset(agent.chat_id for agent in agents),
     )
 
 

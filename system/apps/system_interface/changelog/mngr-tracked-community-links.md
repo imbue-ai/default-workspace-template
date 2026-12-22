@@ -1,1 +1,0 @@
-The show-around tour's Discord button, and the code under it, go to `https://tryimbue.link/studiodiscord`, the tracked short link that forwards to the community's Discord invite, so clicks on it are counted the way the Slack button's already are.

@@ -25,6 +25,7 @@ from chat_background_tasks import markers
 from chat_background_tasks.markers import BackgroundTask, TaskSource
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 from oom_priority import bands
+from oom_priority.background_runners import BackgroundRunner, read_runner
 
 from workspace_bare_scripts import run_in_background
 
@@ -1053,3 +1054,23 @@ def test_a_process_whose_name_is_not_utf8_still_has_a_start_time(
     finally:
         process.kill()
         process.wait()
+
+
+@pytest.mark.parametrize("agent_id", ["agent-5d1e", ""], ids=["an-agents", "no-agent"])
+def test_oom_priority_reads_the_agent_chat_and_description_back_from_the_runners_command_line(
+    agent_id: str,
+) -> None:
+    argv = run_in_background.detached_runner_argv(
+        _SCRIPT,
+        Path("data/.tasks/run-in-background/t1"),
+        "Run   the tests",
+        "chat-9f",
+        agent_id,
+        ["uv", "run", "--no-sync", "pytest", "--chat-id", "not-the-runners"],
+        is_keeping_host_awake=True,
+        is_waiter=True,
+    )
+
+    assert read_runner(argv) == BackgroundRunner(
+        agent_id or None, "chat-9f", "Run the tests"
+    )

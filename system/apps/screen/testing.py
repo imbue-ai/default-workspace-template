@@ -2,6 +2,7 @@
 
 import json
 import os
+import signal
 import subprocess
 import threading
 import time
@@ -47,6 +48,7 @@ from screen.service import ScreenService
 from screen.stack import NEKO_BINARY_PATH
 from screen.stack import NEKO_YAML_FILENAME
 from screen.stack import PULSE_SCRIPT_FILENAME
+from screen.stack import SESSION_BUS_CONF_FILENAME
 from screen.stack import XORG_CONF_FILENAME
 
 _DEFAULT_WAIT_SECONDS: Final[float] = 10.0
@@ -226,9 +228,30 @@ class FakeChromiumServer(MutableModel):
         return [{"id": frame["id"], "result": {}}]
 
 
+def display_bus_groups() -> dict[int, int]:
+    """Every D-Bus daemon running for the Screen's display, by pid, with its process group."""
+    groups: dict[int, int] = {}
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            argv = (entry / "cmdline").read_bytes().split(b"\0")
+            environment = (entry / "environ").read_bytes().split(b"\0")
+            group = os.getpgid(int(entry.name))
+        except OSError:
+            continue
+        if (
+            Path(argv[0].decode(errors="replace")).name == "dbus-daemon"
+            and f"DISPLAY={DISPLAY}".encode() in environment
+        ):
+            groups[int(entry.name)] = group
+    return groups
+
+
 class SubprocessSupervisor(SupervisorInterface):
-    """The group's programs as plain subprocesses with the drop-ins' commands, for a test that runs the real stack
-    where no supervisord does (the workspace image's CI run)."""
+    """The group's programs as plain subprocesses with the drop-ins' commands, each in a process group of its own
+    that a stop signals whole, as the drop-ins' ``stopasgroup`` and ``killasgroup`` have supervisord do, for a test
+    that runs the real stack where no supervisord does (the workspace image's CI run)."""
 
     model_config = {"arbitrary_types_allowed": True}
 
@@ -261,7 +284,12 @@ class SubprocessSupervisor(SupervisorInterface):
                 str(self.state_dir / PULSE_SCRIPT_FILENAME),
             ]
         if program == SESSION_PROGRAM:
-            return ["startxfce4"]
+            return [
+                "dbus-run-session",
+                f"--config-file={self.state_dir / SESSION_BUS_CONF_FILENAME}",
+                "--",
+                "startxfce4",
+            ]
         if program == NEKO_PROGRAM:
             return [str(NEKO_BINARY_PATH), "serve", "--config", str(self.state_dir / NEKO_YAML_FILENAME)]
         raise SupervisorError(f"no command for {program}")
@@ -285,11 +313,11 @@ class SubprocessSupervisor(SupervisorInterface):
         process = self.processes.get(program)
         if process is None or process.poll() is not None:
             return
-        process.terminate()
+        os.killpg(process.pid, signal.SIGTERM)
         try:
             process.wait(timeout=10)
         except subprocess.TimeoutExpired:
-            process.kill()
+            os.killpg(process.pid, signal.SIGKILL)
             process.wait(timeout=10)
 
     def program_state(self, program: str) -> ProgramState:

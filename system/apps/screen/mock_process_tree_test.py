@@ -15,11 +15,13 @@ class FakeProcessTree(ProcessTreeInterface):
         found: list[int] = []
         frontier = [pid]
         while frontier:
-            current = frontier.pop()
-            children = sorted(child for child, parent in self.parents.items() if parent == current)
+            children = self.children(frontier.pop())
             found.extend(children)
             frontier.extend(children)
         return found
+
+    def children(self, pid: int) -> list[int]:
+        return sorted(child for child, parent in self.parents.items() if parent == pid)
 
     def executable_name(self, pid: int) -> str | None:
         return self.names.get(pid)
@@ -31,3 +33,17 @@ class FakeProcessTree(ProcessTreeInterface):
         self.adjustments[pid] = adj
         self.writes.append((pid, adj))
         return True
+
+
+class ForkingProcessTree(FakeProcessTree):
+    """A recorded tree in which pending forks land right after the first read of who descends from whom, as a fork
+    between two reads of the live tree does."""
+
+    pending_forks: dict[int, int] = Field(default_factory=dict, description="Each pid still to fork, by its parent")
+
+    def children(self, pid: int) -> list[int]:
+        # The descendant walk reads through here too, so its first read lands the forks as well.
+        found = super().children(pid)
+        self.parents.update(self.pending_forks)
+        self.pending_forks.clear()
+        return found

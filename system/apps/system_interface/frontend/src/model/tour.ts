@@ -1,17 +1,17 @@
 /**
  * The show-around tour (the new-onboarding spec, sections 2.6 and 3.4): a pure state machine over the cards, and the
- * controller that runs it in the shell. Once the workspace's agent has worked for ``checklistWaitMs`` without a
- * break, so the user has something to look at while a task takes a while, the controller has the onboarding checklist
- * put on screen (``show-onboarding-checklist``), once per workspace. The tour itself begins by itself only after a
- * first conversation that asked to see what Studio can do (an older welcome's pick, which an older build recorded),
- * in the checklist's place and as soon as the agent works; otherwise it runs from the checklist's "Take a quick tour"
- * (``shell:start-tour``) and the launcher's "Show me around". A tour on screen stays there whatever the agent does:
- * the person taking it ends it, with Done on its last card or Exit on any before it, which simply puts it away. Nothing
- * begins by itself while a page says the workspace's first conversation is still following its script
- * (``shell:first-conversation-step``), nor before any page has said anything of it, for up to
- * ``FIRST_CONVERSATION_WORD_WAIT_MS`` from the record's read. The controller reads and writes the workspace's tour
- * record through ``/api/tour``, tells the Imbue Studio chrome which of its controls to ring while a card is about one,
- * and has the avatar's window put on screen in front as a card about a control in it shows.
+ * controller that runs it in the shell. Once the workspace's agent has worked for ``checklistWaitMs`` without a break,
+ * so the user has something to look at while a task takes a while, the controller has the onboarding checklist put on
+ * screen with the avatar introducing it (``introduce-onboarding-checklist``, ``model/avatarVisit.ts``), once per
+ * workspace. The tour itself begins by itself only after a first conversation that asked to see what Studio can do (an
+ * older welcome's pick, which an older build recorded), in the checklist's place and as soon as the agent works;
+ * otherwise it runs from the checklist's "Take a quick tour" (``shell:start-tour``) and the launcher's "Show me
+ * around". A tour on screen stays there whatever the agent does: the person taking it ends it, with Done on its last
+ * card or Exit on any before it, which simply puts it away. Nothing begins by itself while a page says the workspace's
+ * first conversation is still following its script (``shell:first-conversation-step``), nor before any page has said
+ * anything of it, for up to ``FIRST_CONVERSATION_WORD_WAIT_MS`` from the record's read. The controller reads and writes
+ * the workspace's tour record through ``/api/tour``, tells the Imbue Studio chrome which of its controls to ring while
+ * a card is about one, and has the avatar's window put on screen in front as a card about a control in it shows.
  *
  * The record also says whether the tour is finished, which the rest of the workspace reads as "nothing of the tour is
  * left to show" (and the checklist as its tour item done): written as the last card shows, when Exit is pressed, and
@@ -322,7 +322,7 @@ export class TourController {
         const dueAtEnd = this.startDue(this.record);
         if (dueAtEnd === "checklist") {
           // What was due when this was scheduled may have been the tour, which waits for nothing.
-          if (isChecklistWait) this.offerChecklist();
+          if (isChecklistWait) this.offerChecklist({}, "introduce-onboarding-checklist");
           else this.considerStart();
         } else if (dueAtEnd === "tour") this.begin("auto");
       },
@@ -341,12 +341,14 @@ export class TourController {
     return this.isTourAskedByFirstConversation && !record.isSeen ? "tour" : "checklist";
   }
 
-  /** Record ``change`` and that the checklist has been put on screen, then put it there once the write has
-   *  settled, so a checklist that reads its items as it opens reads the record's word on the tour. */
-  private offerChecklist(change: Partial<TourRecord> = {}): void {
-    void this.persist({ ...change, isChecklistOffered: true }).then(() =>
-      this.deps.performAction?.("show-onboarding-checklist"),
-    );
+  /** Record ``change`` and that the checklist has been put on screen, then put it there with ``action`` once the
+   *  write has settled, so a checklist that reads its items as it opens reads the record's word on the tour. The
+   *  agent's work introduces it (the avatar visits it as it comes up); the tour's end only shows it. */
+  private offerChecklist(
+    change: Partial<TourRecord>,
+    action: "show-onboarding-checklist" | "introduce-onboarding-checklist",
+  ): void {
+    void this.persist({ ...change, isChecklistOffered: true }).then(() => this.deps.performAction?.(action));
   }
 
   /** Start from the first card, whether or not the tour has run before; ``trigger`` says what asked. */
@@ -454,6 +456,6 @@ export class TourController {
     }
     this.deps.redraw();
     // The tour's end: its item on the checklist is done, and the checklist comes up beside the last card.
-    if (isLastCardArriving) this.offerChecklist({ isSeen: true, isFinished: true });
+    if (isLastCardArriving) this.offerChecklist({ isSeen: true, isFinished: true }, "show-onboarding-checklist");
   }
 }

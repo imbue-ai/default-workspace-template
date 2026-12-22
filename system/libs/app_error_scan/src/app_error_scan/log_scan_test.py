@@ -106,6 +106,35 @@ def test_a_homemade_scripts_lowercase_error_levels_are_hard_errors_but_fields_an
     ]
 
 
+def test_a_failure_word_naming_a_field_that_counts_zero_is_not_a_soft_failure(
+    log_dir: Path,
+) -> None:
+    write_log(
+        log_dir,
+        "instagram-dm-alerts-stdout.log",
+        [
+            'new-message check: {"new_messages": 0, "alerts": 0, "sent": 0, "failed": 0, "removed": 0}',
+            "sent=3 failed=0 skipped=0",
+            "{'failed': 0, 'refused': 0}",
+            "failures: 0, failed_uploads = 0, failedLogins=0",
+            'sent=3 failed=2 {"failed": 0}',
+            "fetch failed ",
+            "Failed to connect to the mail server",
+            '{"status": "failed" , "failures": 3}',
+            "failed_uploads=0.5",
+            "item 7 skipped",
+            "upload failed: 0x80004005",
+        ],
+        age_seconds=60,
+    )
+
+    (alerts,) = survey_live_logs(log_dir).errors
+
+    assert [(group.kind, group.first_line_number) for group in alerts.groups] == [
+        (LineKind.SOFT, line_number) for line_number in range(11, 4, -1)
+    ]
+
+
 def test_a_capitalized_error_is_a_hard_error_only_with_a_colon_after_it(
     log_dir: Path,
 ) -> None:

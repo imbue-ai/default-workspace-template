@@ -105,7 +105,8 @@ other route (`/api/run`, the agent verbs, the screenshot, the window tools, a se
 - `GET /api/windows` and `POST /api/windows/<id>/activate`: the X window list and
   raise, through `wmctrl`.
 - `POST /api/run`, body `{"command": [...]}`: start a command on the Screen with
-  `DISPLAY=:99`, detached, in the `AGENT_SUBPROCESS` band; answers `{"pid"}`.
+  `DISPLAY=:99` and the session's D-Bus bus (`unix:path=/tmp/screen-runtime/bus`),
+  detached, in the `AGENT_SUBPROCESS` band; answers `{"pid"}`.
 - `GET /api/connect-info`: `{"ice_servers", "candidates", "expires_at"}`, where the Screen's
   media port is reachable from this client and the relay servers to use (see
   "Connectivity"); `?relay=1` is the only time ICE servers are asked for.
@@ -369,9 +370,11 @@ since the desktop is something an agent or the user launched, and below the prog
 since ending the X server takes all of them along. Programs started from the Screen itself
 (the XFCE menu, a terminal on it) inherit the
 session's band, the stack's own, so the service runs a raise-only sweep every ten
-seconds (`band_sweep.py`, spec section 9.4): every descendant of `screen-session` whose
-executable is not one of the session's own (`startxfce4`, `xfce4-session`, `xfwm4`,
-`xfce4-panel`, `xfdesktop`, `xfsettingsd`, `xfconfd`, the D-Bus daemon) is raised to
+seconds (`band_sweep.py`, spec section 9.4): every descendant of `screen-session` below
+its two children (the D-Bus bus `dbus-run-session` starts and the XFCE session it
+runs, which keep the stack's band) whose executable is not one of the session's own
+(`startxfce4`, `xfce4-session`, `xfwm4`, `xfce4-panel`, `xfdesktop`, `xfsettingsd`,
+`xfconfd`, the D-Bus daemon) is raised to
 `AGENT_SUBPROCESS` (900), and Chromium's processes, under the session or under the
 Chromium the fleet launched, are remapped into the shared-browser band (910 to 960,
 renderers at the ceiling) as the browser app's `oom_retag` did; a launch or a new tab
@@ -659,7 +662,9 @@ is recorded. The lease is checkpointed to `data/.state/screen/control.json`.
 ## Files
 
 `data/.state/screen/`: `xorg.conf`, `neko.yaml` (mode 600, this start's passwords and
-API token), `pulse.pa`, `control.json`, `modes.json` (the RANDR modes added this stack
+API token), `pulse.pa`, `session-bus.conf` (the session's D-Bus configuration: the
+system's, also listening at `/tmp/screen-runtime/bus`), `control.json`, `modes.json` (the
+RANDR modes added this stack
 life), `stop_reason` and `stop_cause` (why the stack last ended and what kind of end it was,
 shown by the next service life until the next start, since a service restart ends the
 stack), `events/screen/events.jsonl` (the

@@ -4895,8 +4895,9 @@ class AgentManager:
     def _stop_workers_of_ended_recurrences(self, chat_id: ChatId) -> None:
         """Stop every worker an ended recurrence of the chat launched, each after the workers it launched: the workers
         of every agent of the chat's record but its active one (``workers_to_stop``). Run after a commit, so that no
-        worker of the chat's ended recurrences runs on. A stop that fails is logged, a stop mngr could not even be
-        started included, and the next is still tried. Lock not held."""
+        worker of the chat's ended recurrences runs on, each worker's background commands ended first, as a chat's Stop
+        ends them (``_stop_runners_of_chat``). A stop that fails is logged, a stop mngr could not even be started
+        included, and the next is still tried. Lock not held."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
             agents = list(self._agents.values())
@@ -4906,6 +4907,7 @@ class AgentManager:
         ended_agent_ids = tuple(agent_id for agent_id in record.mngr_agent_ids if agent_id != active_id)
         names_by_id = {agent.id: agent.name for agent in agents}
         for worker_id in workers_to_stop(agents, ended_agent_ids):
+            self._stop_runners_of_chat(self.chat_id_of_agent(worker_id))
             try:
                 self._run_mngr_stop(names_by_id[worker_id])
             except (AgentStopError, ConcurrencyGroupError) as e:
@@ -6681,8 +6683,27 @@ class AgentManager:
             raise ChatConvergingError(_converging_detail_of(chat.transition))
         if agent_state is None:
             raise AgentStopError(f"Chat '{chat_id}' has no agent to stop")
+        self._stop_runners_of_chat(chat_id)
         with self.letting_go_of_unrecorded_sends(agent_state.id):
             self._run_mngr_stop(agent_state.name)
+
+    def _stop_runners_of_chat(self, chat_id: ChatId) -> None:
+        """End the chat's ``run_in_background.py`` runners before its agent stops, keeping their markers. The stop
+        ends each runner's command, and a runner left running would report that, which starts the stopped chat
+        again; its agent hears of them after its next message instead. A chat whose runners cannot be read is
+        stopped all the same."""
+        reader = self._background_tasks
+        if reader is None:
+            return
+        try:
+            stopped = reader.stop_runners(chat_id)
+        except OSError as e:
+            _loguru_logger.warning(
+                "Could not end the background commands of chat {} before stopping it: {}", chat_id, e
+            )
+            return
+        if stopped:
+            _loguru_logger.info("Chat {}: ended {} background command(s) before stopping it", chat_id, len(stopped))
 
     def _run_mngr_stop(self, agent_name: str) -> None:
         """Run ``mngr stop`` for one agent. Raises ``AgentStopError`` when mngr refuses or fails.

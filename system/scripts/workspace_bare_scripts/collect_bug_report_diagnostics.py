@@ -18,18 +18,23 @@ places and neither sees the other's failures. A harness that keeps a structured
 log database rather than a text log (codex's app-server) contributes it too,
 rendered to text as ``agent-logs/<agent-name>/<db>.log``. The update flow's own
 records ride under --logs as well, as ``update-apply/<file>``: its small state
-records and the tail of the dispatcher's log. Under --transcript it
-holds one ``chats/<agent-name>-<harness>.jsonl`` per selected chat, newest
-first -- one member per conversation the user held, which is one member per
-agent only until a chat is handed to another harness. With BOTH flags each
-running agent also contributes an ``agent-logs/<agent-name>/pane.txt``: a TUI
-harness renders the conversation into its pane, so its scrollback needs the
-chats consent as well as the logs one. An image inlined as a ``data:`` URL in
-anything collected rides as a short stub naming its type and size, not its
-bytes. The workspace logs, the update records, the harness logs, the log
-databases and the chats are each scanned, and every file in them is released or
-withheld on its own; a chat the scan flags on specific lines can instead ship
-without just those records. Anything requested that is not in the archive -- a
+records and the tail of the dispatcher's log. So do the recent ``.log`` files
+the workspace's flows keep under ``data/.tasks/`` -- a backgrounded command's
+whole output, a worker's test-gate runs -- in the workspace and in every
+agent's own worktree, as ``task-logs/<owner>/<path under data/.tasks>``, where
+the owner is ``workspace`` or the name of the agent whose worktree it is.
+Under --transcript it holds one ``chats/<agent-name>-<harness>.jsonl`` per
+selected chat, newest first -- one member per conversation the user held,
+which is one member per agent only until a chat is handed to another harness.
+With BOTH flags each running agent also contributes an
+``agent-logs/<agent-name>/pane.txt``: a TUI harness renders the conversation
+into its pane, so its scrollback needs the chats consent as well as the logs
+one. An image inlined as a ``data:`` URL in anything collected rides as a short
+stub naming its type and size, not its bytes. The workspace logs, the update
+records, the task logs, the harness logs, the log databases and the chats are
+each scanned, and every file in them is released or withheld on its own; a
+chat the scan flags on specific lines can instead ship without just those
+records. Anything requested that is not in the archive -- a
 file or chat record withheld by the secret scan, one the size budget could not
 fit, or a part the deadline did not reach -- is a plain-words line in the
 archive's own ``collection-notes.txt`` member, so the archive explains itself; a
@@ -53,14 +58,12 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
-import threading
 import time
 import zipfile
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, NamedTuple, TypeVar
+from typing import Any, NamedTuple
 
 from supervisord_client.errors import SupervisorError
 from supervisord_client.rpc import all_process_info, supervisor_socket_path
@@ -78,16 +81,9 @@ SCAN_GATE_DIR = WORKSPACE_DIR + "/.agents/skills/publish-template/scripts"
 # them. Named here rather than inline so a test can point it at a stub.
 MNGR_BINARY = "mngr"
 
-# How many mngr calls run at once: each is a whole CLI start, and a report makes
-# one or two per agent.
-MNGR_CALL_CONCURRENCY = 4
-
 # The lifecycle state of an agent whose tmux session is gone, so it has no pane
 # to capture.
 STOPPED_AGENT_STATE = "STOPPED"
-
-_Item = TypeVar("_Item")
-_Result = TypeVar("_Result")
 
 # The kernel's own readings, named here rather than inline so the host-health
 # section can be exercised against fixtures.
@@ -129,6 +125,7 @@ LOG_RECENCY_WINDOW_SECONDS = 24 * 60 * 60
 
 WORKSPACE_LOGS_KEY = "workspace_logs"
 UPDATE_APPLY_KEY = "update_apply"
+TASK_LOGS_KEY = "task_logs"
 TRANSCRIPT_KEY = "transcript"
 AGENT_LOGS_KEY = "agent_logs"
 AGENT_LOG_DB_KEY = "agent_log_db"
@@ -208,6 +205,21 @@ MAX_UPDATE_APPLY_LOG_LINES = 500
 # so it is the member dropped when the records alone come near the budget.
 MAX_UPDATE_APPLY_CLASS_BYTES = MAX_READ_BYTES + 64 * 1024
 
+# Where a workspace flow keeps its scratch, relative to the checkout it runs in. ``run_in_background.py``
+# leaves each backgrounded command's whole output there, and a worker keeps its own scratch under the
+# same path in its own worktree, which only mngr knows the location of.
+TASKS_DIR_REL = "data/.tasks"
+# The logs under it, at most ``<flow>/<run>/<step>/<file>.log`` deep. Fixed depths rather than a recursive
+# walk, so a flow's staged copy of a tree is never walked, and ``*`` skips dot-directories besides.
+TASK_LOG_GLOBS = ("*/*.log", "*/*/*.log", "*/*/*/*.log")
+TASK_LOG_MEMBER_DIR = "task-logs"
+# The owner name a task log of the workspace's own checkout rides under; a worker's ride under its
+# agent name.
+WORKSPACE_TASK_LOG_OWNER = "workspace"
+# Its own budget: a test suite's output is long, and sharing the service logs' budget would let one
+# run push every service out of the report.
+MAX_TASK_LOG_CLASS_BYTES = 2 * 1024 * 1024
+
 # What the agent half of a report is read out of: the per-agent state
 # directories mngr keeps as siblings of this collector's own. Taken from the env
 # mngr sources into the ``mngr exec`` that runs this script rather than rebuilt
@@ -228,7 +240,7 @@ AGENTS_DIR = os.path.dirname(os.environ.get("MNGR_AGENT_STATE_DIR", ""))
 # a harness that logs somewhere else is silently uncollected. Replace them with
 # a per-agent list mngr itself reports (a `get_diagnostic_log_paths` on the
 # agent plugin interface, surfaced through a `mngr` subcommand), the way
-# `fetch_transcript` already leaves the set of harnesses to mngr.
+# `fetch_transcripts` already leaves the set of harnesses to mngr.
 AGENT_LOG_GLOBS = ("*.log", "logs/*.log", "plugin/*/home/tui_log/*.log")
 
 # Harness log databases, read alongside the text logs above. Codex writes one:
@@ -532,6 +544,18 @@ def safe_mtime(path: str) -> float:
         return 0.0
 
 
+def recent_files_matching(base_dir: str, patterns: Iterable[str]) -> list[str]:
+    """The files under ``base_dir`` matching any of ``patterns`` and written to inside
+    LOG_RECENCY_WINDOW_SECONDS, newest first."""
+    paths: set[str] = set()
+    for pattern in patterns:
+        paths.update(glob.glob(os.path.join(base_dir, pattern)))
+    cutoff = time.time() - LOG_RECENCY_WINDOW_SECONDS
+    recent = [path for path in paths if safe_mtime(path) >= cutoff]
+    recent.sort(key=safe_mtime, reverse=True)
+    return recent
+
+
 def program_name_for_log(path: str) -> str:
     """The program a log file belongs to, from its filename.
 
@@ -637,6 +661,9 @@ class ListedAgent(NamedTuple):
     # mngr's ``agent_activity_time`` for the agent, as an epoch; None when mngr
     # reports none (a harness that does not keep that clock).
     active_at: float | None
+    # The checkout the agent works in: the workspace's own for a chat, a worktree
+    # of its own for a worker. Empty when mngr reports none.
+    work_dir: str
 
 
 def parse_listed_time(raw: str) -> float | None:
@@ -819,14 +846,44 @@ def strip_records(content: str, line_numbers: Collection[int]) -> str | None:
     return "\n".join(lines)
 
 
-def map_concurrently(
-    function: Callable[[_Item], _Result], items: Sequence[_Item]
-) -> list[_Result]:
-    """``function`` applied to every item, ``MNGR_CALL_CONCURRENCY`` at a time, in the items' order."""
-    if not items:
-        return []
-    with ThreadPoolExecutor(max_workers=MNGR_CALL_CONCURRENCY) as executor:
-        return list(executor.map(function, items))
+def payloads_from_records(
+    output: str,
+    targets: Sequence[str],
+    render_record: Callable[[dict[str, object]], str | None],
+) -> dict[str, str | None]:
+    """Each target's payload in a multi-target mngr call's JSONL records; None for a target mngr reported failed.
+
+    Only whole lines count: a call cut short can end mid-record, and half a
+    record is no answer. A target with no record is absent.
+    """
+    payload_by_target: dict[str, str | None] = {}
+    for line in output.splitlines(keepends=True):
+        if not line.endswith("\n"):
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or record.get("target") not in targets:
+            continue
+        payload_by_target[record["target"]] = (
+            None if record.get("error") is not None else render_record(record)
+        )
+    return payload_by_target
+
+
+def render_pane_record(record: dict[str, object]) -> str | None:
+    """The pane text one ``mngr capture`` record carries."""
+    content = record.get("content")
+    return content if isinstance(content, str) else None
+
+
+def render_transcript_record(record: dict[str, object]) -> str | None:
+    """One ``mngr transcript`` record's events, as the JSONL a single-target call prints."""
+    events = record.get("events")
+    if not isinstance(events, list):
+        return None
+    return "".join(json.dumps(event, separators=(",", ":")) + "\n" for event in events)
 
 
 class ScanOutcome(NamedTuple):
@@ -978,7 +1035,6 @@ class Collector:
         self._gather_by: float | None = None
         # The mngr calls the deadline cut short, as subcommand -> targets.
         self._cut_short: dict[str, set[str]] = {}
-        self._cut_short_lock = threading.Lock()
 
     def select_agent_log_dbs(self, agent_id: str) -> list[str]:
         """One agent's harness log databases, newest first.
@@ -1008,11 +1064,9 @@ class Collector:
         program that has been silent for over a day describes some earlier state of
         the workspace, not the one the bug was filed from.
         """
-        candidates = list(glob.glob(self.supervisor_log_dir + "/*.log"))
-        cutoff = time.time() - LOG_RECENCY_WINDOW_SECONDS
-        candidates = [p for p in candidates if safe_mtime(p) >= cutoff]
-        candidates.sort(key=safe_mtime, reverse=True)
-        return candidates[:MAX_LOG_FILES]
+        return recent_files_matching(self.supervisor_log_dir, ("*.log",))[
+            :MAX_LOG_FILES
+        ]
 
     def build_metadata(self) -> dict[str, object]:
         """The report's structured context: what this workspace is and how it is doing.
@@ -1126,6 +1180,66 @@ class Collector:
             )
         return take_within_byte_budget(members, MAX_UPDATE_APPLY_CLASS_BYTES)
 
+    def task_log_owners(self, timeout: float) -> list[tuple[str, str]]:
+        """Each checkout whose ``data/.tasks/`` holds flow logs, as ``(owner name, checkout path)``.
+
+        The workspace's own comes first; then every worktree mngr lists an agent
+        working in, named for that agent. A checkout is named once however many
+        agents work in it -- every chat works in the workspace's own -- so each is
+        compared by its resolved path (the workspace is reached through a symlink).
+        """
+        owners = [(WORKSPACE_TASK_LOG_OWNER, self.workspace_dir)]
+        seen = {os.path.realpath(self.workspace_dir)}
+        for agent in self.list_agents(timeout):
+            if not agent.work_dir:
+                continue
+            resolved = os.path.realpath(agent.work_dir)
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            owners.append((agent.name, agent.work_dir))
+        return owners
+
+    def select_task_log_files(self, checkout: str) -> list[str]:
+        """One checkout's flow logs under ``data/.tasks/``, within the services' recency window."""
+        return recent_files_matching(
+            os.path.join(checkout, TASKS_DIR_REL), TASK_LOG_GLOBS
+        )
+
+    def collect_task_log_members(
+        self, timeout: float
+    ) -> tuple[list[tuple[str, str, float]], int]:
+        """The flows' recent logs from every checkout, as ``(member name, content, mtime)``, and the drop count.
+
+        What a flow ran is often the whole account of why it failed, and the
+        agent's transcript holds at most the excerpt it chose to read. Ordered
+        newest-first across every checkout and capped before any is read, so the
+        class budget keeps whatever ran last.
+        """
+        candidates: list[tuple[float, str, str, str]] = []
+        for owner, checkout in self.task_log_owners(timeout):
+            for path in self.select_task_log_files(checkout):
+                candidates.append((safe_mtime(path), owner, checkout, path))
+        candidates.sort(key=lambda candidate: candidate[0], reverse=True)
+        members: list[tuple[str, str, float]] = []
+        used_names: set[str] = set()
+        for mtime, owner, checkout, path in candidates[:MAX_LOG_FILES]:
+            tasks_dir = os.path.join(checkout, TASKS_DIR_REL)
+            relative_parts = os.path.relpath(path, tasks_dir).split(os.sep)
+            member = unique_member_name(
+                "/".join(
+                    [
+                        TASK_LOG_MEMBER_DIR,
+                        safe_member_component(owner),
+                        *(safe_member_component(part) for part in relative_parts),
+                    ]
+                ),
+                used_names,
+            )
+            members.append((member, read_tail(path, MAX_LINES_PER_LOG), mtime))
+        kept, dropped = take_within_byte_budget(members, MAX_TASK_LOG_CLASS_BYTES)
+        return kept, dropped + max(0, len(candidates) - MAX_LOG_FILES)
+
     def select_agent_log_files(self, agent_id: str) -> list[str]:
         """One agent's harness log files, newest first, within the same recency window as the services'.
 
@@ -1135,29 +1249,29 @@ class Collector:
         """
         if not self.agents_dir:
             return []
-        agent_dir = os.path.join(self.agents_dir, agent_id)
-        paths: set[str] = set()
-        for pattern in AGENT_LOG_GLOBS:
-            paths.update(glob.glob(os.path.join(agent_dir, pattern)))
-        cutoff = time.time() - LOG_RECENCY_WINDOW_SECONDS
-        recent = [path for path in paths if safe_mtime(path) >= cutoff]
-        recent.sort(key=safe_mtime, reverse=True)
-        return recent
+        return recent_files_matching(
+            os.path.join(self.agents_dir, agent_id), AGENT_LOG_GLOBS
+        )
 
-    def capture_pane(self, target: str, timeout: float) -> str | None:
-        """One agent's tmux scrollback, or None when it could not be captured.
+    def capture_panes(self, targets: Sequence[str], timeout: float) -> dict[str, str]:
+        """Each agent's tmux scrollback, by target; an agent whose pane could not be captured is absent.
 
-        ``target`` is the pinned ``id@host-id.provider`` form from ``list_agents``.
+        ``targets`` are the pinned ``id@host-id.provider`` forms from ``list_agents``,
+        all captured in one ``mngr capture``.
 
         ``--no-start`` for the same reason the host's ``mngr exec`` passes it: a bug
         report asks a workspace what happened, it does not boot anything to find
         out. An agent that is stopped therefore contributes no pane, which is
         correct -- its pane no longer exists.
         """
-        captured = self.run_mngr(["capture", target, "--full", "--no-start"], timeout)
-        if captured is None or not captured.strip():
-            return None
-        return "\n".join(captured.splitlines()[-MAX_PANE_LINES:])
+        captured_by_target = self.run_mngr_for_each_target(
+            "capture", targets, ["--full", "--no-start"], render_pane_record, timeout
+        )
+        return {
+            target: "\n".join(captured.splitlines()[-MAX_PANE_LINES:])
+            for target, captured in captured_by_target.items()
+            if captured is not None and captured.strip()
+        }
 
     def collect_agent_log_db_members(
         self,
@@ -1217,16 +1331,15 @@ class Collector:
         agents = self.list_agents(timeout)
         pane_by_agent_id: dict[str, str | None] = {}
         if is_pane_included:
-            # A stopped agent's pane is gone, and asking mngr for it costs a CLI start
-            # that only fails.
+            # A stopped agent's pane is gone, so asking mngr for it only gets a failure.
             capturable = [
                 agent for agent in agents if agent.state != STOPPED_AGENT_STATE
             ]
-            panes = map_concurrently(
-                lambda agent: self.capture_pane(agent.target, timeout), capturable
+            pane_by_target = self.capture_panes(
+                [agent.target for agent in capturable], timeout
             )
             pane_by_agent_id = {
-                agent.agent_id: pane for agent, pane in zip(capturable, panes)
+                agent.agent_id: pane_by_target.get(agent.target) for agent in capturable
             }
         for agent in agents:
             agent_dir_member = safe_member_component(agent.name)
@@ -1277,15 +1390,11 @@ class Collector:
         absent.
         """
         subcommand, target = args[0], args[1] if len(args) > 1 else ""
-        is_deadline_bound = False
-        if self._gather_by is not None:
-            remaining = self._gather_by - time.monotonic()
-            if remaining < MIN_MNGR_CALL_SECONDS:
-                self._record_cut_short(subcommand, target)
-                return None
-            if remaining < timeout:
-                timeout = remaining
-                is_deadline_bound = True
+        call_timeout = self._call_timeout(timeout)
+        if call_timeout is None:
+            self._record_cut_short(subcommand, [target])
+            return None
+        timeout, is_deadline_bound = call_timeout
         try:
             proc = subprocess.run(
                 [self.mngr_binary, *args],
@@ -1295,7 +1404,7 @@ class Collector:
             )
         except subprocess.TimeoutExpired:
             if is_deadline_bound:
-                self._record_cut_short(subcommand, target)
+                self._record_cut_short(subcommand, [target])
             return None
         except Exception:
             return None
@@ -1303,15 +1412,74 @@ class Collector:
             return None
         return proc.stdout
 
-    def _record_cut_short(self, subcommand: str, target: str) -> None:
-        with self._cut_short_lock:
-            self._cut_short.setdefault(subcommand, set()).add(target)
+    def run_mngr_for_each_target(
+        self,
+        subcommand: str,
+        targets: Sequence[str],
+        flags: Sequence[str],
+        render_record: Callable[[dict[str, object]], str | None],
+        timeout: float,
+    ) -> dict[str, str | None]:
+        """Ask one mngr subcommand about every target in a single call: each target's payload, by target.
+
+        One call rather than one per target because each mngr call costs a Python
+        start and a discovery pass, seconds apiece under gVisor. With several
+        targets mngr writes one JSONL record per target as soon as that target is
+        done, so a call stopped by its timeout still answers for every target it
+        finished; ``render_record`` turns a record into the text a single-target
+        call prints, which is what a lone target gets instead. A target mngr
+        reported failed maps to None, and one it never answered for is absent.
+
+        The deadline applies as in ``run_mngr``, and every target a call the
+        deadline skipped or stopped left unanswered is recorded as cut short.
+        """
+        if not targets:
+            return {}
+        call_timeout = self._call_timeout(timeout)
+        if call_timeout is None:
+            self._record_cut_short(subcommand, targets)
+            return {}
+        timeout, is_deadline_bound = call_timeout
+        try:
+            proc = subprocess.run(
+                [self.mngr_binary, subcommand, *targets, *flags, "--format", "jsonl"],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as e:
+            # A killed call's output arrives as bytes whatever mode it ran in.
+            partial = e.stdout.decode("utf-8", errors="replace") if e.stdout else ""
+            answered = payloads_from_records(partial, targets, render_record)
+            if is_deadline_bound:
+                self._record_cut_short(
+                    subcommand, [t for t in targets if t not in answered]
+                )
+            return answered
+        except Exception:
+            return {}
+        if len(targets) == 1:
+            return {targets[0]: proc.stdout if proc.returncode == 0 else None}
+        return payloads_from_records(proc.stdout, targets, render_record)
+
+    def _call_timeout(self, timeout: float) -> tuple[float, bool] | None:
+        """A mngr call's timeout under the deadline (see ``run_mngr``), and whether the deadline set it; None when it is too late to start one."""
+        if self._gather_by is None:
+            return timeout, False
+        remaining = self._gather_by - time.monotonic()
+        if remaining < MIN_MNGR_CALL_SECONDS:
+            return None
+        if remaining < timeout:
+            return remaining, True
+        return timeout, False
+
+    def _record_cut_short(self, subcommand: str, targets: Iterable[str]) -> None:
+        self._cut_short.setdefault(subcommand, set()).update(targets)
 
     def was_cut_short(self, subcommand: str, target: str | None = None) -> bool:
         """Whether a ``subcommand`` call (for ``target``, or for any target) ran out of the collection's time."""
-        with self._cut_short_lock:
-            targets = self._cut_short.get(subcommand, set())
-            return bool(targets) if target is None else target in targets
+        targets = self._cut_short.get(subcommand, set())
+        return bool(targets) if target is None else target in targets
 
     def _query_agents(self, timeout: float) -> tuple[ListedAgent, ...]:
         """Ask mngr which agents exist, at most once per run.
@@ -1347,7 +1515,8 @@ class Collector:
         local state. A label the agent does not carry renders empty rather than
         failing the listing, so the chat columns cost nothing in a workspace whose
         agents have none. ``agent_activity_time`` is what picks the chats worth
-        fetching.
+        fetching, and ``work_dir`` is where each worker's task logs are. It comes
+        last, so even a path holding the delimiter cannot shift another column.
         """
         if self._listed_agents is not None:
             return self._listed_agents
@@ -1357,7 +1526,7 @@ class Collector:
                 "--provider",
                 "local",
                 "--format",
-                "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{agent_activity_time}",
+                "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{agent_activity_time}|{work_dir}",
             ],
             timeout,
         )
@@ -1366,10 +1535,10 @@ class Collector:
             return self._listed_agents
         agents: list[ListedAgent] = []
         for line in listed.splitlines():
-            parts = line.split("|")
-            if len(parts) != 7:
+            parts = line.split("|", 7)
+            if len(parts) != 8:
                 continue
-            name, agent_id, target, chat_id, chat_seq, state, active = (
+            name, agent_id, target, chat_id, chat_seq, state, active, work_dir = (
                 p.strip() for p in parts
             )
             if not name or not agent_id or not target:
@@ -1383,6 +1552,7 @@ class Collector:
                     parse_chat_seq(chat_seq),
                     state,
                     parse_listed_time(active),
+                    work_dir,
                 )
             )
         self._listed_agents = tuple(agents)
@@ -1399,11 +1569,14 @@ class Collector:
         """
         return list(self._query_agents(timeout))
 
-    def fetch_transcript(self, target: str, timeout: float) -> str | None:
-        """One agent's conversation as raw JSONL, or None when it has none.
+    def fetch_transcripts(
+        self, targets: Sequence[str], timeout: float
+    ) -> dict[str, str]:
+        """Each agent's conversation as raw JSONL, by target; an agent with none is absent.
 
-        ``target`` is the pinned ``id@host-id.provider`` form from ``list_agents``,
-        so resolving it never fans out to the unreachable cloud providers.
+        ``targets`` are the pinned ``id@host-id.provider`` forms from
+        ``list_agents``, so resolving them never fans out to the unreachable cloud
+        providers, and all of them are read in one ``mngr transcript``.
 
         ``mngr transcript`` rather than ``mngr event``: it writes the stream's ATIF
         records verbatim, where the event reader overwrites each record's ``source``
@@ -1416,24 +1589,28 @@ class Collector:
         Inline images are stubbed here, as soon as mngr answers, so a chat's image
         bytes are never held beside the rest of the collection.
         """
-        events = self.run_mngr(["transcript", target, "--format", "jsonl"], timeout)
-        if events is None or not events.strip():
-            return None
-        return stub_inline_images(events)
+        events_by_target = self.run_mngr_for_each_target(
+            "transcript", targets, [], render_transcript_record, timeout
+        )
+        return {
+            target: stub_inline_images(events)
+            for target, events in events_by_target.items()
+            if events is not None and events.strip()
+        }
 
     def select_chats_to_read(
         self, chats: Sequence[Sequence[ListedAgent]]
     ) -> list[Sequence[ListedAgent]]:
         """The chats worth fetching, in their listed order: those that could be selected.
 
-        Each fetch is a whole mngr CLI start, and a busy workspace holds far more
-        chats than a report keeps, so the selection ``collect_transcript_members``
-        makes is applied here first, by when mngr last saw each chat's agents
-        working: every chat inside the recency window, and the newest up to the
-        floor. That clock is refreshed on a poll while an agent works, so it can
-        trail a chat's newest event by an interval and miss a turn shorter than
-        one; a chat whose recent turns were all that short can be left out. That
-        is accepted: this only narrows what is fetched.
+        Every chat fetched costs mngr a transcript read, and a busy workspace holds
+        far more chats than a report keeps, so the selection
+        ``collect_transcript_members`` makes is applied here first, by when mngr
+        last saw each chat's agents working: every chat inside the recency window,
+        and the newest up to the floor. That clock is refreshed on a poll while an
+        agent works, so it can trail a chat's newest event by an interval and miss
+        a turn shorter than one; a chat whose recent turns were all that short can
+        be left out. That is accepted: this only narrows what is fetched.
 
         A chat any of whose segments mngr reports no activity time for is always
         fetched: its recency is unknown, and ``mngr transcript`` is the authority on
@@ -1453,7 +1630,7 @@ class Collector:
         return [chat for index, chat in enumerate(chats) if index in chosen]
 
     def read_chat(
-        self, segments: Sequence[ListedAgent], timeout: float
+        self, segments: Sequence[ListedAgent], events_by_target: Mapping[str, str]
     ) -> tuple[str, str] | None:
         """One chat's whole conversation and the harness it is running on, or None when it has none.
 
@@ -1465,7 +1642,7 @@ class Collector:
         conversation = []
         harness = ""
         for segment in segments:
-            events = self.fetch_transcript(segment.target, timeout)
+            events = events_by_target.get(segment.target)
             if events is None:
                 continue
             if not events.endswith("\n"):
@@ -1499,10 +1676,11 @@ class Collector:
         fetched = []
         used_names: set[str] = set()
         chats = self.select_chats_to_read(group_into_chats(self.list_agents(timeout)))
-        for segments, chat in zip(
-            chats,
-            map_concurrently(lambda segments: self.read_chat(segments, timeout), chats),
-        ):
+        events_by_target = self.fetch_transcripts(
+            [segment.target for segments in chats for segment in segments], timeout
+        )
+        for segments in chats:
+            chat = self.read_chat(segments, events_by_target)
             if chat is None:
                 continue
             events, harness = chat
@@ -1665,11 +1843,17 @@ class Collector:
                 what
                 for what, is_requested in (
                     ("agent logs", is_logs_requested),
+                    ("task logs from agents' own worktrees", is_logs_requested),
                     ("chats", is_chats_requested),
                 )
                 if is_requested
             ]
-            return [NOTE_LISTING_OUT_OF_TIME.format(" or ".join(unlisted))]
+            listed_in_words = (
+                unlisted[0]
+                if len(unlisted) == 1
+                else "{} or {}".format(", ".join(unlisted[:-1]), unlisted[-1])
+            )
+            return [NOTE_LISTING_OUT_OF_TIME.format(listed_in_words)]
         notes: list[str] = []
         agents = self._listed_agents or ()
         chats_cut = sum(
@@ -1749,6 +1933,12 @@ class Collector:
             update_members, dropped_update = self.collect_update_apply_members()
             dropped_by_key[UPDATE_APPLY_KEY] = dropped_update
             collected.append((UPDATE_APPLY_KEY, "update records", update_members))
+
+            task_log_members, dropped_task_logs = self.collect_task_log_members(
+                scan_timeout_seconds
+            )
+            dropped_by_key[TASK_LOGS_KEY] = dropped_task_logs
+            collected.append((TASK_LOGS_KEY, "task logs", task_log_members))
 
             # The pane needs the chats consent as well as this one: it is where a TUI
             # harness renders the conversation, so its scrollback is chat content and

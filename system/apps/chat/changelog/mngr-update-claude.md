@@ -1,0 +1,1 @@
+The model bar offers Opus 5.6 and Sonnet 5.6 in place of Opus 5.5 and Sonnet 5.5, matching Claude Code 2.1.355's `opus` and `sonnet` aliases. Opus 5.6 has no fast mode, so the fast toggle is not offered on it. A chat still on Opus 5.5 or Sonnet 5.5 keeps showing that model's name, and Opus 5.5 keeps its fast mode.

@@ -235,7 +235,8 @@ On `type: status`:
   way.
   A `Decisions made:` line lists the choices the worker made that the user
   could see or would want reversed: when you tell the user the work is done,
-  name each with the alternative on offer.
+  name each with the alternative on offer, unless your flow's guide leaves
+  some of them out.
   Then, after the checks in "Before a merge", merge the worker's branch:
   ```bash
   git merge --no-ff <WORKER_BRANCH>
