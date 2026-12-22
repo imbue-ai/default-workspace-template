@@ -10,8 +10,10 @@ parses; this resolver never reads it.
 
 Claude Code exposes no stable programmatic model list, so the catalog is
 maintained by hand to match the aliases ``claude --model`` accepts. Read out of the
-pinned 2.1.355 binary, the full alias set is ``sonnet``, ``opus``, ``haiku``, ``fable``,
-``best``, ``sonnet[1m]``, ``opus[1m]``, ``fable[1m]``, ``opusplan``; the catalog offers
+2.1.331 binary, a build that still shipped its JavaScript source, the full alias set is
+``sonnet``, ``opus``, ``haiku``, ``fable``, ``best``, ``sonnet[1m]``, ``opus[1m]``,
+``fable[1m]``, ``opusplan``; what the pinned 2.1.355 resolves the four model aliases to was
+observed from a live session instead (``live_model_catalog_v2_1_355.json``). The catalog offers
 four of them, leaving ``best``, ``opusplan`` and the redundant bare variants out on
 purpose (``best`` and ``opusplan`` name a policy rather than a model, so neither can carry
 a stable reported id).

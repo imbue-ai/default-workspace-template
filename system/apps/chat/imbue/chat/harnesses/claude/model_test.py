@@ -131,7 +131,7 @@ def test_every_option_declares_the_full_effort_set() -> None:
 # "hand-maintained baked-in model catalog ... the source of truth for per-model provider IDs
 # and metadata" -- so the display name, the fast-mode capability and the alias targets do not
 # have to be inferred from release notes. The fixture beside this file is the id / family /
-# display_name / capabilities of every entry in it plus the alias table, lifted from the pinned
+# display_name / capabilities of every entry in it plus the alias table, lifted from the
 # 2.1.331 executable. The table sits on a single JS line, found by:
 #
 #     strings -n 4 claude | grep "Hand-maintained baked-in model catalog"
