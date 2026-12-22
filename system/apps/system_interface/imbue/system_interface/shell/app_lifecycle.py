@@ -156,6 +156,7 @@ class AppLifecycleManager(MutableModel):
     _apps_awaiting_wake_outcome: set[str] = PrivateAttr(default_factory=set)
     _failed_apps: set[str] = PrivateAttr(default_factory=set)
     _idle_mark_by_app: dict[str, IdleMark] = PrivateAttr(default_factory=dict)
+    _apps_stopped_for_no_windows: set[str] = PrivateAttr(default_factory=set)
     _is_any_app_between_states: bool = PrivateAttr(default=False)
     _is_visited: bool = PrivateAttr(default=False)
     _sweep_stop: threading.Event = PrivateAttr(default_factory=threading.Event)
@@ -377,6 +378,7 @@ class AppLifecycleManager(MutableModel):
                 del self._parked_by_app[app]
             self._apps_awaiting_wake_outcome.intersection_update(apps)
             self._failed_apps.intersection_update(apps)
+            self._apps_stopped_for_no_windows.intersection_update(apps)
             for app in [app for app in self._wake_times_by_app if app not in apps]:
                 del self._wake_times_by_app[app]
             for app in [app for app in self._idle_mark_by_app if app not in apps]:
@@ -409,6 +411,7 @@ class AppLifecycleManager(MutableModel):
                 if statename == SUPERVISOR_RUNNING_STATENAME:
                     self._apps_awaiting_wake_outcome.discard(app)
                     self._failed_apps.discard(app)
+                    self._apps_stopped_for_no_windows.discard(app)
                     self._forget_wakes_before(app, states_read_at)
             if parked is not None:
                 parked.release()
@@ -512,8 +515,15 @@ class AppLifecycleManager(MutableModel):
         logger.info(
             "Stopped app {} (program {}): no window showed it for {}s", app, program, self.no_windows_grace_seconds
         )
+        with self._lock:
+            self._apps_stopped_for_no_windows.add(app)
         self.inventory.refresh_liveness()
         return True
+
+    def _is_stopped_for_no_windows(self, app: str) -> bool:
+        """Whether the no-window rule is what stopped the app, and the app has not run since."""
+        with self._lock:
+            return app in self._apps_stopped_for_no_windows
 
     def _park(self, entry: AppInventoryEntry, program: str, target: ParkingTarget) -> None:
         app = str(entry.row.name)
@@ -522,7 +532,9 @@ class AppLifecycleManager(MutableModel):
             app=app,
             target=target,
             on_first_connection=lambda: self._wake_from_parked_port(app),
-            page_for=lambda kind: parked_page_html(kind, display_name, program),
+            page_for=lambda kind: parked_page_html(
+                kind, display_name, program, is_stopped_for_no_windows=self._is_stopped_for_no_windows(app)
+            ),
         )
         # The parker is recorded under the lock its first connection's wake pops it with, so a connection that
         # arrives the moment the port binds cannot find no parker and leave a woken one on the books.

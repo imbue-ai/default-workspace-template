@@ -301,8 +301,14 @@ describe("Window", () => {
     const element = render({ app: appRecord("docs", { is_running: false, program: "" }), isStopped: true });
     const placeholder = element.querySelector("[data-stopped-app]") as HTMLElement;
     expect(placeholder.textContent).toContain("Docs");
-    expect(placeholder.textContent).toContain("not running (managed outside the workspace)");
+    expect(placeholder.textContent).toContain("Not running. This app is managed outside the workspace.");
     expect(placeholder.querySelector("button")).toBeNull();
+    unmountViews();
+    // An app with a program of its own says only that it is not running.
+    const supervised = render({ app: appRecord("docs", { is_running: false, program: "docs" }), isStopped: true });
+    const supervisedPlaceholder = supervised.querySelector("[data-stopped-app]") as HTMLElement;
+    expect(supervisedPlaceholder.textContent).toContain("Not running");
+    expect(supervisedPlaceholder.textContent).not.toContain("managed outside");
     unmountViews();
     // A stopped app the shell wakes on a request keeps its page: the parker answers it.
     expect(

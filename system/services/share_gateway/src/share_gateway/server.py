@@ -101,10 +101,10 @@ PAGE_CONTENT_SECURITY_POLICY = (
 
 _LOADING_PAGE = f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta http-equiv="refresh" content="3">
-<title>Loading...</title>
+<title>Starting up&hellip;</title>
 <style>{_PAGE_STYLE}</style></head>
 <body><div><h1>Starting up&hellip;</h1>
-<p>This service is not ready yet. The page retries automatically.</p></div></body></html>
+<p>This page will load when startup finishes.</p></div></body></html>
 """
 
 _FORBIDDEN_PAGE = f"""<!DOCTYPE html>

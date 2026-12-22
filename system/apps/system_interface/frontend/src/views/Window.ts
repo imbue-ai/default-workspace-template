@@ -128,7 +128,10 @@ export interface WindowAttrs {
  *  it back on a request. */
 export function stoppedPlaceholder(app: AppRecord | undefined): m.Vnode {
   const label = app?.display_name ?? "This app";
-  const detail = app !== undefined && app.program !== "" ? "stopped" : "not running (managed outside the workspace)";
+  const detail =
+    app !== undefined && app.program !== ""
+      ? "Not running"
+      : "Not running. This app is managed outside the workspace.";
   return m(
     "div",
     { "data-stopped-app": "", class: "flex h-full w-full flex-col items-center justify-center gap-3 bg-surface" },
