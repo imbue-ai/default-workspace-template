@@ -204,11 +204,12 @@ cli_args = """--dangerously-skip-permissions --disallowed-tools ExitPlanMode,Tod
 # scroll out of view, so what mngr captures at send time is what is actually holding the
 # input. tmux here runs with `alternate-screen off` (see the tmux.conf written below), so
 # the workspace terminal panel keeps its scrollback either way.
-# model = "opus[1m]" pins claude's model. Two things make it safe: every Anthropic account
-# that can reach Claude Code has Opus, so the slug cannot be rejected by the account; and the
-# `first` create template turns fast mode on for the introductory agent, which needs a model
-# that actually supports it -- so the model and the fast-mode default have to be chosen
-# together rather than left to whatever the account happens to default to.
+# model = "opus[1m]" pins claude's model. It is safe because every Anthropic account that can
+# reach Claude Code has Opus, so the slug cannot be rejected by the account. The model and the
+# fast-mode default still have to be chosen together rather than left to whatever the account
+# happens to default to: the `fast` create template turns fast mode on, which only a model that
+# supports it honours. On the pinned Claude Code, opus[1m] is Opus 5.6, which has no fast mode
+# (the chat app's catalog, harnesses/claude/model.py, says which models do).
 #
 # codex and antigravity are the other harnesses with a pin (see their agent_types blocks).
 # pi and opencode pin nothing: their model sets are per-provider, so a pin there is a slug
@@ -233,7 +234,7 @@ command = "python3 ${MNGR_AGENT_WORK_DIR:-.}/system/services/oom_priority/bin/ag
 # system/scripts/setup_system.sh. A mismatch only warns: a workspace's binary can
 # drift from the pin, and failing the create would block the very chat (the update
 # run) that repairs it. The same holds for every pinned harness below.
-version = "2.1.331"
+version = "2.1.355"
 version_mismatch = "WARN"
 # Do not provision a per-agent Claude config dir. A claude is bound to a
 # provider account on its `mngr create` by CLAUDE_CONFIG_DIR pointing at that

@@ -1,0 +1,20 @@
+{
+  "models": [
+    {
+      "id": "claude-opus-5-6",
+      "display_name": "Opus 5.6",
+      "fast_mode": false
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "display_name": "Sonnet 5.6",
+      "fast_mode": false
+    }
+  ],
+  "aliases": {
+    "opus": "claude-opus-5-6",
+    "sonnet": "claude-sonnet-5-6",
+    "haiku": "claude-haiku-5-5",
+    "fable": "claude-fable-5-2"
+  }
+}
