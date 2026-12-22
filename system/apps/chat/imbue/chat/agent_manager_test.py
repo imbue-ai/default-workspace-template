@@ -13887,7 +13887,7 @@ def test_a_recurrence_answers_started_on_the_next_recurrence_and_moves_the_keys_
 
 
 @pytest.mark.parametrize(
-    ("reported_model_id", "option_id"), [("claude-opus-5-5", "opus[1m]"), ("claude-opus-4-8[1m]", "claude-opus-4-8")]
+    ("reported_model_id", "option_id"), [("claude-opus-5-6", "opus[1m]"), ("claude-opus-4-8[1m]", "claude-opus-4-8")]
 )
 def test_a_recurrence_puts_the_next_agent_on_the_option_the_previous_agents_reported_model_matches(
     broadcaster: WebSocketBroadcaster,

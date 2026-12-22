@@ -10,7 +10,7 @@ parses; this resolver never reads it.
 
 Claude Code exposes no stable programmatic model list, so the catalog is
 maintained by hand to match the aliases ``claude --model`` accepts. Read out of the
-pinned 2.1.331 binary, the full alias set is ``sonnet``, ``opus``, ``haiku``, ``fable``,
+pinned 2.1.355 binary, the full alias set is ``sonnet``, ``opus``, ``haiku``, ``fable``,
 ``best``, ``sonnet[1m]``, ``opus[1m]``, ``fable[1m]``, ``opusplan``; the catalog offers
 four of them, leaving ``best``, ``opusplan`` and the redundant bare variants out on
 purpose (``best`` and ``opusplan`` name a policy rather than a model, so neither can carry
@@ -26,10 +26,10 @@ model's default context is already 1M as licence to drop the suffix: that is a p
 of the model, and this is a property of the harness. Haiku has no ``[1m]`` variant.
 
 The switch alias and the reported id are different strings, and the suffix shows up in
-both: an agent launched as ``opus[1m]`` reports ``claude-opus-5-5[1m]``. Fast mode is a
+both: an agent launched as ``opus[1m]`` reports ``claude-opus-5-6[1m]``. Fast mode is a
 per-model capability, the ``fast_mode`` capability in the binary's baked-in model catalog
 -- not a property of a family or of rank, so do not infer it from either: Fable 5.2 has
-it and Fable 5.1 does not.
+it and Fable 5.1 does not, and Opus 5.5 has it and Opus 5.6 does not.
 
 The picker offers exactly four models -- the current Fable, Opus, Sonnet and Haiku. Every
 other option is declared with ``in_picker=False``: matchable if a live read reports it,
@@ -42,14 +42,15 @@ neither offers nor prevents. The ``ultra`` effort (ultracode) is declared-but-hi
 same way.
 
 Each option's ``harness_reported_model_id`` is the suffix-free API id
-(``claude-opus-5-5``), matched against a live read. An option launched with the ``[1m]``
-suffix reports it too (``claude-opus-5-5[1m]``), which reaches the same option through
+(``claude-opus-5-6``), matched against a live read. An option launched with the ``[1m]``
+suffix reports it too (``claude-opus-5-6[1m]``), which reaches the same option through
 :func:`match_option`'s prefix pass rather than by an exact key hit. That prefix pass
 walks the options in catalog order and takes the first key the reported id starts with,
 so the catalog is ordered such that no key precedes a longer key it prefixes: a point
-release comes before its family (``claude-opus-5-5`` before ``claude-opus-5``,
-``claude-sonnet-5-5`` before ``claude-sonnet-5``, ``claude-fable-5-2`` and
-``claude-fable-5-1`` before ``claude-fable-5``), and the bare family catch-alls
+release comes before its family (``claude-opus-5-6`` and ``claude-opus-5-5`` before
+``claude-opus-5``, ``claude-sonnet-5-6`` and ``claude-sonnet-5-5`` before
+``claude-sonnet-5``, ``claude-fable-5-2`` and ``claude-fable-5-1`` before
+``claude-fable-5``), and the bare family catch-alls
 (``claude-opus-4``) that would swallow their dated siblings come last. A test pins that
 no earlier key shadows a later one.
 
@@ -106,17 +107,17 @@ _OFFERED_MODELS: tuple[ModelOption, ...] = (
     ),
     ModelOption(
         id="opus[1m]",
-        label="Opus 5.5",
+        label="Opus 5.6",
         efforts=_CLAUDE_EFFORTS,
-        supports_fast=True,
-        harness_reported_model_id="claude-opus-5-5",
+        supports_fast=False,
+        harness_reported_model_id="claude-opus-5-6",
     ),
     ModelOption(
         id="sonnet[1m]",
-        label="Sonnet 5.5",
+        label="Sonnet 5.6",
         efforts=_CLAUDE_EFFORTS,
         supports_fast=False,
-        harness_reported_model_id="claude-sonnet-5-5",
+        harness_reported_model_id="claude-sonnet-5-6",
     ),
     ModelOption(
         id="haiku",
@@ -171,13 +172,16 @@ _HIDDEN_MODELS: tuple[ModelOption, ...] = tuple(
         ("claude-mythos-5-1", "Mythos 5.1", False),
         ("claude-mythos-5", "Mythos 5", False),
         ("claude-mythos-preview", "Mythos Preview", False),
-        # The previous Opus, for the same reason as Fable 5 above, and still reachable by
-        # typing /model claude-opus-5[1m] into the session. It MUST stay after the offered
-        # opus[1m] entry: claude-opus-5 prefixes claude-opus-5-5, so putting it first would
-        # label every Opus 5.5 read as "Opus 5".
+        # The previous Opuses, for the same reason as Fable 5 above, and still reachable by
+        # typing /model claude-opus-5-5[1m] into the session. Opus 5.5 keeps fast mode, which
+        # Opus 5.6 does not have. claude-opus-5 MUST stay after the offered opus[1m] entry and
+        # after claude-opus-5-5: it prefixes both claude-opus-5-6 and claude-opus-5-5, so
+        # putting it first would label every Opus 5.6 or 5.5 read as "Opus 5".
+        ("claude-opus-5-5", "Opus 5.5", True),
         ("claude-opus-5", "Opus 5", True),
-        # The previous Sonnet, for the same reasons, and likewise after the offered sonnet[1m]
-        # entry, since claude-sonnet-5 prefixes claude-sonnet-5-5.
+        # The previous Sonnets, for the same reasons, and likewise ordered, since
+        # claude-sonnet-5 prefixes claude-sonnet-5-6 and claude-sonnet-5-5.
+        ("claude-sonnet-5-5", "Sonnet 5.5", False),
         ("claude-sonnet-5", "Sonnet 5", False),
         # The previous Haiku. It must stay ahead of the claude-haiku-4 catch-all below.
         ("claude-haiku-4-5", "Haiku 4.5", False),
