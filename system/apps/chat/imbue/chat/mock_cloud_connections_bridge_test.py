@@ -2,10 +2,10 @@
 
 from collections.abc import Callable
 
-from app_schema.routes import error_response
 from flask import Response
 from pydantic import Field
 
+from imbue.app_sdk.routes import error_response
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
 from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge

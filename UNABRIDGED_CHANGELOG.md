@@ -4,6 +4,160 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-20
+
+### .agents
+
+The `datalib` skill now installs Datalib v0.64.0 (was v0.63.0). Every row of a raw store's `problems` is now an `error` or a `warning`: the rows that said nothing was lost are gone, and so are the columns `stage`, `outcome` and `render_version`, which the skill's own queries never named. A Beeper source can fetch messages older than the ones Beeper had downloaded, when its config asks for it. In the Datalib app, a tab is a row of panes and the Library tree is the only sidebar, with Manage in it; bookmarks are kept under Annotations. A store an older Datalib wrote is brought up to date in place, and nothing is downloaded again.
+
+### system
+
+The Datalib app's README no longer calls v0.63.0 the pinned release: it says that `datalib-http` answers any name, when the request carries its token, from v0.63.0 on. Nothing about the app changed.
+
+A bug report's logs now include the recent `.log` files under `data/.tasks/`, from the workspace and from each agent's own worktree, as `task-logs/<owner>/<path>`. This brings in the tail of each backgrounded command's output and of an update worker's test-gate logs, which before reached a report only as whatever excerpt the agent had read. Each file is secret-scanned and released or withheld on its own, within a byte budget of its own.
+
+### system/apps/chat
+
+`test_send_revives_shed_daemon_real_codex.py` finds the codex daemon when pytest runs without a terminal, as in an update's test gate. pytest's readline import exported `COLUMNS=80`, so `ps` cut every line before the daemon's `--listen` argument and the test failed with "not enough values to unpack". It now reads `ps` at unlimited width, as does `test_chat_system.py`'s list of `mngr observe` processes. The checklist's "Build an app" e2e test and the folder-link e2e test are marked flaky until their intermittent failures are fixed.
+
+### system/apps/screen
+
+The acceptance test's cleanup reads `ps` at unlimited width, so it still finds a leftover process whose run name sits past column 80 when pytest runs without a terminal (pytest's readline import exports `COLUMNS=80`).
+
+### system/apps/system_interface
+
+`profiles_test.py::test_resolve_many_fetches_again_after_a_background_fetch_raised` no longer fails intermittently. The background refresh writes the profile before it tells its listeners, so `resolve_many` could return the profile while the test's refresh event was still unset; the test now waits on the event.
+
+## 2026-12-18
+
+### .agents
+
+The Caretaker reads the workspace's memory for what the user said about a problem before it raises it, and when the user explains a problem or says to leave it, saves a note and records it dismissed, so later runs do not bring it up again. On harnesses other than Claude, the skill gives the note format and where to save it. When the disk is short of space, the Caretaker gives the space left in GB and the warning level, and says where to change the level.
+
+`update-app`'s careful flow and update-self's critical-app leases no longer name libraries by hand. Each asks `app-manifest critical-reach`, which reads the critical apps and everything they run off the tree. Before, the prose listed five libraries, while the chat and the shell import about fifteen more at runtime (`workspace_profile`, `chat_background_tasks`, `supervisord_client`, `share_grants`, `workspace_update_control`, `disk_headroom`, `latchkey_access` and others), the shell imports `system/scripts` and the backup services, and the terminal imports `app_manifest`. A chat could edit any of them in the served tree and restart, breaking a critical app with no lease and no rollback.
+
+- Routing: a change goes through the careful flow when `critical-reach` names any app for the paths it edits, a critical app's own supervisord program file included, whether it enters through `update-app` or `update-creation`.
+
+- Hard rule: a path `critical-reach` names is never edited in the served tree.
+
+- Heals: `heal-creation` runs `critical-reach` over the worker's fix before it merges. A fix that reaches a critical app, wherever the incident showed up, goes live through the update apply, which health-checks the critical apps and keeps a rollback point the shell offers back, instead of a plain merge into the served tree.
+
+- Leases: the careful flow takes `editing critical app <name>` for each app `critical-reach` names. update-self's apply takes them for each app the target's `critical-reach` names over the update's diff, run from the worker's checkout, so a release that adds a critical app or a library is leased by what it adds, on a workspace whose own `app-manifest` predates the command. A change to a non-critical app's frontend (Getting Started, Files and the rest) no longer takes the shell's and the chat's leases: the apply's one build re-emits their bundles too, but from sources the change left alone, and the apply still health-checks every critical app.
+
+- Freshness check: a pass is stale when `critical-reach`, judged by the worker's checkout, names an app the pass holds a lease on for what the served branch changed since it branched, besides the pass-scope and branch-diff checks.
+
+The tests that held these passages to the libraries the frontends compile in are replaced by one that fails when a package path list comes back into them.
+
+The datalib skill says which chats have a `HOME` other than `/home/user`, in place of saying every agent shell has `/root`.
+
+The `build-app` skill now says an element's own right-click rows go to the element menu's `extraRows`, never into a menu the page draws itself, and the new `.agents/shared/references/right-click-menus.md` shows how: the row kinds (actions with an icon and a tone, check rows, submenus), and the marker a handler that has to keep the right-click carries. It also says which right-clicks go to the native menu instead, in the desktop app and in a browser.
+
+### system
+
+The non-Claude harnesses' workspace memory paragraph (Codex, pi, opencode, Antigravity and Grok, in `.mngr/settings.toml`) now lets them save a note to the shared memory folder when a skill they are following tells them to, so the Caretaker on those harnesses can remember what the user said about a problem.
+
+- The template pins mngr to a commit that has `Latchkey.auth_browser_in_own_browser`, the call the sign-in sandbox uses to sign a workspace in through the owner's own browser.
+
+The changelog check on a pull request in a GitHub stack now diffs only that pull request's own commits, so it no longer asks for entries in projects that changed on `main` since the stack branched off.
+
+A workspace created on Modal or Lima runs its services and every chat with `HOME=/home/user`, the same home an Imbue Cloud workspace has: the host env names it, and the Lima boot unit starts with it. Its account store therefore sits where root's passwd home points, and an Antigravity chat finds the workspace's signed-in AI accounts. A workspace created earlier keeps the home it has until an update gives it this one; the bootstrap then carries its account store over.
+
+Every right-click menu in the workspace is now built from the same rows, whether the app is built in or one an agent built: an app's own rows can be actions with an icon and a tone, check rows, and submenus, and the menu follows the workspace theme in both. `.agents/shared/references/right-click-menus.md` says how an app gives an element its own rows.
+
+A new check, `system/test_context_menu_rules.py`, fails on any app's right-click handler that prevents the default (it calls `preventDefault`, or it is an `oncontextmenu` handler that returns `false`), the user's apps included, unless an `// own-context-menu: <reason> -- <why>` marker above it says why it keeps the right-click. It reads frontend sources and the pages an app keeps as strings in its Python files, as a scaffolded app's `runner.py` does.
+
+In the Imbue Studio desktop app, in web Studio and at a sharing URL, right-clicking text you are editing, text you have selected, or a plain link inside the workspace now opens the native menu (the desktop app's, or the browser's own: spelling suggestions, Look Up, Cut / Copy / Paste, Copy Link, Share), with none of the workspace's rows in it. On macOS, right-clicking any text the page has no rows of its own for does too, as it selects the word under the pointer. Everything else keeps the workspace's own menu (images, the things an app gives rows of their own, the space around text, and text on Windows and Linux), and so does every right-click in an older desktop app. Holding Shift while right-clicking gives the native menu wherever the element menu takes the right-click; a view that handles a right-click itself keeps its own.
+
+Right-clicking an image now offers "Copy image" where the page can read the image.
+
+The element-reference-menu plan (sections 3.3, 4.1, 4.4, 6, 7.3, 9, 11, and 13) and contracts.md's `shell:handshake` row describe the new behavior.
+
+Workspace images build from scratch again. The provisioner now installs OpenCode 1.19.5 from its GitHub release, checked against a sha256, instead of through OpenCode's live install script, which no longer finds that version.
+
+### system/apps/chat
+
+The chat's cloud-connections endpoints import the app SDK directly instead of the legacy `app_schema` names, which the chat never declared as a dependency, so `app-manifest critical-reach` sees every library the chat imports at runtime.
+
+- Changed: on a phone, sending a message closes the on-screen keyboard and leaves it closed, so the reply has the whole screen. A tap on Send used to close the keyboard and then open it again a moment later; a tap on the message box brings it back for the next message. On a desktop the box keeps the focus as before.
+
+- Fixed: on a phone, an empty composer stays one line tall. A placeholder wider than the box, such as "Type to queue more messages..." beside a working agent's stop button, moved the buttons onto a second row; it is now cut short with an ellipsis instead.
+
+A right-click on a chat in the rail now goes through the element menu: its Rename, Make main chat, Stop or Restart, and Delete rows lead the menu, followed by the standard rows (Copy, for a selection) and the reference rows. A right-click in a row's rename field is the field's. The chat's frame tests hand their windows a `shell:handshake` with the new `drawsContextMenus` flag, as the shell now sends one.
+
+### system/apps/screen
+
+The Screen app's right-click handlers, which forward the click to the remote desktop or stop a long press from opening the browser's menu, now say so in an `own-context-menu` marker, as the new right-click rule asks of any handler that keeps the right-click.
+
+### system/apps/system_interface
+
+The resource gauge's disk warning level and its low and critical thresholds now come from `disk_headroom.warning_level`, which the Caretaker's nightly check also judges the disk by. The gauge behaves as before.
+
+A right-click on a taskbar or floating entry, a desktop shortcut, the bare desktop, an overview thumbnail, a launcher row of an app shortcut, the tray's agent, or the resource gauge no longer draws a menu of its own. It goes through the shell's element menu, which leads with that thing's rows and follows them with the standard rows (Copy, for a selection) and the reference rows. A right-click on a shortcut still selects it.
+
+The shell takes the chrome's `drawsContextMenus` capability and passes it to every page in its `shell:handshake`, greeting the open pages again when it arrives after them. A shell no chrome frames (a sharing URL) is in a browser tab, whose own menu shows for any right-click a page leaves alone, so it counts itself as having a native menu from the start. The shell's own element menu follows it too: where a native menu shows, a right-click on text being edited, on a selection, on a plain link or, on macOS, on text in the shell's chrome, and any with Shift held, is left to it.
+
+The show-around tour's Discord button, and the code under it, go to `https://tryimbue.link/studiodiscord`, the tracked short link that forwards to the community's Discord invite, so clicks on it are counted the way the Slack button's already are.
+
+### system/libs/app_manifest
+
+`app-manifest critical-reach` prints each critical app that a change to some paths, or a diff, reaches, and how: through the app's own directory, the supervisord files its program blocks are written in, the code those programs run from elsewhere, a Python package it imports at runtime (its `[project] dependencies`, followed transitively, with dependency groups and extras left out), the root `pyproject.toml` and `uv.lock` that resolve the environment a workspace member runs in, an npm package its frontend is built on, or the npm root's files every bundle's build reads. Nothing in it names an app or a library: it reads the manifests, the packages and the program files of the tree it runs in. A manifest that says `critical = true` but does not load fails the command.
+
+### system/libs/auth_sandbox
+
+- The sign-in sandbox can sign a workspace in with the owner logging in in their own browser, the one the web client runs in, for a service whose sign-in is a plain OAuth redirect. A sandbox created with `AUTH_SANDBOX_CALLBACK_PAYLOAD` offers it: `PUT /session` answers `sign_in_browsers`, `POST /sign-in` takes `browser` (`SANDBOX` or `OWN`), `GET /sign-in` answers `browser` and `authorization_url`, and the new `POST /sign-in/callback` hands the callback to latchkey's loopback server. The image gains a stand-in for `xdg-open` at `/opt/auth-sandbox/shims/xdg-open`, through which the sandbox learns the authorization address. A sandbox created without the payload behaves as before. This needs the template pinned to an mngr that has `Latchkey.auth_browser_in_own_browser`.
+
+### system/libs/bootstrap
+
+At boot, a workspace whose services now run with `HOME=/home/user` but whose signed-in AI accounts still sit under `/root/.minds` has that account store moved to `/home/user/.minds`, with a link left at the old path. Its sign-ins, chats and plugins carry over; a workspace with no accounts under `/root`, or with accounts already in the new place, is left alone.
+
+### system/libs/disk_headroom
+
+New `disk_headroom.warning_level`: the disk warning level the user picks in the resource gauge ("Warn when disk space left falls to N GB", 5 GB by default), read from the shell's settings file, and whether what the workspace can still write is low or critical against it. The shell's gauge and the Caretaker's nightly check both judge the disk through it.
+
+The test that a path on another filesystem is not held to the machine's quota no longer fails on a sandbox whose `/dev` reports the same size as its disk: it reads `/proc` as the other filesystem there.
+
+The test that a path on another filesystem is not held to the machine's quota no longer fails on a sandbox whose `/dev` reports the same size as its disk: it reads `/proc` as the other filesystem there.
+
+### system/libs/workspace_ui
+
+A page's own rows in the element menu (`extraRows`) can now be check rows (`isChecked`, `onToggle`) and submenus of actions and check rows, one level deep (with a `value` stating the current choice on the row), as well as actions and dividers, and an action row takes an `icon` (one of the shared icons by name, or SVG markup) and a `tone` (`danger`, `quiet`). The framework-free renderer apps load from `/_static/context_menu.js` draws all of them: a submenu as a flyout beside its row, check marks, icons, and tones. It also wears the workspace theme's colours, radius and font, so the menu of an app built as plain HTML looks like the shared Menu. A pick of a check row toggles it and closes the menu, in that renderer and in the shared Menu a Mithril page draws its element menu with (`menuRowsOfContextMenu`). `open` now also receives the right-clicked target and the rows after the page's own.
+
+A row kind, a field of a row, or a tone added to the element menu fails the build until the framework-free renderer draws it, and a row kind added to the shared Menu fails the build until it is given to the element menu or named as left out.
+
+`installElementContextMenu` leaves some right-clicks to the native menu where one shows: the desktop app's, or a browser's. It learns so from the handshake's new `drawsContextMenus` (read by `readHandshake` into `ShellHandshake`) or the new `hasNativeMenu` option, and on a page no chrome frames it assumes the browser's. Those are a right-click on text being edited, on the selection under the pointer, on a link the page has no rows of its own for, on macOS (and ChromeOS, where a right-click selects the word under it; not in Firefox, which selects none) on a character of selectable text the page has no rows of its own for, and any with Shift held.
+
+An image's menu gains "Copy image", which puts the image on the clipboard as a PNG. It is offered for a loaded image whose pixels the page can read: one of the page's own origin or inline in it, or one loaded with CORS.
+
+### system/services/caretaker
+
+- The nightly check's disk finding fires when the space left is at or below the resource gauge's disk warning level (5 GB unless the user changed it, and never while they have it off), instead of at 85% used. A docker workspace on a large disk it shares with its machine no longer reads the machine's files as its own. The finding names the space left and the level, and a disk with more room than when it was last reported no longer wakes the chat.
+
+- `caretaker finding <key> dismissed` records a problem the user explained or said to leave: it stays quiet until it gets worse, including after a yes and when it goes away and comes back as it was. What the user said is saved as a note in the workspace's memory, which the Caretaker reads before it raises a problem.
+
+## 2026-12-17
+
+### .agents
+
+The `manage-desktop` skill describes shortcuts as a person's: the same on every desktop they own, read and edited with `workspace-layout shortcuts` and `shortcut set|move|remove` for the user of the target client, with no `--desktop`. `desktops` is described as listing no shortcuts.
+
+### system
+
+The plan for per-person desktop shortcuts (`docs/system/blueprint/per-person-desktop-icons/`) is added, and the desktop-interface concepts, contracts and plan and the window-bound-resources spec describe shortcuts as a person's: the `shortcuts.json` state file, the `/api/shortcuts/me` routes, the inventory's `shortcuts` map, the `shortcuts_updated` socket message, and the shortcut ops' person target and answer.
+
+### system/apps/system_interface
+
+Desktop shortcuts belong to a person instead of to a desktop: every desktop a person owns draws the same list, kept in a new `shortcuts.json` state file by person key (the workspace owner's under `owner`). A person with no list of their own, such as someone arriving in a shared workspace for the first time, is shown the workspace owner's and follows its changes; their first change starts a list of their own from it. Viewing somebody else's desktop shows that person's shortcuts, live and read-only, and "Add to desktop" is now refused while viewing.
+
+On the first start after the update each person's list is the list their first desktop held; the lists of their other desktops are not carried over. `desktops.json` keeps each desktop's old list untouched for one release, and an empty one on a desktop created since, so a shell rolled back to before the change still reads the file.
+
+The per-desktop routes `POST /api/desktops/<id>/shortcuts`, `.../shortcuts/move` and `.../shortcuts/remove` are removed. `GET` and `POST /api/shortcuts/me`, `POST /api/shortcuts/me/move` and `POST /api/shortcuts/me/remove` act on the requester's own list and answer `{"person", "shortcuts"}`. A desktop in any answer or push carries no shortcuts; `GET /api/inventory` carries every person's list under `shortcuts`, and a `shortcuts_updated` socket message carries the same map on connect and after any change. Each shortcut in these answers and pushes carries the `app_display_name` and `launch_label` a desktop's shortcuts carried, and `shortcut_names.json` keeps a shortcut's names while somebody's list holds it. The `shortcuts`, `shortcut_set`, `shortcut_move` and `shortcut_remove` layout ops act on the person behind the target client, refuse a `desktop` argument, switch nobody's desktop, and answer `{"ok", "client_id", "person", "shortcuts"}`.
+
+### system/libs/workspace_layout
+
+Shortcuts are a person's rather than a desktop's. `Desktop` and `DesktopView` no longer carry `shortcuts`; `InventoryDocument` carries every person's list under `shortcuts`, by person key. The shortcut ops' arguments extend the new `PersonTarget` (`client` only), so a `desktop` argument is refused, and they are answered with the new `ShortcutsOpAnswer` (`ok`, `client_id`, `person`, `shortcuts`); `PersonShortcuts` is what the shell's `/api/shortcuts/me` routes (`OWN_SHORTCUTS_ROUTE`) answer. The names a shortcut is answered with (`ShortcutView`: `app_display_name`, `launch_label`) move with the lists: `PersonShortcuts`, `ShortcutsOpAnswer` and `InventoryDocument.shortcuts` hold `ShortcutView`s, and `shortcuts_wire_json` takes them.
+
+`workspace-layout shortcuts` and `shortcut set|move|remove` act on the user of the target client, no longer take `--desktop`, switch nobody's desktop, and print `{"person", "shortcuts"}`. `workspace-layout desktops` no longer lists shortcuts under each desktop. `fake_desktop` in `workspace_layout.testing` no longer takes `shortcuts`.
+
 ## 2026-12-16
 
 ### .agents

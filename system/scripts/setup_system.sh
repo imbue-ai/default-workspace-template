@@ -52,7 +52,7 @@ provision_drop_inherited_pins
 : "${TTYD_VERSION:=1.7.7}"
 : "${UV_VERSION:=0.13.4}"
 : "${NODE_VERSION:=24.22.1}"
-: "${CLAUDE_CODE_VERSION:=2.1.331}"
+: "${CLAUDE_CODE_VERSION:=2.1.355}"
 : "${CODEX_VERSION:=0.169.0}"
 : "${PI_VERSION:=0.87.1}"
 : "${PLAYWRIGHT_CLI_VERSION:=0.1.18}"
@@ -287,11 +287,25 @@ if [ ! -x "${codex_native_binary}" ]; then
     exit 1
 fi
 
-# OpenCode CLI (pinned; standalone binary, no Node needed). Keep in sync with
-# agent_types.opencode.version in .mngr/settings.toml. Its installer reads
-# VERSION and hardcodes $HOME/.opencode/bin, which is NOT on PATH, so symlink the
-# binary into /usr/local/bin like the other downloaded tools.
-curl -fsSL https://opencode.ai/install | VERSION="${OPENCODE_VERSION}" bash
+# OpenCode CLI as a pinned, sha256-verified GitHub-release tarball (a standalone
+# binary, no Node needed). Keep in sync with agent_types.opencode.version in
+# .mngr/settings.toml. Not opencode.ai/install: that script follows the newest
+# release and stops finding older versions when upstream moves its packages.
+# amd64 takes the -baseline build, which also runs on CPUs without AVX2.
+opencode_arch="$(uname -m)"
+case "${opencode_arch}" in
+    x86_64) opencode_target="x64-baseline"; opencode_sha256="17c200fd4b2289954cc01552559f9b6d03ec157b2ddfb5eb54144f491656333d" ;;
+    aarch64) opencode_target="arm64"; opencode_sha256="fae5be262d693b7c5e562856cc473e59e741772936db0c0600ac0d5ed5bd088b" ;;
+    *) echo "Unsupported architecture for opencode: ${opencode_arch}" >&2; exit 1 ;;
+esac
+curl -fsSL "${CURL_RETRY[@]}" "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-${opencode_target}.tar.gz" -o /tmp/opencode.tar.gz
+echo "${opencode_sha256}  /tmp/opencode.tar.gz" | sha256sum -c -
+# $HOME/.opencode/bin is where OpenCode's own installer puts the binary; it is
+# not on PATH, hence the symlink. Unpacked beside it so the mv is an atomic rename.
+mkdir -p "$HOME/.opencode/bin"
+tar -xzf /tmp/opencode.tar.gz --no-same-owner -C "$HOME/.opencode" opencode
+mv -f "$HOME/.opencode/opencode" "$HOME/.opencode/bin/opencode"
+rm /tmp/opencode.tar.gz
 ln -sf "$HOME/.opencode/bin/opencode" /usr/local/bin/opencode
 opencode --version >/dev/null
 

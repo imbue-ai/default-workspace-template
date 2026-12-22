@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -28,7 +29,7 @@ from uuid import uuid4
 import pytest
 from chat_background_tasks import markers
 from chat_background_tasks.markers import TaskSource
-from chat_background_tasks.testing import runner_task
+from chat_background_tasks.testing import runner_task, stand_in_runner
 from imbue.mngr.errors import DuplicateAgentNameError
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 from oom_priority.ledger import append_shed_record
@@ -3288,6 +3289,39 @@ def test_stop_archives_children_first_then_the_root() -> None:
     ]
     for argv in _stop_argvs(runner):
         assert_mngr_argv_valid(argv)
+
+
+def test_stop_ends_each_workers_background_commands_and_keeps_them_to_be_told_of(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _unique("root")
+    records, child, stuck, grandchild = _three_level_tree(root)
+    marker_root = tmp_path / "background_tasks"
+    monkeypatch.setenv(markers.MARKER_ROOT_ENV, str(marker_root))
+    root_chat = next(
+        create_worker_mod._record_chat_id(record)
+        for record in records
+        if record.get("name") == root
+    )
+    assert root_chat is not None
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "list"), _listing(*records))
+
+    with stand_in_runner() as background:
+        task = runner_task(
+            "tests", "2026-12-16T19:30:00+00:00", pid=background.process.pid
+        )
+        markers.write_marker(marker_root, root_chat, task)
+
+        rc = create_worker_mod.stop(root, runner)
+
+        assert background.process.wait(timeout=10) == -signal.SIGTERM
+        assert background.has_command_exited(10)
+    assert rc == 0
+    assert [
+        marker.id
+        for marker in markers.read_markers(markers.chat_dir(marker_root, root_chat))
+    ] == ["tests"]
 
 
 def test_stop_no_recursive_stops_one_agent_and_names_the_orphans(

@@ -10,7 +10,7 @@ import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { ONLY_DESKTOP_REASON } from "../model/failures";
-import type { Desktop, DesktopShortcut } from "../model/records";
+import type { AppRecord, DesktopShortcut } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
   AVATAR_FLIGHT_MS,
@@ -27,7 +27,14 @@ import { FOCUS_WATCH_INTERVAL_MS } from "../pages/livePages";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
+import type { AvatarVisit } from "../model/avatarVisit";
+import { avatarVisitOf } from "../store/avatarVisitOf";
+import { runTourAction } from "../store/tourActions";
+import { VISIT_MS } from "../model/avatarVisit";
+import { ONBOARDING_CHECKLIST_MESSAGE_TYPE } from "../model/tourCards";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
+import { applyResourceGauge, resetResourceGaugeForTesting, viewFromWire } from "../model/resourceGauge";
+import { OWNER_KEY } from "../model/Roster";
 import { FakeDesktopApi, FakeDesktopSocket, launchNotTaken, offerApps, settle } from "../testing/fakeShell";
 import { FakeTourApi } from "../testing/fakeTour";
 import {
@@ -64,6 +71,7 @@ let api: FakeDesktopApi;
 let socket: FakeDesktopSocket;
 let store: DesktopStore;
 let tour: TourController;
+let visit: AvatarVisit;
 /** Every link the store opened outside the workspace, by where it went. */
 let openedOutside: string[];
 /** What the App passed on, each time, of whether any page says an agent is working in it. */
@@ -73,6 +81,13 @@ const notePagesAgentWorking = (isWorking: boolean): void => void pagesAgentWorki
 function pressEscape(): void {
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   m.redraw.sync();
+}
+
+function rightClick(element: Element, init: MouseEventInit = {}): MouseEvent {
+  const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10, ...init });
+  element.dispatchEvent(event);
+  m.redraw.sync();
+  return event;
 }
 
 /** Right-click the bare backdrop and answer the menu row with the given key. */
@@ -146,6 +161,11 @@ async function mountApp(
   });
   await store.start(NO_LINK);
   socket.deliver().onAppsUpdated([appRecord("docs")]);
+  visit = avatarVisitOf(
+    store,
+    () => true,
+    () => m.redraw(),
+  );
   tour = new TourController({
     api: new FakeTourApi({ isSeen: true }),
     highlightChrome: () => undefined,
@@ -153,7 +173,9 @@ async function mountApp(
     isViewerOwner: () => true,
     redraw: () => m.redraw(),
   });
-  mountView(() => m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }));
+  mountView(() =>
+    m(App, { store, gestures, tour, visit, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+  );
 }
 
 beforeEach(async () => {
@@ -192,7 +214,7 @@ describe("the startup read", () => {
     api.refusal = refusal;
     void store.start(NO_LINK);
     mountView(() =>
-      m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+      m(App, { store, gestures, tour, visit, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
     );
     await settle();
     m.redraw.sync();
@@ -974,6 +996,35 @@ describe("sharing a window's app", () => {
 });
 
 describe("the element menu", () => {
+  function menuRowKeys(): string[] {
+    return Array.from(document.body.querySelectorAll('[data-menu-part="menu"] [data-menu-row]')).map(
+      (row) => row.getAttribute("data-menu-row") ?? "",
+    );
+  }
+
+  /** The tray's resource gauge, its bars always shown, as the shell draws it once the gauge has arrived. */
+  function showResourceGauge(): HTMLElement {
+    applyResourceGauge(viewFromWire({ settings: { visibility: "always" } }), () => m.redraw());
+    m.redraw.sync();
+    return document.querySelector("[data-resource-gauge]") as HTMLElement;
+  }
+
+  afterEach(() => {
+    resetResourceGaugeForTesting();
+  });
+
+  it("where the desktop app draws a native menu, still opens an entry's own menu, and leaves a Shift right-click to the app", () => {
+    store.setDrawsContextMenus(true);
+    m.redraw.sync();
+    const entry = document.querySelector('[data-taskbar-entry="win-1"]') as Element;
+    expect(rightClick(entry).defaultPrevented).toBe(true);
+    expect(menuRowKeys().slice(0, 2)).toEqual(["minimize", "maximize"]);
+    expect(menuRowKeys().slice(-3)).toEqual(["copy-reference", "explain-element", "modify-element"]);
+    pressEscape();
+    expect(rightClick(entry, { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(document.body.querySelector('[data-menu-part="menu"]')).toBeNull();
+  });
+
   it("opens over the shell's own chrome on a right-click the views leave alone, with the reference rows", () => {
     const area = document.querySelector("[data-backdrop-area]") as HTMLElement;
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 30, clientY: 40 });
@@ -1039,6 +1090,44 @@ describe("the element menu", () => {
     expect(keys.slice(-3)).toEqual(["copy-reference", "explain-element", "modify-element"]);
     pressEscape();
     expect(document.body.querySelector('[data-menu-part="menu"]')).toBeNull();
+  });
+
+  it("leads the tray agent's menu with its own rows, then the reference rows, and floats the avatar from it", async () => {
+    pinnedEntry();
+    const agent = document.querySelector("[data-tray-agent]") as HTMLElement;
+    rightClick(agent);
+    const keys = menuRowKeys();
+    expect(keys.slice(0, 2)).toEqual(["change-avatar", "float"]);
+    expect(keys.slice(-3)).toEqual(["copy-reference", "explain-element", "modify-element"]);
+    (document.querySelector('[data-menu-row="float"]') as HTMLElement).click();
+    await settle();
+    expect(api.calls).toContain("setEntryPresentation:client-1:buddy:floating:avatar:-");
+  });
+
+  it("leads the resource gauge's menu with its settings row, then the reference rows, and opens the settings", () => {
+    expect(rightClick(showResourceGauge()).defaultPrevented).toBe(true);
+    const keys = menuRowKeys();
+    expect(keys[0]).toBe("resource-gauge-settings");
+    expect(keys.slice(-3)).toEqual(["copy-reference", "explain-element", "modify-element"]);
+    (document.querySelector('[data-menu-row="resource-gauge-settings"]') as HTMLElement).click();
+    m.redraw.sync();
+    expect(document.querySelector("[data-resource-gauge-dialog]")).not.toBeNull();
+  });
+
+  it("gives a guest's right-click on the resource gauge the element menu alone, with no settings row", async () => {
+    setOwnIdentityForTesting({
+      owner: false,
+      user_id: "user-alice-0001",
+      email: "alice@example.com",
+      participant: "user:user-alice-0001",
+    });
+    // On a desktop of her own, where the tray (and the gauge in it) shows in place of the viewing chip.
+    socket.deliver().onDesktopsUpdated([...api.desktops, desktopRecord("alice", { owner: "user:user-alice-0001" })]);
+    await store.switchDesktop("alice");
+    expect(rightClick(showResourceGauge()).defaultPrevented).toBe(true);
+    const keys = menuRowKeys();
+    expect(keys).not.toContain("resource-gauge-settings");
+    expect(keys.slice(-3)).toEqual(["copy-reference", "explain-element", "modify-element"]);
   });
 
   it("ends a taskbar entry's menu with the reference rows, and drafts the reference through the store", async () => {
@@ -1192,20 +1281,14 @@ describe("the desktop shortcut rows", () => {
     cell: { column: 0, row: 0 },
   };
 
-  function homeWith(shortcuts: DesktopShortcut[]): Desktop {
-    return desktopRecord("home", { windows: [windowRecord("win-1", "docs", "/a")], shortcuts });
+  /** The owner's shortcuts as the page holds them now. */
+  function ownerShortcuts(): readonly DesktopShortcut[] {
+    return store.getState().shortcutsByPerson[OWNER_KEY] ?? [];
   }
 
   beforeEach(() => {
     store.setBackdropSize({ width: 1000, height: 800 });
   });
-
-  function rightClick(element: Element): MouseEvent {
-    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 });
-    element.dispatchEvent(event);
-    m.redraw.sync();
-    return event;
-  }
 
   function openLaunchMenu(key: string): void {
     store.openLauncher();
@@ -1233,14 +1316,14 @@ describe("the desktop shortcut rows", () => {
     chooseRow("add-to-desktop");
     await settle();
 
-    expect(api.calls).toContain("setDesktopShortcut:home:chat:new:0,0");
-    expect(api.desktops[0].shortcuts.map((shortcut) => shortcut.mode)).toEqual(["new"]);
+    expect(api.calls).toContain("setOwnShortcut:chat:new:0,0");
+    expect(api.shortcuts[OWNER_KEY].map((shortcut) => shortcut.mode)).toEqual(["new"]);
     expect(store.isLauncherOpen()).toBe(false);
 
     openLaunchMenu("chat:new");
     chooseRow("remove-from-desktop");
     await settle();
-    expect(api.calls).toContain("removeDesktopShortcut:home:chat:new");
+    expect(api.calls).toContain("removeOwnShortcut:chat:new");
   });
 
   it("offers each of an app's default shortcuts from its own launcher row", async () => {
@@ -1250,13 +1333,12 @@ describe("the desktop shortcut rows", () => {
     chooseRow("add-to-desktop");
     await settle();
 
-    expect(api.calls).toContain("setDesktopShortcut:home:screen:browser:0,0");
-    expect(api.calls.some((call) => call.startsWith("setDesktopShortcut:home:screen:screen"))).toBe(false);
+    expect(api.calls).toContain("setOwnShortcut:screen:browser:0,0");
+    expect(api.calls.some((call) => call.startsWith("setOwnShortcut:screen:screen"))).toBe(false);
   });
 
-  it("draws an added or removed shortcut at once, and puts the desktop back when the shell refuses", async () => {
-    const shownApps = (): string[] =>
-      (store.getState().desktops[0]?.shortcuts ?? []).map((shortcut) => shortcut.target.app);
+  it("draws an added or removed shortcut at once, and puts the list back when the shell refuses", async () => {
+    const shownApps = (): string[] => ownerShortcuts().map((shortcut) => shortcut.target.app);
 
     openLaunchMenu("docs:new");
     chooseRow("add-to-desktop");
@@ -1283,22 +1365,41 @@ describe("the desktop shortcut rows", () => {
     ]);
   });
 
-  it("keeps a shortcut a broadcast put on the desktop while a refused add was in flight", async () => {
+  it("keeps a shortcut a broadcast put in the list while a refused add was in flight", async () => {
     api.refusal = "the answer was lost";
     void store.addShortcut("docs", "new", "focus");
-    const broadcast = homeWith([DOCS_NEW]);
-    socket.deliver().onDesktopsUpdated([broadcast]);
+    const broadcast = { [OWNER_KEY]: [DOCS_NEW] };
+    socket.deliver().onShortcutsUpdated(broadcast);
     await settle();
-    expect(store.getState().desktops[0].shortcuts).toEqual(broadcast.shortcuts);
+    expect(ownerShortcuts()).toBe(broadcast[OWNER_KEY]);
   });
 
   it("leaves a shortcut off when a broadcast says it is gone while a refused removal was in flight", async () => {
-    socket.deliver().onDesktopsUpdated([homeWith([DOCS_NEW])]);
+    socket.deliver().onShortcutsUpdated({ [OWNER_KEY]: [DOCS_NEW] });
     api.refusal = "the answer was lost";
     void store.removeShortcut("docs", "new");
-    socket.deliver().onDesktopsUpdated([homeWith([])]);
+    socket.deliver().onShortcutsUpdated({ [OWNER_KEY]: [] });
     await settle();
-    expect(store.getState().desktops[0].shortcuts).toEqual([]);
+    expect(ownerShortcuts()).toEqual([]);
+  });
+
+  it("offers to take off, on another of the viewer's desktops, a shortcut added on the first", async () => {
+    api.desktops = [...api.desktops, desktopRecord("work")];
+    socket.deliver().onDesktopsUpdated(api.desktops);
+    openLaunchMenu("docs:new");
+    chooseRow("add-to-desktop");
+    await settle();
+
+    // The shortcuts are the person's, so the other desktop draws the same icon and its menus read the same list.
+    await store.switchDesktop("work");
+    m.redraw.sync();
+    expect(document.querySelector('[data-shortcut="docs:new"]')).not.toBeNull();
+    openLaunchMenu("docs:new");
+    expect(document.querySelector('[data-menu-part="menu"] [data-menu-row="add-to-desktop"]')).toBeNull();
+    chooseRow("remove-from-desktop");
+    await settle();
+    expect(api.shortcuts[OWNER_KEY]).toEqual([]);
+    expect(document.querySelector('[data-shortcut="docs:new"]')).toBeNull();
   });
 
   it("offers the same row on a taskbar entry's menu, for the app's own shortcut", async () => {
@@ -1307,17 +1408,17 @@ describe("the desktop shortcut rows", () => {
     rightClick(entry);
     chooseRow("add-to-desktop");
     await settle();
-    expect(api.calls).toContain("setDesktopShortcut:home:docs:new:0,0");
+    expect(api.calls).toContain("setOwnShortcut:docs:new:0,0");
 
     rightClick(entry);
     chooseRow("remove-from-desktop");
     await settle();
-    expect(api.calls).toContain("removeDesktopShortcut:home:docs:new");
+    expect(api.calls).toContain("removeOwnShortcut:docs:new");
   });
 
   it("gives the icon's own menu the same plain Remove from desktop row as the other menus, taking it off at once", () => {
-    api.desktops = [homeWith([DOCS_NEW])];
-    socket.deliver().onDesktopsUpdated(api.desktops);
+    api.shortcuts = { [OWNER_KEY]: [DOCS_NEW] };
+    socket.deliver().onShortcutsUpdated(api.shortcuts);
     m.redraw.sync();
     rightClick(document.querySelector('[data-shortcut="docs:new"]') as HTMLElement);
     const row = document.querySelector('[data-menu-part="menu"] [data-menu-row="remove-from-desktop"]') as HTMLElement;
@@ -1326,7 +1427,7 @@ describe("the desktop shortcut rows", () => {
     expect(row.outerHTML).not.toContain("text-content-danger");
     expect(row.querySelector("svg")).toBeNull();
     chooseRow("remove-from-desktop");
-    expect(store.getState().desktops[0].shortcuts).toEqual([]);
+    expect(ownerShortcuts()).toEqual([]);
   });
 
   it("offers only an app's own desktop shortcut: its first launch path taking no text, focusing", async () => {
@@ -1350,9 +1451,30 @@ describe("the desktop shortcut rows", () => {
     openLaunchMenu("notes:browse");
     chooseRow("add-to-desktop");
     await settle();
-    expect(api.desktops[0].shortcuts.map((shortcut) => [shortcut.target.launch, shortcut.mode])).toEqual([
+    expect(api.shortcuts[OWNER_KEY].map((shortcut) => [shortcut.target.launch, shortcut.mode])).toEqual([
       ["browse", "focus"],
     ]);
+  });
+
+  it("opens no shortcut menu over a free-text row, the third and later included, whose launch path is a shortcut", () => {
+    const asker = (name: string): AppRecord =>
+      appRecord(name, {
+        launch_paths: [launchPathRecord({ id: "ask", path: "/ask", params: ["q"], text_param: "q" })],
+        default_shortcuts: [{ launch: "ask", mode: "new" }],
+      });
+    socket.deliver().onAppsUpdated([appRecord("docs"), asker("first"), asker("second"), asker("third")]);
+    store.openLauncher();
+    m.redraw.sync();
+    const field = document.querySelector("[data-launcher-field] textarea") as HTMLTextAreaElement;
+    field.value = "hello";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    m.redraw.sync();
+
+    const third = document.querySelector('[data-launcher-overlay] [data-launch="third:ask"]') as HTMLElement;
+    expect(third.hasAttribute("data-text-action")).toBe(false);
+    rightClick(third);
+    expect(document.querySelector(".app-shortcut-menu")).toBeNull();
+    expect(document.querySelector(".element-menu")).not.toBeNull();
   });
 });
 
@@ -1915,7 +2037,7 @@ describe("the switch to the phone layout", () => {
       ];
       store = phoneStore();
       mountView(() =>
-        m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+        m(App, { store, gestures, tour, visit, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
       );
       await store.start(NO_LINK);
       m.redraw.sync();
@@ -1992,7 +2114,7 @@ describe("the switch to the phone layout", () => {
     store = phoneStore();
     const starting = store.start(NO_LINK);
     mountView(() =>
-      m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+      m(App, { store, gestures, tour, visit, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
     );
     expect(document.querySelector("[data-phone-layout]")).not.toBeNull();
     expect(document.querySelector("[data-phone-home-grid]")).toBeNull();
@@ -2016,7 +2138,7 @@ describe("the switch to the phone layout", () => {
     store = phoneStore();
     await store.start(NO_LINK);
     mountView(() =>
-      m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+      m(App, { store, gestures, tour, visit, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
     );
     expect(document.querySelector("[data-boot-notice]")).not.toBeNull();
     expect(document.querySelector("[data-phone-home-grid]")).toBeNull();
@@ -2232,6 +2354,376 @@ describe("the agent's character flown from a page into the floating avatar", () 
     m.redraw.sync();
     expect(askToFly({ left: 300, top: 400, width: 96, height: 96 })).toEqual([false]);
     expect(flier()).toBeNull();
+  });
+});
+
+describe("the avatar's visit to the onboarding checklist the agent's work puts up", () => {
+  const floatingBuddy = appRecord("buddy", {
+    pin: { path: "/", style: "avatar", scope: "linked", default_mode: "floating" },
+  });
+  const items = appRecord("items", {
+    window: { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true },
+    message_handlers: [{ type: ONBOARDING_CHECKLIST_MESSAGE_TYPE, path: null, show: "/" }],
+  });
+  const CHECKLIST_FRAME = { x: 0.1, y: 0.4, width: 0.3, height: 0.3 };
+  const LINE_1 = "Here are a few tips on how to use Studio, while you wait!";
+
+  let animations: { element: Element; cancel: ReturnType<typeof vi.fn> }[];
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    );
+    animations = [];
+    Object.defineProperty(Element.prototype, "animate", {
+      value(this: Element) {
+        const animation = { element: this, cancel: vi.fn() };
+        animations.push(animation);
+        return animation;
+      },
+      configurable: true,
+    });
+    initEmbedderRelay();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    resetEmbedderRelayForTesting();
+    Reflect.deleteProperty(Element.prototype, "animate");
+    vi.unstubAllGlobals();
+  });
+
+  /** The agent's character floating over a desktop that holds the checklist's window (win-5) minimized, and a
+   *  shortcut to docs. */
+  function desktopWithTheChecklistPutAway(): void {
+    socket.deliver().onAppsUpdated([appRecord("docs"), floatingBuddy, items]);
+    socket.deliver().onDesktopsUpdated([
+      desktopRecord("home", {
+        windows: [
+          windowRecord("win-1", "docs", "/a"),
+          windowRecord("win-5", "items", "/"),
+          windowRecord("win-9", "buddy", "/", { is_pinned: true }),
+        ],
+      }),
+    ]);
+    socket.deliver().onShortcutsUpdated({
+      [OWNER_KEY]: [
+        { target: { kind: "launch", app: "docs", launch: "new" }, mode: "focus", cell: { column: 0, row: 0 } },
+      ],
+    });
+    socket.deliver().onAvatarSelectionChanged(IMBUE_CHARACTER_DESIGN_ID);
+    store.setBackdropSize({ width: 1000, height: 800 });
+    api.relayDeliveries = [{ app: "items", window_id: "win-5", has_no_desktop_window: false }];
+    m.redraw.sync();
+  }
+
+  /** The agent's work puts the checklist up: the shell's server shows win-5, whose layout reaches this client. */
+  async function introduceTheChecklist(): Promise<void> {
+    runTourAction(store, visit, "introduce-onboarding-checklist");
+    api.writeLayout("home", CLIENT, {
+      updated_at: null,
+      placements: [placementRecord("win-1"), placementRecord("win-5", { frame: CHECKLIST_FRAME })],
+    });
+    socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-shell" });
+    await settle();
+    m.redraw.sync();
+  }
+
+  function checklistWindow(): HTMLElement {
+    return document.querySelector('[data-window-id="win-5"]') as HTMLElement;
+  }
+
+  function avatar(): HTMLElement {
+    return document.querySelector(FLOATING_CHARACTER_SELECTOR)?.closest("[data-pinned-entry]") as HTMLElement;
+  }
+
+  function speech(): HTMLElement | null {
+    return document.querySelector("[data-avatar-speech]");
+  }
+
+  /** The checklist's page says how tall it is, which starts the visit. */
+  function sayTheChecklistsHeight(): void {
+    store.noteWindowChromeHeight("win-5", 30);
+    store.noteContentHeight("win-5", 220, 280);
+    m.redraw.sync();
+  }
+
+  function advance(ms: number): void {
+    vi.advanceTimersByTime(ms);
+    m.redraw.sync();
+  }
+
+  /** The desktop drawn with no visit: the avatar at home and still, no bubble, the window drawn as usual. */
+  function expectNoVisitDrawn(homeLeft: string): void {
+    expect(avatar().getAttribute("data-avatar-away")).toBeNull();
+    expect(avatar().style.left).toBe(homeLeft);
+    expect(speech()).toBeNull();
+    expect(checklistWindow().hasAttribute("data-window-arrival")).toBe(false);
+    expect(animations.every((animation) => animation.cancel.mock.calls.length === 1)).toBe(true);
+    expect(visit.isActive()).toBe(false);
+  }
+
+  it("holds the window unseen until its page says its height, visits it, says both lines and goes home", async () => {
+    desktopWithTheChecklistPutAway();
+    const homeLeft = avatar().style.left;
+    await introduceTheChecklist();
+
+    // The window's first drawing is held, the avatar still at home.
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("held");
+    expect(avatar().getAttribute("data-avatar-away")).toBeNull();
+    expect(animations).toHaveLength(0);
+
+    sayTheChecklistsHeight();
+    expect(animations.map((animation) => animation.element)).toContain(avatar());
+
+    advance(290);
+    const windowRect = store.windowRect("win-5");
+    expect(avatar().getAttribute("data-avatar-away")).toBe("true");
+    expect(avatar().style.left).toBe(`${windowRect.x - 20}px`);
+    expect(avatar().style.top).toBe(`${windowRect.y - 61}px`);
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("held");
+
+    advance(40);
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("sliding");
+
+    advance(530);
+    expect(checklistWindow().hasAttribute("data-window-arrival")).toBe(false);
+    expect(speech()?.getAttribute("data-avatar-speech")).toBe(LINE_1);
+    expect(speech()?.getAttribute("role")).toBe("status");
+
+    advance(2300);
+    expect(speech()?.getAttribute("data-avatar-speech")).toBe("Enjoy!");
+
+    advance(VISIT_MS - 3160);
+    expectNoVisitDrawn(homeLeft);
+  });
+
+  it("starts the visit anyway when the page does not say its height within the hold's wait", async () => {
+    desktopWithTheChecklistPutAway();
+    await introduceTheChecklist();
+    advance(999);
+    expect(animations).toHaveLength(0);
+    advance(1);
+    expect(animations.map((animation) => animation.element)).toContain(avatar());
+  });
+
+  it("slides the window in alone when the avatar is in the taskbar", async () => {
+    desktopWithTheChecklistPutAway();
+    socket
+      .deliver()
+      .onAppsUpdated([
+        appRecord("docs"),
+        appRecord("buddy", { pin: { path: "/", style: "avatar", scope: "linked", default_mode: "bar" } }),
+        items,
+      ]);
+    await introduceTheChecklist();
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("held");
+    sayTheChecklistsHeight();
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("sliding");
+    expect(speech()).toBeNull();
+    expect(animations).toHaveLength(0);
+    advance(320);
+    expect(checklistWindow().hasAttribute("data-window-arrival")).toBe(false);
+    expect(visit.isActive()).toBe(false);
+  });
+
+  it("does nothing where the person asks for less motion", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query.includes("reduce"),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    unmountViews();
+    visit = avatarVisitOf(
+      store,
+      () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      () => m.redraw(),
+    );
+    mountView(() =>
+      m(App, { store, gestures, tour, visit, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+    );
+    desktopWithTheChecklistPutAway();
+    const homeLeft = avatar().style.left;
+    await introduceTheChecklist();
+    expect(checklistWindow().hasAttribute("data-window-arrival")).toBe(false);
+    sayTheChecklistsHeight();
+    advance(VISIT_MS);
+    expectNoVisitDrawn(homeLeft);
+    expect(animations).toHaveLength(0);
+  });
+
+  it.each<[string, () => Promise<void> | void]>([
+    ["the tour starts", () => tour.start()],
+    [
+      "a press starts",
+      () => (gestureListener as GestureListener).onPressStart({ kind: "shortcut", app: "docs", launch: "open" }),
+    ],
+    [
+      "a shortcut is run from the keyboard",
+      () => {
+        const shortcut = document.querySelector('[data-shortcut="docs:new"]') as HTMLElement;
+        shortcut.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      },
+    ],
+    ["the window is minimized", () => store.minimizeWindow("win-5")],
+    ["the overview opens", () => store.openOverview()],
+    [
+      "the window is closed",
+      async () => {
+        await store.closeWindow("win-5");
+      },
+    ],
+  ])("ends at once, the avatar home with nothing left to run, when %s", async (_, interrupt) => {
+    desktopWithTheChecklistPutAway();
+    const homeLeft = avatar().style.left;
+    await introduceTheChecklist();
+    sayTheChecklistsHeight();
+    advance(1000);
+    expect(speech()?.getAttribute("data-avatar-speech")).toBe(LINE_1);
+
+    await interrupt();
+    await settle();
+    m.redraw.sync();
+    expect(avatar().getAttribute("data-avatar-away")).toBeNull();
+    expect(avatar().style.left).toBe(homeLeft);
+    expect(speech()).toBeNull();
+    expect(animations.every((animation) => animation.cancel.mock.calls.length === 1)).toBe(true);
+    expect(visit.isActive()).toBe(false);
+
+    const startedBefore = animations.length;
+    advance(VISIT_MS);
+    expect(animations).toHaveLength(startedBefore);
+    expect(avatar().style.left).toBe(homeLeft);
+  });
+
+  it.each<[string, boolean]>([
+    ["a pointer's", true],
+    ["the keyboard's", false],
+  ])(
+    "ends at once on %s press on the visiting avatar, which then shows the agent's window as at home",
+    async (_, isPointer) => {
+      desktopWithTheChecklistPutAway();
+      const homeLeft = avatar().style.left;
+      await introduceTheChecklist();
+      sayTheChecklistsHeight();
+      advance(1000);
+      expect(avatar().getAttribute("data-avatar-away")).toBe("true");
+      expect(avatar().getAttribute("data-focused")).toBe("false");
+
+      const pressed = avatar();
+      if (isPointer) {
+        (gestureListener as GestureListener).onPressStart({ kind: "floating-entry", app: "buddy", element: pressed });
+      }
+      pressed.click();
+      await settle();
+      m.redraw.sync();
+
+      expect(visit.isActive()).toBe(false);
+      expect(speech()).toBeNull();
+      expect(avatar().getAttribute("data-avatar-away")).toBeNull();
+      expect(avatar().style.left).toBe(homeLeft);
+      expect(avatar().getAttribute("data-focused")).toBe("true");
+    },
+  );
+
+  it("keeps a window still held when a press starts, and slides it in alone once its page says its height", async () => {
+    desktopWithTheChecklistPutAway();
+    await introduceTheChecklist();
+    (gestureListener as GestureListener).onPressStart({ kind: "shortcut", app: "docs", launch: "open" });
+    m.redraw.sync();
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("held");
+
+    sayTheChecklistsHeight();
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("sliding");
+    advance(VISIT_MS);
+    expect(checklistWindow().hasAttribute("data-window-arrival")).toBe(false);
+    expect(animations).toHaveLength(0);
+    expect(speech()).toBeNull();
+  });
+
+  it("ends at once, with nothing left to run, when the phone layout takes over", async () => {
+    desktopWithTheChecklistPutAway();
+    await introduceTheChecklist();
+    sayTheChecklistsHeight();
+    advance(1000);
+    expect(speech()?.getAttribute("data-avatar-speech")).toBe(LINE_1);
+
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+    expect(document.querySelector("[data-phone-layout]")).not.toBeNull();
+    expect(visit.isActive()).toBe(false);
+    expect(animations.every((animation) => animation.cancel.mock.calls.length === 1)).toBe(true);
+
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: false, isTouch: false });
+    advance(VISIT_MS);
+    expect(visit.isActive()).toBe(false);
+    expect(speech()).toBeNull();
+    expect(avatar().getAttribute("data-avatar-away")).toBeNull();
+  });
+
+  /** Give win-1's page room to be shown: every box measures as empty under jsdom, and a page over a content box
+   *  with no area is hidden. */
+  function giveTheDocsPageRoom(): void {
+    const content = document.querySelector('[data-window-id="win-1"] [data-window-content]') as HTMLElement;
+    content.getBoundingClientRect = () => ({ left: 100, top: 60, width: 500, height: 400 }) as DOMRect;
+  }
+
+  /** win-1's page flies the character it draws into the avatar (``shell:avatar-flight``). */
+  function flyTheDocsPagesCharacter(): void {
+    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: SHELL_AVATAR_FLIGHT, box: { left: 300, top: 400, width: 96, height: 96 } },
+        source: frame.contentWindow,
+        origin: window.location.origin,
+      }),
+    );
+  }
+
+  it("ends before a page's character flies into the avatar, so the flight lands at home", async () => {
+    desktopWithTheChecklistPutAway();
+    const homeLeft = avatar().style.left;
+    giveTheDocsPageRoom();
+    await introduceTheChecklist();
+    sayTheChecklistsHeight();
+    advance(1000);
+    expect(avatar().getAttribute("data-avatar-away")).toBe("true");
+    const character = document.querySelector(FLOATING_CHARACTER_SELECTOR) as HTMLElement;
+    const awayWhenMeasured: (string | null)[] = [];
+    character.getBoundingClientRect = () => {
+      awayWhenMeasured.push(avatar().getAttribute("data-avatar-away"));
+      return { left: 900, top: 700, width: 48, height: 48 } as DOMRect;
+    };
+
+    flyTheDocsPagesCharacter();
+
+    expect(document.querySelector("[data-avatar-flight]")).not.toBeNull();
+    expect(awayWhenMeasured).toEqual([null]);
+    expect(avatar().style.left).toBe(homeLeft);
+    expect(speech()).toBeNull();
+    expect(visit.isActive()).toBe(false);
+  });
+
+  it("leaves a window still held to slide in alone when a page's character flies into the avatar", async () => {
+    desktopWithTheChecklistPutAway();
+    giveTheDocsPageRoom();
+    const character = document.querySelector(FLOATING_CHARACTER_SELECTOR) as HTMLElement;
+    character.getBoundingClientRect = () => ({ left: 900, top: 700, width: 48, height: 48 }) as DOMRect;
+    await introduceTheChecklist();
+
+    flyTheDocsPagesCharacter();
+    expect(document.querySelector("[data-avatar-flight]")).not.toBeNull();
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("held");
+
+    sayTheChecklistsHeight();
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("sliding");
+    expect(avatar().getAttribute("data-avatar-away")).toBeNull();
+    expect(animations.some((animation) => animation.element === avatar())).toBe(false);
   });
 });
 

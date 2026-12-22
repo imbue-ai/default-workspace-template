@@ -12,14 +12,15 @@
 import m from "mithril";
 import { AVATAR_FLIGHT_MS } from "@imbue/workspace-ui/src/app_contract";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
-import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
 import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
 import { anchorForEvent, anchorForPoint } from "@imbue/workspace-ui/src/menu-position";
 import type { MenuAlign, MenuAnchor, MenuPlacement } from "@imbue/workspace-ui/src/menu-position";
+import { menuRowsOfContextMenu } from "@imbue/workspace-ui/src/components/contextMenuOpener";
 import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu";
 import { elementReferenceRows } from "@imbue/workspace-ui/src/context_menu_rows";
+import type { ContextMenuRow } from "@imbue/workspace-ui/src/context_menu_rows";
 import { describeElement } from "@imbue/workspace-ui/src/element_reference";
 import type { ReferenceScope } from "@imbue/workspace-ui/src/element_reference";
 import { fetchWallpapers, wallpaperBackgroundImage } from "../model/api";
@@ -47,6 +48,7 @@ import type {
   AvatarDesign,
   Desktop,
   DesktopShortcut,
+  Placement,
   ShortcutMode,
   Wallpaper,
   WallpaperListing,
@@ -60,7 +62,7 @@ import { getOwnIdentity, getOwnParticipant } from "../model/Presence";
 import { isPreviewShell } from "../model/PreviewShell";
 import { getRoster, rosterEntry } from "../model/Roster";
 import type { PixelPoint, PixelRect } from "../geometry/frames";
-import { mostRecentlyFocusedWindowOfApp, placementOf } from "../geometry/stack";
+import { isPlacementShown, mostRecentlyFocusedWindowOfApp, placementOf } from "../geometry/stack";
 import {
   activeDesktop,
   activeFocusedWindowId,
@@ -79,17 +81,19 @@ import {
   pinnedWindowOf,
   windowSettingsOf,
 } from "../reducers/desktopState";
+import type { TaskbarEntry } from "../reducers/desktopState";
 import {
   defaultHighlightIndex,
   isRowEnabled,
+  launchRowKey,
   launcherRowsOf,
   moveHighlight,
   secondaryTextRow,
 } from "../reducers/launcherRows";
 import type { LauncherMenuRows, LauncherRow } from "../reducers/launcherRows";
 import { findShortcut } from "../reducers/shortcuts";
-import { PINNED_ENTRY_ATTRIBUTE, SHORTCUT_ATTRIBUTE } from "../gestures/pointerGestures";
-import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
+import { PINNED_ENTRY_ATTRIBUTE, SHORTCUT_ATTRIBUTE, bindingForTarget } from "../gestures/pointerGestures";
+import type { GestureBinding, GestureListener, GestureSource } from "../gestures/pointerGestures";
 import { LivePagesLayer, WINDOW_ID_ATTRIBUTE } from "../pages/livePages";
 import type { PageBox } from "@imbue/workspace-ui/src/app_contract";
 import type { PageTourTarget } from "../model/tourCards";
@@ -99,8 +103,11 @@ import type { DesktopStore, DraftPurpose } from "../store/DesktopStore";
 import { locateChromeAnchor } from "../store/embedderBridge";
 import { isSameBox } from "../model/tourPlacement";
 import type { TourController } from "../model/tour";
+import { CHECKLIST_VISIT_LINES, visitBlocker } from "../model/avatarVisit";
+import { avatarVisitRect, doesAvatarVisitFit } from "../geometry/avatarVisitSpot";
+import type { AvatarVisit, VisitConditions, VisitFrame, WindowArrival } from "../model/avatarVisit";
 import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog, designOwnDisabledReason } from "./AvatarChooserDialog";
-import { Backdrop } from "./Backdrop";
+import { Backdrop, SHORTCUT_GRID_ATTRIBUTE } from "./Backdrop";
 import { bootNotice, bootSpinner } from "./BootNotice";
 import type { BackdropLetterbox } from "./Backdrop";
 import { THEME_DESIGN_PROMPT, ThemeChooserDialog } from "./ThemeChooserDialog";
@@ -117,7 +124,7 @@ import { SNAP_PREVIEW_ATTRIBUTE, applySnapPreviewStyle } from "./SnapPreview";
 import { PhoneLayout, phoneMountPolicy } from "./phone/PhoneLayout";
 import { SoloView } from "./SoloView";
 import { Taskbar } from "./Taskbar";
-import { TourCard, TourRing } from "./TourCard";
+import { TourCard, TourRing, isMotionWelcome } from "./TourCard";
 import type { ChromeTargets, PageTargets } from "./TourCard";
 import type { WindowControl } from "./TitleBar";
 import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
@@ -144,29 +151,35 @@ import { agentCardRows } from "./tray/AgentCard";
 import { BubbleLayer } from "./tray/BubbleLayer";
 import { AvatarFlight } from "./AvatarFlight";
 import { FLOATING_CHARACTER_SELECTOR } from "./FloatingEntries";
+import type { FloatingAvatarVisit } from "./FloatingEntries";
+import { IMBUE_CHARACTER_DESIGN_ID } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 import { personCardRows } from "./tray/PersonCard";
 import { CARD_WIDTH_PX } from "./tray/TrayCard";
 import type { OpenCard } from "./tray/TrayCard";
 import type { ViewingChipAttrs } from "./tray/ViewingChip";
 
+/** A thing of the shell's own chrome that has rows of its own, which lead the menu a right-click or a long press
+ *  on it opens. */
+type MenuSubject =
+  | { readonly kind: "entry"; readonly windowId: string }
+  | { readonly kind: "shortcut"; readonly shortcut: DesktopShortcut }
+  | { readonly kind: "app-shortcut"; readonly app: string; readonly launch: string }
+  /** The bare backdrop's menu (the multiplayer spec, section 8.2). */
+  | { readonly kind: "backdrop" }
+  /** A desktop thumbnail's menu in the overview. */
+  | { readonly kind: "overview-desktop"; readonly desktopId: string }
+  | { readonly kind: "tray-agent" }
+  /** The tray's resource gauge, whose settings are the owner's alone. */
+  | { readonly kind: "resource-gauge" };
+
 /** Which menu is open and what it was opened for. Where it sits, and everything about taking it
- *  down, belongs to the menu component itself. */
+ *  down, belongs to the menu component itself. A subject's menu reads the subject's own rows afresh on every
+ *  render, and follows them with ``trailingRows``. */
 type OpenMenu =
   | { readonly kind: "window"; readonly windowId: string }
   | { readonly kind: "size"; readonly windowId: string }
-  | { readonly kind: "entry"; readonly windowId: string; readonly referenceRows: readonly MenuRow[] }
-  | { readonly kind: "shortcut"; readonly shortcut: DesktopShortcut; readonly referenceRows: readonly MenuRow[] }
-  | {
-      readonly kind: "app-shortcut";
-      readonly app: string;
-      readonly launch: string;
-      readonly referenceRows: readonly MenuRow[];
-    }
-  /** The bare backdrop's menu (the multiplayer spec, section 8.2). */
-  | { readonly kind: "backdrop"; readonly referenceRows: readonly MenuRow[] }
-  /** A desktop thumbnail's menu in the overview. */
-  | { readonly kind: "overview-desktop"; readonly desktopId: string; readonly referenceRows: readonly MenuRow[] }
-  | { readonly kind: "element"; readonly rows: readonly MenuRow[] }
+  | (MenuSubject & { readonly trailingRows: readonly ContextMenuRow[] })
+  | { readonly kind: "element"; readonly rows: readonly ContextMenuRow[] }
   /** A tray entry's card, opened by resting the pointer on the entry (the multiplayer spec, sections 6.3 and 6.4). */
   | { readonly kind: "tray-card"; readonly card: OpenCard };
 
@@ -184,17 +197,20 @@ function shellReferenceScope(store: DesktopStore, target: Element): ReferenceSco
 
 /** The reference rows a right-click menu of the shell's own ends with (element-reference-menu plan section
  *  4.4): none for a menu opened without a right-click (a long press with nothing under it). */
-function referenceRowsFor(store: DesktopStore, target: Element | null, x: number, y: number): MenuRow[] {
+function referenceRowsFor(store: DesktopStore, target: Element | null, x: number, y: number): ContextMenuRow[] {
   if (target === null) return [];
   const click = { clientX: x, clientY: y, pageX: x + window.scrollX, pageY: y + window.scrollY };
   const reference = describeElement(target, click, shellReferenceScope(store, target));
   return elementReferenceRows(reference, (text) => void store.draftText(text), true);
 }
 
-/** ``rows`` followed by the reference rows after a divider, or ``rows`` alone when there are none. */
-function withReferenceRows(rows: MenuRow[] | null, referenceRows: readonly MenuRow[]): MenuRow[] | null {
-  if (rows === null || referenceRows.length === 0) return rows;
-  return [...rows, { kind: "divider" }, ...referenceRows];
+/** ``rows`` followed by ``trailingRows`` after a divider, or ``rows`` alone when there are none. */
+function withTrailingRows(
+  rows: ContextMenuRow[] | null,
+  trailingRows: readonly ContextMenuRow[],
+): ContextMenuRow[] | null {
+  if (rows === null || trailingRows.length === 0) return rows;
+  return [...rows, { kind: "divider" }, ...trailingRows];
 }
 
 /** What a shortcut does in each mode, as its menu's "Default" submenu lists them. */
@@ -243,12 +259,22 @@ export interface AppAttrs {
   readonly gestures: GestureSource;
   /** The show-around tour: what it shows, and the row that runs it. */
   readonly tour: TourController;
+  /** The avatar's visit to a window that comes on screen by itself. */
+  readonly visit: AvatarVisit;
   /** Told whether any page the shell frames says an agent is working in it (``shell:agent-working``). */
   readonly notePagesAgentWorking: (isWorking: boolean) => void;
   /** The shell document's host and protocol, which every page URL derives from. */
   readonly host: string;
   readonly protocol: string;
 }
+
+/** What a drawing shows of the avatar's visit: the avatar and its bubble, and the window coming on screen. */
+interface VisitDrawing {
+  readonly avatar: FloatingAvatarVisit | null;
+  readonly window: { readonly windowId: string; readonly arrival: WindowArrival } | null;
+}
+
+const NO_VISIT_DRAWING: VisitDrawing = { avatar: null, window: null };
 
 /** Whether the browser runs on an Apple platform. */
 function isApplePlatform(): boolean {
@@ -315,6 +341,9 @@ export function App(): m.Component<AppAttrs> {
   let uninstallContextMenu: (() => void) | null = null;
   let store: DesktopStore | null = null;
   let tour: TourController | null = null;
+  let visit: AvatarVisit | null = null;
+  /** The visit as the last drawing showed it, which the pages follow. */
+  let drawnVisit: VisitFrame | null = null;
 
   // The one menu the desktop ever has open. Which menu it is and what it was opened for is
   // ``openMenu``; opening, placing, dismissing and closing are the component's, and its
@@ -508,6 +537,7 @@ export function App(): m.Component<AppAttrs> {
         if (current.isPhoneLayout() || current.getSoloWindowId() !== null) return;
         attrs.tour.start("checklist");
       },
+      windowArrivalOf: (windowId) => (drawnVisit?.windowId === windowId ? drawnVisit.window : null),
       noteTourTarget: (windowId, target, box) => {
         const known = pageTourTarget;
         if (known !== null && known.windowId === windowId && known.target === target && isSameBox(known.box, box)) {
@@ -531,6 +561,11 @@ export function App(): m.Component<AppAttrs> {
    */
   function flyAvatarFrom(from: PageBox): boolean {
     if (avatarFlight !== null) return false;
+    // The flight lands where the avatar floats at home, which a visit draws elsewhere or mid-spin.
+    if (visit?.isActive() === true) {
+      visit.interrupt();
+      m.redraw.sync();
+    }
     const target = document.querySelector(FLOATING_CHARACTER_SELECTOR)?.getBoundingClientRect();
     if (target === undefined || target.width <= 0 || target.height <= 0) return false;
     const isOnScreen =
@@ -551,6 +586,62 @@ export function App(): m.Component<AppAttrs> {
       m.redraw();
     }, AVATAR_FLIGHT_MS);
     return true;
+  }
+
+  /** What could be in the way of the visit to ``windowId`` as the desktop is drawn now. */
+  function visitConditionsOf(
+    current: DesktopStore,
+    currentTour: TourController,
+    windowId: string,
+    entries: readonly TaskbarEntry[],
+    placements: readonly Placement[],
+  ): VisitConditions {
+    const isWindowShown =
+      !current.isOverviewOpen() &&
+      current.viewedDesktop() === null &&
+      placements.some((placement) => placement.window_id === windowId && isPlacementShown(placement));
+    const avatarRect = avatarVisitRect(current.windowRect(windowId), current.getMetrics().floatingEntrySize);
+    return {
+      isWindowShown,
+      isMotionWelcome: isMotionWelcome(),
+      isDocumentVisible: document.visibilityState === "visible",
+      isAvatarFloatingCharacter:
+        entries.some((entry) => entry.look?.style === "avatar") &&
+        current.getState().avatar.design === IMBUE_CHARACTER_DESIGN_ID,
+      isAvatarHeld: isAvatarHeldByPages,
+      isAvatarFlying: avatarFlight !== null,
+      isTourShowing: currentTour.getState().phase !== "idle",
+      isGestureUnderWay: current.getGesture() !== null,
+      doesVisitFit: doesAvatarVisitFit(avatarRect, current.getBackdropSize()),
+    };
+  }
+
+  /** Move the avatar's visit on as the desktop is drawn (``AvatarVisit.check``), and say what this drawing shows of
+   *  it, which the pages follow once it is drawn. */
+  function drawVisit(
+    current: DesktopStore,
+    currentVisit: AvatarVisit,
+    currentTour: TourController,
+    entries: readonly TaskbarEntry[],
+    placements: readonly Placement[],
+  ): VisitDrawing {
+    const before = currentVisit.frame();
+    if (before !== null) {
+      currentVisit.check(visitBlocker(visitConditionsOf(current, currentTour, before.windowId, entries, placements)));
+    }
+    const frame = currentVisit.frame();
+    drawnVisit = frame;
+    if (frame === null) return NO_VISIT_DRAWING;
+    const avatarRect = frame.isAvatarAway
+      ? avatarVisitRect(current.windowRect(frame.windowId), current.getMetrics().floatingEntrySize)
+      : null;
+    return {
+      avatar:
+        avatarRect === null && frame.spin === null
+          ? null
+          : { rect: avatarRect, spin: frame.spin, lines: CHECKLIST_VISIT_LINES, line: frame.line },
+      window: frame.window === null ? null : { windowId: frame.windowId, arrival: frame.window },
+    };
   }
 
   /** Which pages the layout mounts: the phone's shown page and the pages it keeps, else every page. */
@@ -652,14 +743,13 @@ export function App(): m.Component<AppAttrs> {
       const origin = backdropOrigin();
       return { x: press.x - (box.left - origin.left), y: press.y - (box.top - origin.top) };
     };
-    /** The pinned window of ``app`` on the active desktop, whose entry a floating-entry press names. */
-    const pinnedWindowIdOf = (app: string): string | null => pinnedWindowOf(current.getState(), app)?.id ?? null;
     return {
       thresholdPx: () => current.getMetrics().dragThreshold,
       isDraggable: (binding) => binding.kind !== "taskbar-entry",
       // Inert for the whole press: the pixels before the threshold are spent beside the handle, often
       // over a neighbouring page, and a move the root cannot see is a move the threshold never counts.
       onPressStart: (binding) => {
+        visit?.interrupt();
         const pressedWindowId =
           binding.kind === "window-move" || binding.kind === "window-resize" ? binding.windowId : null;
         // What the browser would have done with a press whose default the gesture source did not prevent.
@@ -754,28 +844,13 @@ export function App(): m.Component<AppAttrs> {
       },
       onLongPress: (binding, client) => {
         const anchor = anchorForPoint(client.x, client.y);
-        const referenceRows = (): MenuRow[] =>
-          referenceRowsFor(current, document.elementFromPoint(client.x, client.y), client.x, client.y);
-        switch (binding.kind) {
-          case "window-move":
-          case "window-resize":
-            openMenuAt({ kind: "window", windowId: binding.windowId }, anchor);
-            break;
-          case "shortcut": {
-            const desktop = activeDesktop(current.getState());
-            const shortcut = desktop === null ? undefined : findShortcut(desktop, binding.app, binding.launch);
-            if (shortcut !== undefined) {
-              openMenuAt({ kind: "shortcut", shortcut, referenceRows: referenceRows() }, anchor);
-            }
-            break;
-          }
-          case "taskbar-entry":
-            openMenuAt({ kind: "entry", windowId: binding.windowId, referenceRows: referenceRows() }, anchor);
-            break;
-          case "floating-entry": {
-            const windowId = pinnedWindowIdOf(binding.app);
-            if (windowId !== null) openMenuAt({ kind: "entry", windowId, referenceRows: referenceRows() }, anchor);
-            break;
+        if (binding.kind === "window-move" || binding.kind === "window-resize") {
+          openMenuAt({ kind: "window", windowId: binding.windowId }, anchor);
+        } else {
+          const subject = menuSubjectOfBinding(current, binding);
+          if (subject !== null) {
+            const target = document.elementFromPoint(client.x, client.y);
+            openMenuAt({ ...subject, trailingRows: referenceRowsFor(current, target, client.x, client.y) }, anchor);
           }
         }
         m.redraw();
@@ -852,7 +927,7 @@ export function App(): m.Component<AppAttrs> {
     };
   }
 
-  function rowsOfEntryMenu(current: DesktopStore, windowId: string): MenuRow[] | null {
+  function rowsOfEntryMenu(current: DesktopStore, windowId: string): ContextMenuRow[] | null {
     const state = current.getState();
     const window = activeDesktop(state)?.windows.find((candidate) => candidate.id === windowId);
     if (window === undefined) return null;
@@ -883,17 +958,17 @@ export function App(): m.Component<AppAttrs> {
     });
   }
 
-  function rowsOfShortcutMenu(current: DesktopStore, opened: DesktopShortcut): MenuRow[] | null {
+  function rowsOfShortcutMenu(current: DesktopStore, opened: DesktopShortcut): ContextMenuRow[] | null {
     const state = current.getState();
     const desktop = activeDesktop(state);
     if (desktop === null) return null;
     // The record as it is now (its mode may have flipped elsewhere), and nothing once it is removed.
-    const shortcut = findShortcut(desktop, opened.target.app, opened.target.launch);
+    const shortcut = findShortcut(state, desktop, opened.target.app, opened.target.launch);
     if (shortcut === undefined) return null;
     const app = appByName(state, shortcut.target.app);
     const launchPath = app === undefined ? null : launchPathOf(app, shortcut.target.launch);
     const recent = app === undefined ? null : mostRecentlyFocusedWindowOfApp(state.layout, desktop, app.name);
-    const rows: MenuRow[] = [
+    const rows: ContextMenuRow[] = [
       { kind: "action", key: "open", label: "Open", onSelect: () => void current.runShortcut(shortcut) },
     ];
     if (app !== undefined && shortcut.mode === "focus" && launchPath !== null) {
@@ -923,12 +998,12 @@ export function App(): m.Component<AppAttrs> {
         value: SHORTCUT_MODE_LABELS[shortcut.mode],
         rows: () =>
           SHORTCUT_MODES.map((mode) => ({
-            kind: "action" as const,
+            kind: "check" as const,
             key: `default-mode-${mode}`,
             label: SHORTCUT_MODE_LABELS[mode],
-            trailing: shortcut.mode === mode ? m.trust(icon("check", { size: 16 })) : null,
-            onSelect: () => {
-              if (shortcut.mode !== mode) void current.setShortcut(desktop.id, { ...shortcut, mode });
+            isChecked: shortcut.mode === mode,
+            onToggle: () => {
+              if (shortcut.mode !== mode) void current.setShortcut({ ...shortcut, mode });
             },
           })),
       },
@@ -938,7 +1013,7 @@ export function App(): m.Component<AppAttrs> {
     return rows;
   }
 
-  function removeFromDesktopRow(current: DesktopStore, app: string, launch: string): MenuRow {
+  function removeFromDesktopRow(current: DesktopStore, app: string, launch: string): ContextMenuRow {
     return {
       kind: "action",
       key: "remove-from-desktop",
@@ -947,17 +1022,18 @@ export function App(): m.Component<AppAttrs> {
     };
   }
 
-  /** Add one of the app's own shortcuts (``appShortcutsOf``) to the desktop on screen, or take it off when it is
-   *  there: the one of ``launch``, or the app's first with none named; null with no desktop, no such app, or no such
-   *  shortcut the app may have. */
-  function desktopShortcutRow(current: DesktopStore, appName: string, launch: string | null): MenuRow | null {
+  /** Add one of the app's own shortcuts (``appShortcutsOf``) to the shortcuts the desktop on screen shows, or take
+   *  it off when it is there: the one of ``launch``, or the app's first with none named; null with no desktop, no such
+   *  app, or no such shortcut the app may have. On one of the viewer's own desktops those are the viewer's own
+   *  shortcuts, the same on every desktop of theirs; while viewing somebody else's, either row is refused. */
+  function desktopShortcutRow(current: DesktopStore, appName: string, launch: string | null): ContextMenuRow | null {
     const state = current.getState();
     const desktop = activeDesktop(state);
     const app = appByName(state, appName);
     const shortcuts = app === undefined ? [] : appShortcutsOf(app);
     const own = launch === null ? shortcuts[0] : shortcuts.find((shortcut) => shortcut.launch === launch);
     if (desktop === null || own === undefined) return null;
-    if (findShortcut(desktop, appName, own.launch) !== undefined) {
+    if (findShortcut(state, desktop, appName, own.launch) !== undefined) {
       return removeFromDesktopRow(current, appName, own.launch);
     }
     return {
@@ -968,7 +1044,7 @@ export function App(): m.Component<AppAttrs> {
     };
   }
 
-  function rowsOfAppShortcutMenu(current: DesktopStore, appName: string, launch: string): MenuRow[] | null {
+  function rowsOfAppShortcutMenu(current: DesktopStore, appName: string, launch: string): ContextMenuRow[] | null {
     const row = desktopShortcutRow(current, appName, launch);
     return row === null ? null : [row];
   }
@@ -981,7 +1057,7 @@ export function App(): m.Component<AppAttrs> {
    *  theme, and the keyboard shortcuts. While viewing somebody else's desktop (section 8.3) only the new desktop and
    *  the shortcuts stay: the overview button is hidden too, and the wallpaper and the theme are the viewed desktop's,
    *  not the viewer's to change, while the shortcuts are the viewer's own wherever they are. */
-  function rowsOfBackdropMenu(current: DesktopStore): MenuRow[] {
+  function rowsOfBackdropMenu(current: DesktopStore): ContextMenuRow[] {
     const active = current.getState().activeDesktopId;
     const isViewing = current.viewedDesktop() !== null;
     return [
@@ -1030,9 +1106,9 @@ export function App(): m.Component<AppAttrs> {
 
   /** A thumbnail's menu in the overview: a rename for the viewer's own desktops, and the deletion, confirmed in
    *  place over the thumbnail. */
-  function rowsOfOverviewDesktopMenu(current: DesktopStore, desktopId: string): MenuRow[] {
+  function rowsOfOverviewDesktopMenu(current: DesktopStore, desktopId: string): ContextMenuRow[] {
     const isOwn = current.ownDesktops().some((desktop) => desktop.id === desktopId);
-    const rows: MenuRow[] = isOwn
+    const rows: ContextMenuRow[] = isOwn
       ? [
           {
             kind: "action",
@@ -1055,6 +1131,28 @@ export function App(): m.Component<AppAttrs> {
     return rows;
   }
 
+  /** A subject's own rows, or null when it has none for the viewer. */
+  function rowsOfSubject(current: DesktopStore, subject: MenuSubject): ContextMenuRow[] | null {
+    switch (subject.kind) {
+      case "entry":
+        return rowsOfEntryMenu(current, subject.windowId);
+      case "shortcut":
+        return rowsOfShortcutMenu(current, subject.shortcut);
+      case "app-shortcut":
+        return rowsOfAppShortcutMenu(current, subject.app, subject.launch);
+      case "backdrop":
+        return rowsOfBackdropMenu(current);
+      case "overview-desktop":
+        return rowsOfOverviewDesktopMenu(current, subject.desktopId);
+      case "tray-agent":
+        return trayAgentMenuRows(current);
+      case "resource-gauge": {
+        const rows = resourceGaugeSettingsRows("resource-gauge-settings", "Resource gauge settings...");
+        return rows.length === 0 ? null : rows;
+      }
+    }
+  }
+
   /** The rows of whichever menu is open, or null once what it was opened for has gone. */
   function rowsOfOpenMenu(current: DesktopStore, open: OpenMenu): MenuRow[] | null {
     switch (open.kind) {
@@ -1062,20 +1160,63 @@ export function App(): m.Component<AppAttrs> {
         return rowsOfWindowMenu(current, open.windowId);
       case "size":
         return rowsOfSizeMenu(current, open.windowId);
-      case "entry":
-        return withReferenceRows(rowsOfEntryMenu(current, open.windowId), open.referenceRows);
-      case "shortcut":
-        return withReferenceRows(rowsOfShortcutMenu(current, open.shortcut), open.referenceRows);
-      case "app-shortcut":
-        return withReferenceRows(rowsOfAppShortcutMenu(current, open.app, open.launch), open.referenceRows);
-      case "backdrop":
-        return withReferenceRows(rowsOfBackdropMenu(current), open.referenceRows);
-      case "overview-desktop":
-        return withReferenceRows(rowsOfOverviewDesktopMenu(current, open.desktopId), open.referenceRows);
       case "element":
-        return [...open.rows];
+        return menuRowsOfContextMenu(open.rows, () => menu.close());
       case "tray-card":
         return trayCardRows(current, open.card, new Date());
+      default: {
+        const rows = withTrailingRows(rowsOfSubject(current, open), open.trailingRows);
+        return rows === null ? null : menuRowsOfContextMenu(rows, () => menu.close());
+      }
+    }
+  }
+
+  /** The subject a right-click on ``element`` is about, or null for one on chrome with no rows of its own. A
+   *  subject with no rows for the viewer (a shortcut taken off the desktop, another's resource gauge) is none. */
+  function menuSubjectOf(current: DesktopStore, element: Element): MenuSubject | null {
+    const subject = menuSubjectAt(current, element);
+    return subject !== null && rowsOfSubject(current, subject) !== null ? subject : null;
+  }
+
+  function menuSubjectAt(current: DesktopStore, element: Element): MenuSubject | null {
+    // The bare backdrop alone: the grid covers it whole, and a right-click on a shortcut in it is the shortcut's.
+    if (element.hasAttribute(SHORTCUT_GRID_ATTRIBUTE)) return { kind: "backdrop" };
+    if (element.closest("[data-tray-agent]") !== null) return { kind: "tray-agent" };
+    if (element.closest("[data-resource-gauge]") !== null) return { kind: "resource-gauge" };
+    const desktopId = element.closest("[data-overview-desktop]")?.getAttribute("data-overview-desktop");
+    if (desktopId) return { kind: "overview-desktop", desktopId };
+    // A launcher row that opens an app, not one that hands the typed text to it (which carries `data-launch` too).
+    const launchRow = element.closest("[data-launcher-overlay] [data-launch]");
+    const launchKey = launchRow?.getAttribute("data-launch") ?? "";
+    const separator = launchKey.indexOf(":");
+    if (separator > 0) {
+      const app = launchKey.substring(0, separator);
+      const launch = launchKey.substring(separator + 1);
+      if (launchRow?.getAttribute("data-launcher-row") === launchRowKey("launch", app, launch)) {
+        return { kind: "app-shortcut", app, launch };
+      }
+    }
+    return menuSubjectOfBinding(current, bindingForTarget(element));
+  }
+
+  /** The subject of an entry's or a shortcut's menu, from the press that names it; null for any other press, and
+   *  for a floating entry with no pinned window or a shortcut no longer on the desktop. */
+  function menuSubjectOfBinding(current: DesktopStore, binding: GestureBinding | null): MenuSubject | null {
+    switch (binding?.kind) {
+      case "taskbar-entry":
+        return { kind: "entry", windowId: binding.windowId };
+      case "floating-entry": {
+        const window = pinnedWindowOf(current.getState(), binding.app);
+        return window === null ? null : { kind: "entry", windowId: window.id };
+      }
+      case "shortcut": {
+        const state = current.getState();
+        const desktop = activeDesktop(state);
+        const shortcut = desktop === null ? undefined : findShortcut(state, desktop, binding.app, binding.launch);
+        return shortcut === undefined ? null : { kind: "shortcut", shortcut };
+      }
+      default:
+        return null;
     }
   }
 
@@ -1114,7 +1255,7 @@ export function App(): m.Component<AppAttrs> {
   }
 
   /** The tray agent entry's right-click menu: the card's actions, the way the floating creature offers its own. */
-  function trayAgentMenuRows(current: DesktopStore): MenuRow[] {
+  function trayAgentMenuRows(current: DesktopStore): ContextMenuRow[] {
     return [
       { kind: "action", key: "change-avatar", label: "Change avatar...", onSelect: () => openAvatarChooser(current) },
       { kind: "action", key: "float", label: "Float", onSelect: () => floatAvatar(current) },
@@ -1226,12 +1367,6 @@ export function App(): m.Component<AppAttrs> {
       onEndRename: () => current.setOverviewRenamingId(null),
       onRename: (desktopId, name) => void current.renameDesktop(desktopId, name),
       onReorder: (desktopIds) => void current.reorderDesktops(desktopIds),
-      onDesktopContextMenu: (desktopId, x, y, target) => {
-        openMenuAt(
-          { kind: "overview-desktop", desktopId, referenceRows: referenceRowsFor(current, target, x, y) },
-          anchorForPoint(x, y),
-        );
-      },
       onConfirmDelete: (desktopId) => {
         current.setOverviewDeletingId(null);
         void current.deleteDesktop(desktopId);
@@ -1421,7 +1556,7 @@ export function App(): m.Component<AppAttrs> {
   }
 
   /** The row that opens the gauge's settings, for the owner once the gauge has arrived; no row otherwise. */
-  function resourceGaugeSettingsRows(key: string, label: string): MenuRow[] {
+  function resourceGaugeSettingsRows(key: string, label: string): ContextMenuRow[] {
     if (!isViewerOwner() || currentResourceGauge() === null) return [];
     return [
       {
@@ -1681,8 +1816,16 @@ export function App(): m.Component<AppAttrs> {
       // A link of the shell's own chrome opens where a forwarded popup would.
       openLink: (anchor) => void current.openLink(anchor.href, window.location.host, SHELL_APP_NAME),
       scope: (target) => shellReferenceScope(current, target.element),
-      open: (rows, point) => {
-        openMenuAt({ kind: "element", rows }, anchorForPoint(point.x, point.y));
+      hasNativeMenu: () => current.getDrawsContextMenus(),
+      extraRows: (target) => {
+        const subject = menuSubjectAt(current, target.element);
+        return subject === null ? [] : (rowsOfSubject(current, subject) ?? []);
+      },
+      // A subject's menu reads the subject's rows afresh as it renders, so it takes the rows after them alone.
+      open: (rows, point, target, followingRows) => {
+        const subject = menuSubjectOf(current, target.element);
+        const anchor = anchorForPoint(point.x, point.y);
+        openMenuAt(subject === null ? { kind: "element", rows } : { ...subject, trailingRows: followingRows }, anchor);
         m.redraw();
       },
     });
@@ -1745,9 +1888,12 @@ export function App(): m.Component<AppAttrs> {
       const current = vnode.attrs.store;
       store = current;
       tour = vnode.attrs.tour;
+      visit = vnode.attrs.visit;
       const state = current.getState();
       const soloWindowId = current.getSoloWindowId();
       if (soloWindowId !== null) {
+        vnode.attrs.visit.check("window-not-shown");
+        drawnVisit = null;
         // A pulled-out window's own desktop window: that one window edge to edge, and the banners above it.
         return m("div", { class: "app-layout flex h-svh flex-col overflow-clip bg-surface" }, [
           m(UpdateStalenessBanner),
@@ -1771,6 +1917,8 @@ export function App(): m.Component<AppAttrs> {
         ]);
       }
       if (current.isPhoneLayout()) {
+        vnode.attrs.visit.check("window-not-shown");
+        drawnVisit = null;
         return m(PhoneLayout, {
           store: current,
           onPagesHostCreated: (host) => {
@@ -1782,16 +1930,16 @@ export function App(): m.Component<AppAttrs> {
       }
       const desktop: Desktop | null = activeDesktop(state);
       const placements = activePlacements(state);
+      const shownFloatingEntries = floatingEntries(state);
+      const visitDrawing = drawVisit(current, vnode.attrs.visit, vnode.attrs.tour, shownFloatingEntries, placements);
       const focused = activeFocusedWindowId(state);
       const isLauncherOpen = current.isLauncherOpen();
       const launcher = launcherMenu(current);
-      // A pinned entry answers the same way in the bar and afloat.
-      const onEntryClick = (windowId: string): void => current.toggleTaskbarEntry(windowId);
-      const onEntryContextMenu = (windowId: string, x: number, y: number, target: Element): void => {
-        openMenuAt(
-          { kind: "entry", windowId, referenceRows: referenceRowsFor(current, target, x, y) },
-          anchorForPoint(x, y),
-        );
+      // A pinned entry answers the same way in the bar and afloat. A press from the keyboard has no press start,
+      // so the click itself ends the avatar's visit.
+      const onEntryClick = (windowId: string): void => {
+        vnode.attrs.visit.interrupt();
+        current.toggleTaskbarEntry(windowId);
       };
       const menuRows = openMenu === null ? null : rowsOfOpenMenu(current, openMenu);
       const roster = getRoster();
@@ -1841,6 +1989,10 @@ export function App(): m.Component<AppAttrs> {
                 backdropArea.addEventListener("transitionrun", onWindowTravelStart);
                 backdropArea.addEventListener("transitionend", onWindowTravelEnd);
                 backdropArea.addEventListener("transitioncancel", onWindowTravelEnd);
+                // A window sliding into place as it comes on screen travels the same way.
+                backdropArea.addEventListener("animationstart", onWindowTravelStart);
+                backdropArea.addEventListener("animationend", onWindowTravelEnd);
+                backdropArea.addEventListener("animationcancel", onWindowTravelEnd);
               },
               // The phone layout takes this area away: a watch left on it would read an element off the page.
               onremove: (removed: m.VnodeDOM) => {
@@ -1860,34 +2012,23 @@ export function App(): m.Component<AppAttrs> {
                     focusedWindowId: focused,
                     selectedShortcutKey,
                     openMenuWindowId: openMenu?.kind === "window" ? openMenu.windowId : null,
-                    floatingEntries: floatingEntries(state),
+                    floatingEntries: shownFloatingEntries,
                     isAvatarHeld: isAvatarHeldByPages || avatarFlight !== null,
                     avatarLandingCount,
+                    avatarVisit: visitDrawing.avatar,
+                    windowArrival: visitDrawing.window,
                     openEntryMenuWindowId: openMenu?.kind === "entry" ? openMenu.windowId : null,
                     sizeMenuTrigger,
                     onEntryClick,
-                    onEntryContextMenu,
                     isOverlayOpen: isShieldingOverlayOpen(),
                     isAppShareOffered: current.getIsEmbedderPresent() && isViewerOwner(),
                     onSelectShortcut: (key) => {
                       selectedShortcutKey = key;
                     },
-                    onRunShortcut: (shortcut) => void current.runShortcut(shortcut),
-                    onShortcutContextMenu: (shortcut, point, target) => {
-                      openMenuAt(
-                        {
-                          kind: "shortcut",
-                          shortcut,
-                          referenceRows: referenceRowsFor(current, target, point.x, point.y),
-                        },
-                        anchorForPoint(point.x, point.y),
-                      );
-                    },
-                    onBackdropContextMenu: (point, target) => {
-                      openMenuAt(
-                        { kind: "backdrop", referenceRows: referenceRowsFor(current, target, point.x, point.y) },
-                        anchorForPoint(point.x, point.y),
-                      );
+                    onRunShortcut: (shortcut) => {
+                      // A run from the keyboard has no press start, so the run itself ends the avatar's visit.
+                      vnode.attrs.visit.interrupt();
+                      void current.runShortcut(shortcut);
                     },
                     overview: overviewTiling === null ? null : overviewAttrs(current, desktop, overviewTiling),
                     letterbox: letterboxAttrs(current, viewing),
@@ -1903,12 +2044,6 @@ export function App(): m.Component<AppAttrs> {
                     onRun: (row) => runLauncherRow(current, row),
                     onHighlight: (index) => {
                       launcherHighlight = index;
-                    },
-                    onAppShortcutContextMenu: (app, launch, x, y, target) => {
-                      openMenuAt(
-                        { kind: "app-shortcut", app, launch, referenceRows: referenceRowsFor(current, target, x, y) },
-                        anchorForPoint(x, y),
-                      );
                     },
                   })
                 : null,
@@ -1968,25 +2103,18 @@ export function App(): m.Component<AppAttrs> {
                 closeTrayCard();
                 void current.openAgentChat();
               },
-              onAgentContextMenu: (x, y) => {
-                openMenuAt({ kind: "element", rows: trayAgentMenuRows(current) }, anchorForPoint(x, y));
-              },
+              onAgentContextMenu: closeTrayCard,
               personCardTrigger: (entry) => trayCardTrigger({ kind: "person", key: entry.key }),
               agentCardTrigger: trayCardTrigger({ kind: "agent" }),
               resourceGauge: {
                 view: currentResourceGauge(),
                 isStale: isResourceGaugeStale(now.getTime()),
                 onOpen: (resource) => openSystemMonitorOn(current, resource),
-                onContextMenu: (x, y) => {
-                  const rows = resourceGaugeSettingsRows("resource-gauge-settings", "Resource gauge settings...");
-                  if (rows.length === 0) return;
-                  openMenuAt({ kind: "element", rows }, anchorForPoint(x, y));
-                },
+                onContextMenu: closeTrayCard,
                 cardTrigger: trayCardTrigger({ kind: "resources" }),
               },
             },
             onEntryClick,
-            onEntryContextMenu,
           }),
           m(BubbleLayer, {
             bubbles: current.getBubbles(),

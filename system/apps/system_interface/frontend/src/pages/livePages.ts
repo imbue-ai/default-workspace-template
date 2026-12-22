@@ -97,6 +97,7 @@ import type { PixelRect } from "../geometry/frames";
 import { isPageCovered } from "../geometry/occlusion";
 import type { FrontWindow } from "../geometry/occlusion";
 import { OVERVIEW_PAGE_Z_INDEX, windowPageZIndex } from "../geometry/stacking";
+import type { WindowArrival } from "../model/avatarVisit";
 import { pageActivityOf } from "../model/onboardingActivity";
 import { windowPageUrl } from "../model/pageUrl";
 import { workspaceColorFor } from "../model/themes";
@@ -173,6 +174,9 @@ export const WATCHER_RAISE_HOLD_TICKS = 3;
 /** How many watcher ticks after the shell answers a show of its own (``leaveKeyboardWhileShowing``) a layout that
  *  puts the shown window in front is still taken for that show. */
 export const OWN_SHOW_SETTLE_TICKS = 50;
+
+/** On a page's box while its window comes on screen by itself: ``held`` or ``sliding`` (style.css). */
+const PAGE_ARRIVAL_ATTRIBUTE = "data-page-arrival";
 
 // A parked page is moved far out of the viewport, where browsers stop rendering a cross-origin frame, and made
 // invisible, which keeps it out of clicks, focus, find-in-page and the accessibility tree. Unlike ``display: none``,
@@ -297,6 +301,9 @@ export interface LivePagesOptions {
   ) => void;
   /** Starts the show-around tour from its first card (``shell:start-tour``). */
   readonly startTour: () => void;
+  /** How the window is coming on screen, as its chrome was last drawn: its page is held unseen or fades in with it.
+   *  Null for a window simply drawn. */
+  readonly windowArrivalOf: (windowId: string) => WindowArrival | null;
   /** Told where the page of window ``windowId`` says its control ``target`` is (``shell:tour-target``), in the page's
    *  own viewport, or that it shows none (null). */
   readonly noteTourTarget: (windowId: string, target: ShellTourTarget, box: PageBox | null) => void;
@@ -1285,6 +1292,7 @@ export class LivePagesLayer implements PageDriver {
   /** Lay a page over an overview tile's box: at the size its window renders at (the box over the scale), scaled
    *  down from the box's top-left corner to fill it, inert, above the overview's scrim. */
   private showScaled(page: LivePage, box: HostRect, scale: number): void {
+    this.markArrival(page, null);
     const style = page.wrapper.style;
     style.left = `${box.left}px`;
     style.top = `${box.top}px`;
@@ -1303,6 +1311,7 @@ export class LivePagesLayer implements PageDriver {
 
   private show(page: LivePage, box: HostRect, stackIndex: number, isInteractive: boolean, isCovered: boolean): void {
     this.position(page, box);
+    this.markArrival(page, this.options.windowArrivalOf(page.windowId));
     const style = page.wrapper.style;
     style.zIndex = windowPageZIndex(stackIndex);
     style.pointerEvents = isInteractive ? "auto" : "none";
@@ -1313,7 +1322,15 @@ export class LivePagesLayer implements PageDriver {
     this.syncVisibility(page, true);
   }
 
+  /** Mark the page's box as its window comes on screen (style.css), in the same pass as its chrome is drawn, so the
+   *  two fade in together. */
+  private markArrival(page: LivePage, arrival: WindowArrival | null): void {
+    if (arrival === null) page.wrapper.removeAttribute(PAGE_ARRIVAL_ATTRIBUTE);
+    else page.wrapper.setAttribute(PAGE_ARRIVAL_ATTRIBUTE, arrival);
+  }
+
   private hide(page: LivePage): void {
+    this.markArrival(page, null);
     page.isHidden = true;
     page.isCovered = false;
     this.updateParking(page);
@@ -1366,6 +1383,7 @@ export class LivePagesLayer implements PageDriver {
       declinesProviderRelay: this.store.getDeclinesProviderRelay(),
       // Only a page whose frame the shell hands the microphone may have it from the embedder.
       grantsMicrophoneOnRequest: page.isMicrophoneHandedOn && this.store.getGrantsMicrophoneOnRequest(),
+      drawsContextMenus: this.store.getDrawsContextMenus(),
       isViewing,
       shellId: this.shellId,
     });

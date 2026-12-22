@@ -6,9 +6,16 @@ being signed in and the timezone from the user's own zone, both from the session
 the timezone, when the session named none) from the region the connector created the sandbox in
 (``AUTH_SANDBOX_REGION``). A pooled sandbox is created before anyone claims it, so nothing about the user can come
 in its environment.
+
+A sign-in in the owner's own browser opens no browser here. It runs under the same environment with two things
+more: the stand-in for ``xdg-open`` first on ``PATH``, and the file that stand-in writes the address to. What such a
+sign-in hands latchkey for the authorization request's ``state`` comes in the sandbox's create environment
+(``AUTH_SANDBOX_CALLBACK_PAYLOAD``), and names a web client, never a user.
 """
 
 import hashlib
+import os
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
@@ -18,11 +25,15 @@ from imbue.imbue_common.pure import pure
 from imbue.mngr_latchkey.encryption_key import LATCHKEY_ENCRYPTION_KEY_ENV_VAR
 from pydantic import Field, SecretStr
 
+from auth_sandbox.errors import ServiceConfigurationError
 from auth_sandbox.primitives import (
+    AUTHORIZATION_URL_FILE_ENV_VAR,
+    CALLBACK_PAYLOAD_ENV_VAR,
     DISPLAY_ENV_VAR,
     LATCHKEY_DIRECTORY_ENV_VAR,
     LATCHKEY_DISABLE_COUNTING_ENV_VAR,
     LATCHKEY_GATEWAY_ENV_VAR,
+    PATH_ENV_VAR,
     PULSE_SERVER_ENV_VAR,
     REGION_ENV_VAR,
     SCREEN_DISPLAY,
@@ -68,6 +79,11 @@ _GEO_BY_REGION_PREFIX: Final[tuple[tuple[str, RegionGeo], ...]] = (
     ("in", RegionGeo(timezone="Asia/Kolkata", country="IN")),
 )
 DEFAULT_GEO: Final[RegionGeo] = RegionGeo(timezone="UTC", country="US")
+
+# The payload is taken as it is and never read here. Its alphabet holds no dot, which separates the parts of the
+# ``state`` it travels in, and nothing that would need quoting on a command line.
+MAX_CALLBACK_PAYLOAD_LENGTH: Final[int] = 1024
+_CALLBACK_PAYLOAD_PATTERN: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9_~-]+")
 
 # How many bytes of the session's seed's digest make the launcher's seed: a decimal integer that fits
 # whatever width the launcher parses a seed as, stable for the workspace's life.
@@ -154,3 +170,45 @@ def sign_in_environment(
         }
     )
     return environment
+
+
+@pure
+def callback_payload_from_environ(environ: Mapping[str, str]) -> str | None:
+    """What the connector created the sandbox with for sign-ins in the owner's own browser, or None for a sandbox
+    created with none, which offers no such sign-in.
+
+    Raises:
+        ServiceConfigurationError: when it is longer than a payload may be, or holds anything but the base64url
+            alphabet and ``~``.
+    """
+    payload = environ.get(CALLBACK_PAYLOAD_ENV_VAR, "")
+    if not payload:
+        return None
+    if (
+        len(payload) > MAX_CALLBACK_PAYLOAD_LENGTH
+        or _CALLBACK_PAYLOAD_PATTERN.fullmatch(payload) is None
+    ):
+        raise ServiceConfigurationError(
+            f"{CALLBACK_PAYLOAD_ENV_VAR} must be at most {MAX_CALLBACK_PAYLOAD_LENGTH} characters of the base64url"
+            " alphabet and '~'"
+        )
+    return payload
+
+
+@pure
+def own_browser_sign_in_environment(
+    environment: Mapping[str, str], shims_dir: Path, authorization_url_path: Path
+) -> dict[str, str]:
+    """The environment of a sign-in in the owner's own browser, on top of ``sign_in_environment``'s.
+
+    The directory of the stand-in for ``xdg-open`` goes first on ``PATH``, so the latchkey this program starts opens
+    the authorization address with it, and the stand-in is told where to leave the address. The display stays: latchkey
+    refuses a browser sign-in where it finds no graphical environment, though this one opens no window.
+    """
+    return {
+        **environment,
+        PATH_ENV_VAR: os.pathsep.join(
+            [str(shims_dir), environment.get(PATH_ENV_VAR, os.defpath)]
+        ),
+        AUTHORIZATION_URL_FILE_ENV_VAR: str(authorization_url_path),
+    }

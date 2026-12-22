@@ -1,6 +1,6 @@
 /**
  * The shell's WebSocket (desktop-interface contracts.md section 6), the one socket this window
- * holds. On connect the server sends ``apps_updated``, ``desktops_updated``, ``avatar_status``,
+ * holds. On connect the server sends ``apps_updated``, ``desktops_updated``, ``shortcuts_updated``, ``avatar_status``,
  * ``update_notice_changed``, ``presence_updated``, and ``roster_updated``; the window answers with its ``client_state``
  * (which client it is, on which desktop) and re-sends it on every switch, as a move of the client or, when
  * it only followed the client's stored desktop, as a following report that moves nothing; a pulled-out window's
@@ -27,6 +27,7 @@ import {
   parseEntries,
   parsePresentUsers,
   parseRoster,
+  parseShortcutsByPerson,
   parseUpdateNoticeChanged,
 } from "../model/records";
 import type {
@@ -38,6 +39,7 @@ import type {
   EntryPresentation,
   PresentUser,
   RosterParticipant,
+  ShortcutsByPerson,
   UpdateNoticeWire,
 } from "../model/records";
 import { parseThemeCatalog, type ThemeCatalog } from "../model/themes";
@@ -94,6 +96,8 @@ export interface ClientEntriesChangedEvent {
 export interface SocketHandlers {
   onAppsUpdated(apps: AppRecord[]): void;
   onDesktopsUpdated(desktops: Desktop[]): void;
+  /** Every person's shortcuts, on connect and whenever anybody's list changed: the whole map, each time. */
+  onShortcutsUpdated(shortcutsByPerson: ShortcutsByPerson): void;
   onPlacementsUpdated(event: PlacementsUpdatedEvent): void;
   onActiveDesktopChanged(event: ActiveDesktopChangedEvent): void;
   onClientEntriesChanged(event: ClientEntriesChangedEvent): void;
@@ -146,6 +150,7 @@ interface RawSocketEvent {
   type?: unknown;
   apps?: unknown;
   desktops?: unknown;
+  shortcuts?: unknown;
   users?: unknown;
   participants?: unknown;
   chats?: unknown;
@@ -301,6 +306,9 @@ export class ShellSocket implements DesktopSocket {
         return;
       case "desktops_updated":
         handlers.onDesktopsUpdated(parseDesktops(event.desktops));
+        return;
+      case "shortcuts_updated":
+        handlers.onShortcutsUpdated(parseShortcutsByPerson(event.shortcuts));
         return;
       case "presence_updated":
         handlers.onPresenceUpdated(parsePresentUsers(event.users));

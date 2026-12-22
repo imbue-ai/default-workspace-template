@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OPEN_CORNER_INSET_PX, cascadeFrame, openFrame } from "../geometry/frames";
+import { cascadeFrame, openFrame } from "../geometry/frames";
 import { placementOf } from "../geometry/stack";
 import { getPresentUsers, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { BUBBLE_LIFETIME_MS } from "../model/Bubbles";
 import { resetChatsActivityForTesting, workingOn } from "../model/ChatsActivity";
 import { currentResourceGauge, resetResourceGaugeForTesting } from "../model/resourceGauge";
-import { getRoster, resetRosterForTesting } from "../model/Roster";
+import { OWNER_KEY, getRoster, resetRosterForTesting } from "../model/Roster";
 import { TOAST_DURATION_MS } from "@imbue/workspace-ui/src/models/toasts";
 import { notAnsweredSentence, readFailure } from "@imbue/workspace-ui/src/models/failure";
 import { HttpError } from "@imbue/workspace-ui/src/models/http";
@@ -188,6 +188,13 @@ function makePopOutStore(
     reportDetachedWindows: (windows) => reports.push(windows),
   };
   return { store: makeStore(() => undefined, { popOut, soloWindowId, isSoloReopened }), calls, reports };
+}
+
+/** Where each shortcut is drawn right now, as ``"<column>,<row>"`` by app name. */
+function cellsByApp(store: DesktopStore): Record<string, string> {
+  return Object.fromEntries(
+    store.placedShortcuts().map((entry) => [entry.shortcut.target.app, `${entry.cell.column},${entry.cell.row}`]),
+  );
 }
 
 /** A started store; the apps come from the inventory (``api.apps``), no socket message needed. */
@@ -1917,12 +1924,12 @@ describe("an agent by default", () => {
   });
 
   it("says a shortcut's app couldn't be found, offers to remove the shortcut and an agent, and reads the apps again", async () => {
-    api.desktops = [desktopRecord("home", { shortcuts: [shortcutRecord("docs", { column: 0, row: 0 })] })];
+    api.shortcuts = { [OWNER_KEY]: [shortcutRecord("docs", { column: 0, row: 0 })] };
     const store = await startedStore();
     const reads = (): number => api.calls.filter((call) => call === "fetchInventory").length;
     const readsBefore = reads();
     api.nextRefusal = shellRefusal(400, "No registered app named 'docs'", APP_GONE_SENTENCE, "app_unavailable");
-    await store.runShortcut(store.getState().desktops[0].shortcuts[0]);
+    await store.runShortcut(store.getState().shortcutsByPerson[OWNER_KEY][0]);
     await settle();
     const [toast] = store.toasts.current();
     expect(toast.message).toBe("Docs couldn't be found in this workspace, so nothing was opened.");
@@ -1930,40 +1937,38 @@ describe("an agent by default", () => {
     expect(reads()).toBe(readsBefore + 1);
     toast.actions[0].run();
     await settle();
-    expect(api.calls).toContain("removeDesktopShortcut:home:docs:new");
+    expect(api.calls).toContain("removeOwnShortcut:docs:new");
   });
 
   it("offers no Remove shortcut once the workspace, read again, no longer holds the shortcut", async () => {
-    api.desktops = [desktopRecord("home", { shortcuts: [shortcutRecord("docs", { column: 0, row: 0 })] })];
+    api.shortcuts = { [OWNER_KEY]: [shortcutRecord("docs", { column: 0, row: 0 })] };
     const store = await startedStore();
-    const [shortcut] = store.getState().desktops[0].shortcuts;
+    const [shortcut] = store.getState().shortcutsByPerson[OWNER_KEY];
     // The shell drops a gone app's shortcuts itself; this window has not heard yet.
-    api.desktops = [desktopRecord("home")];
+    api.shortcuts = { [OWNER_KEY]: [] };
     api.nextRefusal = shellRefusal(400, "No registered app named 'docs'", APP_GONE_SENTENCE, "app_unavailable");
     await store.runShortcut(shortcut);
     await settle();
-    expect(store.getState().desktops[0].shortcuts).toEqual([]);
+    expect(store.getState().shortcutsByPerson[OWNER_KEY]).toEqual([]);
     const [toast] = store.toasts.current();
     expect(toast.message).toBe("Docs couldn't be found in this workspace, so nothing was opened.");
     expect(toast.actions.map((action) => action.label)).toEqual(["Ask an agent to fix this"]);
   });
 
   it("names a shortcut whose app is gone by the names it was made with, and a launch path by its label", async () => {
-    api.desktops = [
-      desktopRecord("home", {
-        shortcuts: [
-          { ...shortcutRecord("buildlog", { column: 0, row: 0 }), app_display_name: "Build log", launch_label: "Log" },
-          {
-            ...shortcutRecord("docs", { column: 1, row: 0 }, "old"),
-            app_display_name: "Docs",
-            launch_label: "Old doc",
-          },
-          shortcutRecord("gone", { column: 2, row: 0 }),
-        ],
-      }),
-    ];
+    api.shortcuts = {
+      [OWNER_KEY]: [
+        { ...shortcutRecord("buildlog", { column: 0, row: 0 }), app_display_name: "Build log", launch_label: "Log" },
+        {
+          ...shortcutRecord("docs", { column: 1, row: 0 }, "old"),
+          app_display_name: "Docs",
+          launch_label: "Old doc",
+        },
+        shortcutRecord("gone", { column: 2, row: 0 }),
+      ],
+    };
     const store = await startedStore();
-    for (const shortcut of store.getState().desktops[0].shortcuts) await store.runShortcut(shortcut);
+    for (const shortcut of store.getState().shortcutsByPerson[OWNER_KEY]) await store.runShortcut(shortcut);
     expect(
       store.toasts.current().map((toast) => [toast.message, toast.actions.map((action) => action.label)]),
     ).toEqual([
@@ -2653,30 +2658,21 @@ describe("gestures", () => {
     expect(redraws).toBeGreaterThan(afterResizeBegin);
   });
 
-  /** A store whose home desktop carries two shortcuts: docs at (0,0) and notes beside it at (1,0), or at
-   *  ``notesCell`` when one is given. */
+  /** A store whose owner has two shortcuts: docs at (0,0) and notes beside it at (1,0), or at ``notesCell`` when
+   *  one is given. */
   async function shortcutStore(options: { notesCell?: GridCell; redraw?: () => void } = {}): Promise<DesktopStore> {
-    api.desktops = [
-      desktopRecord("home", {
-        shortcuts: [
-          shortcutRecord("docs", { column: 0, row: 0 }),
-          shortcutRecord("notes", options.notesCell ?? { column: 1, row: 0 }),
-        ],
-      }),
-      desktopRecord("work"),
-    ];
+    api.desktops = [desktopRecord("home"), desktopRecord("work")];
+    api.shortcuts = {
+      [OWNER_KEY]: [
+        shortcutRecord("docs", { column: 0, row: 0 }),
+        shortcutRecord("notes", options.notesCell ?? { column: 1, row: 0 }),
+      ],
+    };
     return startedStore(options.redraw);
   }
 
-  /** Where each shortcut is drawn right now, as ``"<column>,<row>"`` by app name. */
-  function cellsByApp(store: DesktopStore): Record<string, string> {
-    return Object.fromEntries(
-      store.placedShortcuts().map((entry) => [entry.shortcut.target.app, `${entry.cell.column},${entry.cell.row}`]),
-    );
-  }
-
   it("an internal app's shortcut is not drawn until the app is an ordinary one again", async () => {
-    // An internal app keeps a shortcut the desktop already holds, undrawn, until the app is an ordinary one.
+    // An internal app keeps a shortcut a person already holds, undrawn, until the app is an ordinary one.
     api.apps = [appRecord("docs"), appRecord("notes", { internal: true })];
     const store = await shortcutStore();
     expect(cellsByApp(store)).toEqual({ docs: "0,0" });
@@ -2699,7 +2695,7 @@ describe("gestures", () => {
     expect(cellsByApp(store)).toEqual({ docs: "2,2", notes: "1,0" });
     store.endShortcutDrag({ x: 230, y: 260 }, { x: 200, y: 220 });
     await settle();
-    expect(api.calls).toContain("moveDesktopShortcut:home:docs:new:2,2");
+    expect(api.calls).toContain("moveOwnShortcut:docs:new:2,2");
     expect(store.getGesture()).toBeNull();
     expect(store.shortcutRect("docs", "new")).toMatchObject({ x: 208, y: 240 });
   });
@@ -2715,9 +2711,7 @@ describe("gestures", () => {
     expect(cellsByApp(store)).toEqual({ docs: "1,0", notes: "0,0" });
     // One request, naming the shortcut that was dragged: the shell displaces the occupant itself.
     await settle();
-    expect(api.calls.filter((call) => call.startsWith("moveDesktopShortcut"))).toEqual([
-      "moveDesktopShortcut:home:docs:new:1,0",
-    ]);
+    expect(api.calls.filter((call) => call.startsWith("moveOwnShortcut"))).toEqual(["moveOwnShortcut:docs:new:1,0"]);
   });
 
   it("only a new cell under the pointer redraws during a shortcut drag: the lift itself is painted", async () => {
@@ -2736,7 +2730,7 @@ describe("gestures", () => {
     store.beginShortcutDrag("docs", "new", { x: 30, y: 40 });
     store.endShortcutDrag({ x: 30, y: 40 }, { x: 0, y: 0 });
     await settle();
-    expect(api.calls.filter((call) => call.startsWith("moveDesktopShortcut"))).toEqual([]);
+    expect(api.calls.filter((call) => call.startsWith("moveOwnShortcut"))).toEqual([]);
   });
 
   it("a drop commits what the room made moved, not a cell the placement had re-fitted", async () => {
@@ -2746,8 +2740,8 @@ describe("gestures", () => {
     store.beginShortcutDrag("docs", "new", { x: 30, y: 40 });
     store.endShortcutDrag({ x: 30, y: 40 }, { x: 0, y: 0 });
     await settle();
-    expect(api.calls.filter((call) => call.startsWith("moveDesktopShortcut"))).toEqual([]);
-    expect(store.getState().desktops[0].shortcuts.map((shortcut) => shortcut.cell)).toEqual([
+    expect(api.calls.filter((call) => call.startsWith("moveOwnShortcut"))).toEqual([]);
+    expect(store.getState().shortcutsByPerson[OWNER_KEY].map((shortcut) => shortcut.cell)).toEqual([
       { column: 0, row: 0 },
       { column: 20, row: 0 },
     ]);
@@ -2776,7 +2770,7 @@ describe("gestures", () => {
     api.refusal = null;
     toast.actions[0].run();
     await settle();
-    const moves = api.calls.filter((call) => call.startsWith("moveDesktopShortcut"));
+    const moves = api.calls.filter((call) => call.startsWith("moveOwnShortcut"));
     expect(moves).toHaveLength(2);
     expect(moves[1]).toBe(moves[0]);
     expect(cellsByApp(store)).toEqual({ docs: "1,0", notes: "0,0" });
@@ -3217,15 +3211,15 @@ describe("desktops and shortcuts", () => {
   it("adds a shortcut at the first free cell over the current grid, and not a second time", async () => {
     const store = await startedStore();
     await store.addShortcut("notes", "new", "focus");
-    expect(api.calls).toContain("setDesktopShortcut:home:notes:new:0,0");
+    expect(api.calls).toContain("setOwnShortcut:notes:new:0,0");
     await store.addShortcut("docs", "new", "new");
-    expect(api.calls).toContain("setDesktopShortcut:home:docs:new:1,0");
-    // Already on the desktop: the shell would move it and reset its mode, so nothing is posted.
+    expect(api.calls).toContain("setOwnShortcut:docs:new:1,0");
+    // Already among them: the shell would move it and reset its mode, so nothing is posted.
     await store.addShortcut("docs", "new", "focus");
-    expect(api.calls.filter((call) => call.startsWith("setDesktopShortcut"))).toHaveLength(2);
-    expect(store.getState().desktops[0].shortcuts.map((shortcut) => shortcut.mode)).toEqual(["focus", "new"]);
+    expect(api.calls.filter((call) => call.startsWith("setOwnShortcut"))).toHaveLength(2);
+    expect(store.getState().shortcutsByPerson[OWNER_KEY].map((shortcut) => shortcut.mode)).toEqual(["focus", "new"]);
     await store.removeShortcut("notes", "new");
-    expect(store.getState().desktops[0].shortcuts.map((shortcut) => shortcut.target.app)).toEqual(["docs"]);
+    expect(store.getState().shortcutsByPerson[OWNER_KEY].map((shortcut) => shortcut.target.app)).toEqual(["docs"]);
   });
 
   it("the launcher opens and closes", async () => {
@@ -3244,6 +3238,205 @@ describe("desktops and shortcuts", () => {
     await store.quitApp("docs");
     expect(api.calls).toContain("quitApp:docs");
     expect(notices()).toEqual(["Docs couldn't be quit."]);
+  });
+});
+
+describe("each person's shortcuts (the per-person desktop icons plan)", () => {
+  const ALICE = "user:user-alice-0001";
+  const docs = shortcutRecord("docs", { column: 0, row: 0 });
+  const notes = shortcutRecord("notes", { column: 3, row: 1 });
+
+  /** The workspace owner's page, in a workspace where Alice has a desktop and shortcuts of her own and a visiting
+   *  agent has a desktop and none. */
+  async function ownersStore(): Promise<DesktopStore> {
+    api.desktops = [
+      ...api.desktops,
+      desktopRecord("alice", { owner: ALICE }),
+      desktopRecord("agent", { owner: "agent:visitor-1" }),
+    ];
+    api.shortcuts = { [OWNER_KEY]: [docs], [ALICE]: [notes] };
+    setOwnIdentityForTesting({
+      owner: true,
+      user_id: "user-josh-0001",
+      email: "josh@example.com",
+      participant: VIEWER,
+    });
+    return startedStore();
+  }
+
+  /** Alice's page on her own desktop, in the owner's workspace. */
+  async function alicesStore(): Promise<DesktopStore> {
+    api.desktops = [...api.desktops, desktopRecord("alice", { owner: ALICE })];
+    api.shortcuts = { [OWNER_KEY]: [docs], [ALICE]: [notes] };
+    api.participant = ALICE;
+    api.clients = [clientRecord(CLIENT, { active_desktop: "alice" })];
+    setOwnIdentityForTesting({
+      owner: false,
+      user_id: "user-alice-0001",
+      email: "alice@example.com",
+      participant: ALICE,
+    });
+    const store = await startedStore();
+    expect(store.getState().activeDesktopId).toBe("alice");
+    expect(store.viewedDesktop()).toBeNull();
+    return store;
+  }
+
+  it("draws a person's shortcuts on every desktop of theirs, an edit on one showing on the others", async () => {
+    const store = await ownersStore();
+    expect(cellsByApp(store)).toEqual({ docs: "0,0" });
+    await store.switchDesktop("work");
+    expect(cellsByApp(store)).toEqual({ docs: "0,0" });
+    await store.addShortcut("notes", "new", "focus");
+    await store.switchDesktop("home");
+    expect(cellsByApp(store)).toEqual({ docs: "0,0", notes: "1,0" });
+  });
+
+  it("draws the shortcuts of a viewed desktop's owner, and follows their changes", async () => {
+    const store = await ownersStore();
+    await store.switchDesktop("alice");
+    expect(store.viewedDesktop()?.id).toBe("alice");
+    expect(cellsByApp(store)).toEqual({ notes: "3,1" });
+    // Alice rearranges hers on her own screen: every screen hears of it.
+    socket.deliver().onShortcutsUpdated({
+      [OWNER_KEY]: [docs],
+      [ALICE]: [shortcutRecord("notes", { column: 2, row: 2 }), shortcutRecord("docs", { column: 4, row: 0 })],
+    });
+    expect(cellsByApp(store)).toEqual({ notes: "2,2", docs: "4,0" });
+    await store.stopViewing();
+    expect(cellsByApp(store)).toEqual({ docs: "0,0" });
+  });
+
+  it("draws the workspace owner's shortcuts on a desktop whose owner has none on file", async () => {
+    const store = await ownersStore();
+    await store.switchDesktop("agent");
+    expect(store.viewedDesktop()?.id).toBe("agent");
+    expect(cellsByApp(store)).toEqual({ docs: "0,0" });
+    // Once that person has a list of their own, an empty one included, it is theirs that shows.
+    socket.deliver().onShortcutsUpdated({ ...api.shortcuts, "agent:visitor-1": [] });
+    expect(cellsByApp(store)).toEqual({});
+  });
+
+  it("takes a pushed map as the map of record, whole", async () => {
+    const store = await ownersStore();
+    expect(store.getState().shortcutsByPerson).toEqual({ [OWNER_KEY]: [docs], [ALICE]: [notes] });
+    const pushed = { [OWNER_KEY]: [notes], "user:user-bob-0001": [docs] };
+    socket.deliver().onShortcutsUpdated(pushed);
+    expect(store.getState().shortcutsByPerson).toBe(pushed);
+    expect(cellsByApp(store)).toEqual({ notes: "3,1" });
+    // A person the push no longer carries has no list of their own, so their desktop shows the owner's.
+    await store.switchDesktop("alice");
+    expect(cellsByApp(store)).toEqual({ notes: "3,1" });
+  });
+
+  it("reads everybody's shortcuts again with the inventory when the page comes back into sight", async () => {
+    const store = await ownersStore();
+    api.shortcuts = { [OWNER_KEY]: [docs, notes], [ALICE]: [] };
+    store.onVisibilityChange(true);
+    await settle();
+    expect(store.getState().shortcutsByPerson).toEqual({ [OWNER_KEY]: [docs, notes], [ALICE]: [] });
+  });
+
+  it("refuses to add or change a shortcut while viewing somebody else's desktop", async () => {
+    const store = await ownersStore();
+    await store.switchDesktop("alice");
+    const callsBefore = api.calls.length;
+    await store.addShortcut("docs", "new", "focus");
+    await store.setShortcut({ ...notes, mode: "new" });
+    expect(api.calls.slice(callsBefore)).toEqual([]);
+    expect(store.getState().shortcutsByPerson).toEqual({ [OWNER_KEY]: [docs], [ALICE]: [notes] });
+    expect(notices()).toEqual([STOP_VIEWING_FIRST_NOTICE]);
+
+    // Back on one of their own, the same add goes through, to their own list.
+    await store.stopViewing();
+    await store.addShortcut("notes", "new", "focus");
+    expect(api.calls).toContain("setOwnShortcut:notes:new:1,0");
+    expect(store.getState().shortcutsByPerson[ALICE]).toEqual([notes]);
+  });
+
+  it("edits the viewer's own list, taking each answer under the person the shell names", async () => {
+    const store = await alicesStore();
+    expect(cellsByApp(store)).toEqual({ notes: "3,1" });
+
+    await store.addShortcut("docs", "new", "new");
+    expect(api.calls).toContain("setOwnShortcut:docs:new:0,0");
+    // The list held is the one the shell answered, not the one drawn while it was asked.
+    expect(store.getState().shortcutsByPerson[ALICE]).toBe(api.shortcuts[ALICE]);
+    expect(cellsByApp(store)).toEqual({ notes: "3,1", docs: "0,0" });
+
+    await store.setShortcut({ ...notes, mode: "new" });
+    expect(store.getState().shortcutsByPerson[ALICE]).toBe(api.shortcuts[ALICE]);
+    expect(store.getState().shortcutsByPerson[ALICE].map((shortcut) => shortcut.mode)).toEqual(["new", "new"]);
+
+    store.beginShortcutDrag("docs", "new", { x: 30, y: 40 });
+    store.endShortcutDrag({ x: 230, y: 260 }, { x: 200, y: 220 });
+    await settle();
+    expect(api.calls).toContain("moveOwnShortcut:docs:new:2,2");
+    expect(store.getState().shortcutsByPerson[ALICE]).toBe(api.shortcuts[ALICE]);
+
+    await store.removeShortcut("notes", "new");
+    expect(api.calls).toContain("removeOwnShortcut:notes:new");
+    expect(store.getState().shortcutsByPerson[ALICE]).toBe(api.shortcuts[ALICE]);
+    expect(cellsByApp(store)).toEqual({ docs: "2,2" });
+    // Nobody else's list was touched.
+    expect(store.getState().shortcutsByPerson[OWNER_KEY]).toEqual([docs]);
+  });
+
+  it("files an answer under the person the shell edited even when the page drew the edit under another", async () => {
+    // Before the first heartbeat the page takes the owner's desktops for its viewer's, whoever the shell knows them as.
+    api.shortcuts = { [OWNER_KEY]: [docs], [ALICE]: [notes] };
+    api.participant = ALICE;
+    const store = await startedStore();
+    await store.addShortcut("notes", "new", "focus");
+    const added = {
+      ...shortcutRecord("notes", { column: 1, row: 0 }),
+      app_display_name: "Notes",
+      launch_label: "New notes",
+    };
+    expect(store.getState().shortcutsByPerson[ALICE]).toEqual([added]);
+    // The broadcast every edit is followed by is the map of record, and takes the drawn edit back off the owner's.
+    socket.deliver().onShortcutsUpdated(api.shortcuts);
+    expect(store.getState().shortcutsByPerson).toEqual({ [OWNER_KEY]: [docs], [ALICE]: [added] });
+  });
+
+  it("puts the person's own list back when the shell refuses an edit, and nobody else's", async () => {
+    const store = await alicesStore();
+    api.refusal = "down";
+
+    const adding = store.addShortcut("docs", "new", "focus");
+    expect(cellsByApp(store)).toEqual({ notes: "3,1", docs: "0,0" });
+    await adding;
+    expect(store.getState().shortcutsByPerson).toEqual({ [OWNER_KEY]: [docs], [ALICE]: [notes] });
+
+    const removing = store.removeShortcut("notes", "new");
+    expect(cellsByApp(store)).toEqual({});
+    await removing;
+    expect(store.getState().shortcutsByPerson).toEqual({ [OWNER_KEY]: [docs], [ALICE]: [notes] });
+
+    store.beginShortcutDrag("notes", "new", { x: 330, y: 140 });
+    store.endShortcutDrag({ x: 30, y: 40 }, { x: -300, y: -100 });
+    expect(cellsByApp(store)).toEqual({ notes: "0,0" });
+    await settle();
+    expect(store.getState().shortcutsByPerson).toEqual({ [OWNER_KEY]: [docs], [ALICE]: [notes] });
+
+    await store.setShortcut({ ...notes, mode: "new" });
+    expect(store.getState().shortcutsByPerson[ALICE]).toEqual([notes]);
+    expect(notices()).toEqual([
+      "Couldn't add this shortcut, so it's been taken off again.",
+      "Couldn't remove this shortcut, so it's back.",
+      "Couldn't move this shortcut, so it's back where it was.",
+      "Couldn't change this shortcut.",
+    ]);
+    expect(api.shortcuts).toEqual({ [OWNER_KEY]: [docs], [ALICE]: [notes] });
+  });
+
+  it("leaves a refused removal off when the shell has spoken of the shortcuts since", async () => {
+    const store = await alicesStore();
+    api.refusal = "the answer was lost";
+    const removing = store.removeShortcut("notes", "new");
+    socket.deliver().onShortcutsUpdated({ [OWNER_KEY]: [docs], [ALICE]: [] });
+    await removing;
+    expect(store.getState().shortcutsByPerson[ALICE]).toEqual([]);
   });
 });
 
@@ -3415,12 +3608,12 @@ describe("a page the shell asks for by a message's type", () => {
     return startedStore();
   }
 
-  it("relays the message as the shell's own and leaves the window it shows where the shell puts it", async () => {
+  it("relays the message as the shell's own, settles with the window it shows, and leaves it where the shell puts it", async () => {
     const store = await storeWithShowingApp();
     api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
     const layoutBefore = store.getState().layout;
 
-    await store.showRegisteredPage(SHOW_TYPE);
+    expect(await store.showRegisteredPage(SHOW_TYPE)).toEqual(["win-2"]);
 
     expect(api.relayedMessages).toEqual([
       { type: SHOW_TYPE, clientId: CLIENT, payload: {}, sender: "system_interface" },
@@ -3480,25 +3673,25 @@ describe("a page the shell asks for by a message's type", () => {
     expect(api.relayedTypesStartingAppFirst).toEqual([SHOW_TYPE]);
   });
 
-  it("does nothing when no app registered the type, and from a solo shell", async () => {
+  it("does nothing when no app registered the type, and from a solo shell, settling with no window", async () => {
     const store = await startedStore();
-    await store.showRegisteredPage(SHOW_TYPE);
+    expect(await store.showRegisteredPage(SHOW_TYPE)).toEqual([]);
     expect(api.relayedMessages).toEqual([]);
     expect(notices()).toEqual([]);
 
     api.apps = [appRecord("docs"), SHOWING_APP];
     const solo = makeStore(() => undefined, { soloWindowId: "win-1" });
     await solo.start(NO_LINK);
-    await solo.showRegisteredPage(SHOW_TYPE);
+    expect(await solo.showRegisteredPage(SHOW_TYPE)).toEqual([]);
     expect(api.relayedMessages).toEqual([]);
   });
 
-  it("logs a relay that fails and tells the user nothing: nobody asked for the page by hand", async () => {
+  it("logs a relay that fails, settling with no window, and tells the user nothing: nobody asked for the page by hand", async () => {
     const store = await storeWithShowingApp();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     api.refusal = "notes did not take it: could not be reached";
 
-    await store.showRegisteredPage(SHOW_TYPE);
+    expect(await store.showRegisteredPage(SHOW_TYPE)).toEqual([]);
 
     expect(notices()).toEqual([]);
     expect(warn).toHaveBeenCalledWith(`[si] could not show the page registered for ${SHOW_TYPE}`, expect.any(Error));
@@ -3556,13 +3749,15 @@ describe("a window whose app declares where its windows first show", () => {
     if (windowId === null) throw new Error("the shell did not open the checklist");
     await settle();
     const corner = openFrame(fittedPanel, BACKDROP, 1);
-    const cornerBottom = BACKDROP.height - OPEN_CORNER_INSET_PX;
+    // 2% of the backdrop's width in from its left, and of its height up from its bottom.
+    const cornerLeft = 20;
+    const cornerBottom = 800 - 16;
 
     store.noteWindowChromeHeight(windowId, 30);
     store.noteContentHeight(windowId, 250, 240);
 
     const drawn = store.windowRect(windowId);
-    expect(drawn.x).toBeCloseTo(OPEN_CORNER_INSET_PX);
+    expect(drawn.x).toBeCloseTo(cornerLeft);
     expect(drawn.width).toBeCloseTo(CORNER_PANEL.open_width ?? 0);
     expect(drawn.height).toBeCloseTo(250 + 30);
     expect(drawn.y + drawn.height).toBeCloseTo(cornerBottom);
@@ -3711,6 +3906,26 @@ describe("a window whose app fits it to its page's height", () => {
     expect(after.height).toBeCloseTo(250 + CHROME);
     expect(after.y + after.height).toBeCloseTo(before.y + before.height);
     expect([after.x, after.width]).toEqual([before.x, before.width]);
+  });
+
+  it("is sized once its page has said its height and its chrome has been measured, either first", async () => {
+    const chromeFirst = await storeWithWindows();
+    expect(chromeFirst.isWindowSized("win-2")).toBe(false);
+    chromeFirst.noteWindowChromeHeight("win-2", CHROME);
+    expect(chromeFirst.isWindowSized("win-2")).toBe(false);
+    chromeFirst.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    expect(chromeFirst.isWindowSized("win-2")).toBe(true);
+
+    const contentFirst = await storeWithWindows();
+    contentFirst.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    expect(contentFirst.isWindowSized("win-2")).toBe(false);
+    contentFirst.noteWindowChromeHeight("win-2", CHROME);
+    expect(contentFirst.isWindowSized("win-2")).toBe(true);
+  });
+
+  it("leaves a window whose app does not fit it to its page sized from the start", async () => {
+    const store = await storeWithWindows();
+    expect(store.isWindowSized("win-1")).toBe(true);
   });
 
   it("is drawn so without being saved: its frame stays as it was, and a save waiting meanwhile lands on time", async () => {
@@ -6444,10 +6659,10 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     const shortcut = shortcutRecord("docs", { column: 0, row: 0 });
     const withWindows = desktopRecord("alice", {
       owner: "user:user-alice-0001",
-      shortcuts: [shortcut],
       windows: [windowRecord("win-a", "docs", "/a"), windowRecord("win-b", "docs", "/b")],
     });
     api.desktops = [...api.desktops, withWindows];
+    api.shortcuts = { [OWNER_KEY]: [], "user:user-alice-0001": [shortcut] };
     setOwnIdentityForTesting({
       owner: true,
       user_id: "user-josh-0001",
@@ -6486,6 +6701,8 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     await store.setDesktopTheme("alice", null);
     await store.runShortcut(shortcut);
     await store.removeShortcut("docs", "new");
+    await store.addShortcut("notes", "new", "focus");
+    await store.setShortcut({ ...shortcut, mode: "new" });
     expect(await store.launchAt("docs", "new", {}, { kind: "new" })).toBeNull();
     expect(await store.openAppChat("win-a")).toBe(false);
     expect(await store.navigateOwnWindow("win-a", "/elsewhere")).toBe(false);
@@ -6495,6 +6712,7 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     expect(store.isOverviewOpen()).toBe(false);
     expect(api.calls.slice(callsBefore)).toEqual([]);
     expect(activePlacements(store.getState())).toEqual(owners.placements);
+    expect(store.getState().shortcutsByPerson).toEqual({ [OWNER_KEY]: [], "user:user-alice-0001": [shortcut] });
     expect(store.getBubbles().map((bubble) => bubble.speaker)).toEqual([alice.key]);
     // One note for the lot, not one per refusal.
     expect(notices()).toEqual([STOP_VIEWING_FIRST_NOTICE]);

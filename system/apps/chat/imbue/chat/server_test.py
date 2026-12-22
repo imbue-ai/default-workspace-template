@@ -2678,8 +2678,8 @@ def test_get_harnesses_lists_the_claude_catalog(client: FlaskClient) -> None:
     # rather than by position, so reordering the picker does not break this.
     reported = {option["id"]: option["harness_reported_model_id"] for option in claude["options"]}
     assert reported["fable[1m]"] == "claude-fable-5-2"
-    assert reported["opus[1m]"] == "claude-opus-5-5"
-    assert reported["sonnet[1m]"] == "claude-sonnet-5-5"
+    assert reported["opus[1m]"] == "claude-opus-5-6"
+    assert reported["sonnet[1m]"] == "claude-sonnet-5-6"
     assert claude["switch_mode"] == "eager_then_reconcile"
     assert claude["powered_by_text"] == ""
 

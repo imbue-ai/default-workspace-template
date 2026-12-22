@@ -1,6 +1,6 @@
 ---
 name: update-app
-description: "Use immediately whenever the user asks to update, change, fix, restyle, extend, restart, or otherwise modify an existing app or background service, and before editing one's code or supervisord config for any reason. Covers its backend, its frontend and how it runs; apps (a window the user can open) and background services (windowless supervisord programs like host-backup and share-gateway); and the critical apps (the shell, the chat, the terminal) and the UI, layout, theme and model-call libraries they share. For a brand-new app, use build-app; for one that errored or gave a wrong result, use heal-creation."
+description: "Use immediately whenever the user asks to update, change, fix, restyle, extend, restart, or otherwise modify an existing app or background service, and before editing one's code or supervisord config for any reason. Covers its backend, its frontend and how it runs; apps (a window the user can open) and background services (windowless supervisord programs like host-backup and share-gateway); and the critical apps (the shell, the chat, the terminal) and every library they run. For a brand-new app, use build-app; for one that errored or gave a wrong result, use heal-creation."
 metadata:
   author: imbue
 ---
@@ -26,19 +26,18 @@ window keeps showing the old page until it is refreshed. The live change loop
 **Before anything else, find the code the change touches and read the
 `app.toml` of the app that owns it** (`system/apps/<package>/app.toml`).
 
-- **A critical app, or a library the critical apps share: follow the careful
-  flow, `references/critical-app.md`, for the whole change, in place of the
-  steps below.** It sends you back here only for what it shares: the standing
-  instructions and step 2's lease. That
-  is an app whose manifest says `critical = true` (the shell
-  `system_interface`, the chat, the terminal, and any user app that declares
-  it), or a change under a library they share: `system/libs/workspace_ui/`
-  or `system/libs/workspace_voice/` (what the critical bundles build from),
-  `system/libs/workspace_layout/` (the layout wire contract),
-  `system/libs/workspace_themes/` (the theme catalog) or
-  `system/libs/ai_integration/` (the chat's model calls). A critical app is
-  never edited in the served tree. When the change also touches an ordinary
-  app or a skill, those go through that flow with it. That flow has you lead
+- **A critical app, or code a critical app runs: follow the careful flow,
+  `references/critical-app.md`, for the whole change, in place of the steps
+  below.** It sends you back here only for what it shares: the standing
+  instructions and step 2's lease. Run
+  `uv run --no-sync app-manifest critical-reach <each path you will edit>`:
+  any line it prints sends the change there. It names each critical app (an
+  app whose manifest says `critical = true`: the shell `system_interface`,
+  the chat, the terminal, and any user app that declares it) whose own tree
+  or supervisord program the paths touch, or a library, service or script it
+  runs, and how. A path
+  it names is never edited in the served tree. When the change also touches
+  an ordinary app or a skill, those go through that flow with it. That flow has you lead
   its harden worker yourself: from its step 3, follow
   `.agents/shared/references/lead-proxy.md` to poll and answer the worker,
   and `.agents/shared/references/harden-contention.md` when its step 4 finds

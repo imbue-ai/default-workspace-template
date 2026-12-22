@@ -90,7 +90,7 @@ describe("the tour's state machine", () => {
     expect(TOUR_CARDS.find((card) => card.id === "devices")?.chromeAnchor).toBe("share");
     expect(idsWhere((card) => card.links.length > 0)).toEqual(["feedback"]);
     expect(TOUR_CARDS.find((card) => card.id === "feedback")?.links).toEqual([
-      { label: "Join Discord", url: "https://discord.com/invite/x6yc5dduzq", brand: "discord", hasQr: true },
+      { label: "Join Discord", url: "https://tryimbue.link/studiodiscord", brand: "discord", hasQr: true },
       { label: "Join Slack", url: "https://tryimbue.link/studioslack", brand: "slack", hasQr: true },
     ]);
     expect(idsWhere((card) => card.image !== null || card.bullets !== null)).toEqual([]);
@@ -137,9 +137,12 @@ function settle(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-/** How many of the controller's asks of the shell were for the checklist. */
-function checklistAsks(actions: readonly TourAction[]): number {
-  return actions.filter((action) => action === "show-onboarding-checklist").length;
+/** The controller's asks of the shell for the checklist, in order: put up with its introduction by the agent's work,
+ *  or put up as it is at the tour's end. */
+function checklistAsks(actions: readonly TourAction[]): TourAction[] {
+  return actions.filter(
+    (action) => action === "show-onboarding-checklist" || action === "introduce-onboarding-checklist",
+  );
 }
 
 /** Tell the controller the workspace's first conversation is over and asked to see what Studio can do. */
@@ -202,7 +205,7 @@ describe("TourController", () => {
     fire(scheduled);
     await settle();
 
-    expect(actions).toEqual(["show-onboarding-checklist"]);
+    expect(actions).toEqual(["introduce-onboarding-checklist"]);
     expect(tour.getState()).toEqual(IDLE_TOUR);
     expect(api.writes).toEqual([CHECKLIST_OFFERED]);
   });
@@ -224,7 +227,7 @@ describe("TourController", () => {
     laterVisit.noteAgentWorking(true);
     expect(laterScheduled).toEqual([]);
     await settle();
-    expect(checklistAsks(actions)).toBe(1);
+    expect(checklistAsks(actions)).toEqual(["introduce-onboarding-checklist"]);
   });
 
   it("drops a checklist the agent finished before its stretch was up, and puts it up when it works again", async () => {
@@ -244,7 +247,7 @@ describe("TourController", () => {
 
     fire(scheduled);
     await settle();
-    expect(actions).toEqual(["show-onboarding-checklist"]);
+    expect(actions).toEqual(["introduce-onboarding-checklist"]);
   });
 
   it("starts the checklist's wait as the record arrives when the agent was already working", async () => {
@@ -256,7 +259,7 @@ describe("TourController", () => {
     expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
     fire(scheduled);
     await settle();
-    expect(actions).toEqual(["show-onboarding-checklist"]);
+    expect(actions).toEqual(["introduce-onboarding-checklist"]);
   });
 
   it("begins the tour in the checklist's place when the first conversation asked to see what Studio can do", async () => {
@@ -276,7 +279,7 @@ describe("TourController", () => {
     tour.next();
     tour.next();
     await settle();
-    expect(checklistAsks(actions)).toBe(1);
+    expect(checklistAsks(actions)).toEqual(["show-onboarding-checklist"]);
     expect(api.writes).toEqual([seenRecord(false), seenRecord(true, true)]);
   });
 
@@ -290,7 +293,7 @@ describe("TourController", () => {
     await settle();
 
     expect(tour.getState()).toEqual(IDLE_TOUR);
-    expect(actions).toEqual(["show-onboarding-checklist"]);
+    expect(actions).toEqual(["introduce-onboarding-checklist"]);
   });
 
   it("puts nothing up by itself once the checklist has been, when the read fails, or when the moment is wrong", async () => {
@@ -417,7 +420,7 @@ describe("the checklist's wait, which the tour's own begin does not wait out", (
     expect(delays(scheduled)).toEqual([15000]);
     fire(scheduled);
     await settle();
-    expect(actions).toEqual(["show-onboarding-checklist"]);
+    expect(actions).toEqual(["introduce-onboarding-checklist"]);
   });
 
   it("begins the tour a first conversation asked for with no wait, however long the checklist's is", async () => {
@@ -475,7 +478,7 @@ describe("the checklist's wait, which the tour's own begin does not wait out", (
 
       fire(scheduled);
       await settle();
-      expect(actions).toEqual(["show-onboarding-checklist"]);
+      expect(actions).toEqual(["introduce-onboarding-checklist"]);
     }
   });
 
@@ -489,7 +492,7 @@ describe("the checklist's wait, which the tour's own begin does not wait out", (
     expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
     fire(scheduled);
     await settle();
-    expect(actions).toEqual(["show-onboarding-checklist"]);
+    expect(actions).toEqual(["introduce-onboarding-checklist"]);
   });
 
   it("drops its wait for a tour started from the launcher, and after Exit waits it out in full in the next stretch of work", async () => {
@@ -506,7 +509,7 @@ describe("the checklist's wait, which the tour's own begin does not wait out", (
       if (isExitFirst) tour.exit();
       fire(droppedWait);
       await settle();
-      expect(checklistAsks(actions)).toBe(0);
+      expect(checklistAsks(actions)).toEqual([]);
       if (!isExitFirst) {
         expect(tour.shownCard()?.id).toBe("a");
         tour.exit();
@@ -522,7 +525,7 @@ describe("the checklist's wait, which the tour's own begin does not wait out", (
       expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
       fire(scheduled);
       await settle();
-      expect(checklistAsks(actions)).toBe(1);
+      expect(checklistAsks(actions)).toEqual(["introduce-onboarding-checklist"]);
       expect(api.record).toEqual(seenRecord(true, true));
     }
   });
@@ -538,12 +541,12 @@ describe("the checklist's wait, which the tour's own begin does not wait out", (
     fire(droppedWait);
     await settle();
     expect(tour.shownCard()?.id).toBe("a");
-    expect(checklistAsks(actions)).toBe(0);
+    expect(checklistAsks(actions)).toEqual([]);
 
     tour.next();
     tour.next();
     await settle();
-    expect(checklistAsks(actions)).toBe(1);
+    expect(checklistAsks(actions)).toEqual(["show-onboarding-checklist"]);
     tour.next();
     tour.noteAgentWorking(false);
     tour.noteAgentWorking(true);
@@ -588,7 +591,7 @@ describe("the checklist and the tour while the workspace's first conversation is
     await settle();
 
     expect(tour.getState()).toEqual(IDLE_TOUR);
-    expect(actions).toEqual(["show-onboarding-checklist"]);
+    expect(actions).toEqual(["introduce-onboarding-checklist"]);
     expect(api.writes).toEqual([CHECKLIST_OFFERED]);
   });
 
@@ -623,7 +626,7 @@ describe("the checklist and the tour while the workspace's first conversation is
     tour.noteAgentWorking(true);
     fire(scheduled);
     await settle();
-    expect(actions).toEqual(["show-onboarding-checklist"]);
+    expect(actions).toEqual(["introduce-onboarding-checklist"]);
   });
 
   it("holds back a checklist that was waiting out its stretch of work when a page says so, and waits anew as it ends", async () => {
@@ -644,7 +647,7 @@ describe("the checklist and the tour while the workspace's first conversation is
 
     fire(scheduled);
     await settle();
-    expect(actions).toEqual(["show-onboarding-checklist"]);
+    expect(actions).toEqual(["introduce-onboarding-checklist"]);
   });
 
   it("puts nothing up when the page that held it loads again while the agent works", async () => {
@@ -707,7 +710,7 @@ describe("the checklist and the tour while the workspace's first conversation is
     tour.noteAgentWorking(true);
     fire(scheduled);
     await settle();
-    expect(actions).toEqual(["show-onboarding-checklist"]);
+    expect(actions).toEqual(["introduce-onboarding-checklist"]);
   });
 
   it("neither finishes a tour that was never offered nor keeps a cut-off one from being settled", async () => {
@@ -774,13 +777,13 @@ describe("the checklist and the tour before any page has spoken of the workspace
     expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
     fire(scheduled);
     await settle();
-    expect(actions).toEqual(["show-onboarding-checklist"]);
+    expect(actions).toEqual(["introduce-onboarding-checklist"]);
     expect(api.writes).toEqual([CHECKLIST_OFFERED]);
 
     fire(wordWait);
     await settle();
     expect(scheduled).toEqual([]);
-    expect(checklistAsks(actions)).toBe(1);
+    expect(checklistAsks(actions)).toEqual(["introduce-onboarding-checklist"]);
   });
 
   it("begins the tour instead when the first page to speak says the conversation asked for it", async () => {
@@ -809,7 +812,7 @@ describe("the checklist and the tour before any page has spoken of the workspace
     tour.noteAgentWorking(true);
     fire(scheduled);
     await settle();
-    expect(actions).toEqual(["show-onboarding-checklist"]);
+    expect(actions).toEqual(["introduce-onboarding-checklist"]);
   });
 
   it("stops waiting once the wait has run out with no page speaking: at once for an agent at work, else with the next work", async () => {
@@ -821,7 +824,7 @@ describe("the checklist and the tour before any page has spoken of the workspace
     expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
     fire(scheduled);
     await settle();
-    expect(actions).toEqual(["show-onboarding-checklist"]);
+    expect(actions).toEqual(["introduce-onboarding-checklist"]);
     expect(working.writes).toEqual([CHECKLIST_OFFERED]);
 
     const resting = controller(new FakeTourApi(), { isFirstConversationUnheard: true });
@@ -831,7 +834,7 @@ describe("the checklist and the tour before any page has spoken of the workspace
     resting.tour.noteAgentWorking(true);
     fire(resting.scheduled);
     await settle();
-    expect(resting.actions).toEqual(["show-onboarding-checklist"]);
+    expect(resting.actions).toEqual(["introduce-onboarding-checklist"]);
   });
 
   it("starts from the launcher all the same, and does not wait at all for a page that spoke before the record was read", async () => {
@@ -1121,19 +1124,19 @@ describe("the onboarding checklist at the tour's end", () => {
     tour.start();
     tour.next();
     await settle();
-    expect(checklistAsks(actions)).toBe(0);
+    expect(checklistAsks(actions)).toEqual([]);
 
     tour.next();
     expect(tour.shownCard()?.id).toBe("c");
     // Once the record that says the tour is finished is written, so the checklist reads its tour item done.
-    expect(checklistAsks(actions)).toBe(0);
+    expect(checklistAsks(actions)).toEqual([]);
     await settle();
-    expect(checklistAsks(actions)).toBe(1);
+    expect(checklistAsks(actions)).toEqual(["show-onboarding-checklist"]);
 
     tour.next();
     await settle();
     expect(tour.getState()).toEqual(IDLE_TOUR);
-    expect(checklistAsks(actions)).toBe(1);
+    expect(checklistAsks(actions)).toEqual(["show-onboarding-checklist"]);
   });
 
   it("is not asked for when the tour is left early, and comes with the agent's next work when it has yet to", async () => {
@@ -1148,7 +1151,7 @@ describe("the onboarding checklist at the tour's end", () => {
     tour.exit();
     expect(tour.getState()).toEqual(IDLE_TOUR);
     await settle();
-    expect(checklistAsks(actions)).toBe(0);
+    expect(checklistAsks(actions)).toEqual([]);
     expect(api.record).toEqual(seenRecord(true));
 
     // The workspace has still to be shown its checklist, which the agent's work brings as it would have, after the
@@ -1159,7 +1162,7 @@ describe("the onboarding checklist at the tour's end", () => {
     fire(scheduled);
     await settle();
     expect(tour.getState()).toEqual(IDLE_TOUR);
-    expect(checklistAsks(actions)).toBe(1);
+    expect(checklistAsks(actions)).toEqual(["introduce-onboarding-checklist"]);
     expect(api.record).toEqual(seenRecord(true, true));
   });
   it("is not asked for a second time when the tour is left from its last card, which asked as it showed", async () => {
@@ -1170,12 +1173,12 @@ describe("the onboarding checklist at the tour's end", () => {
     tour.next();
     tour.next();
     await settle();
-    expect(checklistAsks(actions)).toBe(1);
+    expect(checklistAsks(actions)).toEqual(["show-onboarding-checklist"]);
 
     tour.exit();
     await settle();
     expect(tour.getState()).toEqual(IDLE_TOUR);
-    expect(checklistAsks(actions)).toBe(1);
+    expect(checklistAsks(actions)).toEqual(["show-onboarding-checklist"]);
   });
 
   it("is asked for again by a tour run again from the launcher, as its last card shows again", async () => {
@@ -1186,17 +1189,17 @@ describe("the onboarding checklist at the tour's end", () => {
     tour.next();
     tour.next();
     await settle();
-    expect(checklistAsks(actions)).toBe(1);
+    expect(checklistAsks(actions)).toEqual(["show-onboarding-checklist"]);
 
     tour.next();
     expect(tour.getState()).toEqual(IDLE_TOUR);
     tour.start();
     tour.next();
     await settle();
-    expect(checklistAsks(actions)).toBe(1);
+    expect(checklistAsks(actions)).toEqual(["show-onboarding-checklist"]);
     tour.next();
     await settle();
-    expect(checklistAsks(actions)).toBe(2);
+    expect(checklistAsks(actions)).toEqual(["show-onboarding-checklist", "show-onboarding-checklist"]);
   });
 
   it("is asked for by the last card only once the record's write still under way has settled", async () => {
@@ -1213,11 +1216,11 @@ describe("the onboarding checklist at the tour's end", () => {
     api.resolveWrites();
     await settle();
     expect(api.writes).toEqual([seenRecord(false), seenRecord(true, true)]);
-    expect(checklistAsks(actions)).toBe(0);
+    expect(checklistAsks(actions)).toEqual([]);
 
     api.resolveWrites();
     await settle();
-    expect(checklistAsks(actions)).toBe(1);
+    expect(checklistAsks(actions)).toEqual(["show-onboarding-checklist"]);
   });
   it("is not asked for by a record the owner's page settles as finished", async () => {
     const api = new FakeTourApi({ isSeen: true });

@@ -63,6 +63,8 @@ from screen.primitives import DISPLAY_SOCKET_PATH
 from screen.primitives import FORTRESS_EXECUTABLE
 from screen.primitives import NEKO_PROGRAM
 from screen.primitives import PLAYWRIGHT_CLI_COMMAND
+from screen.primitives import SESSION_BUS_ADDRESS
+from screen.primitives import SESSION_PROGRAM
 from screen.primitives import STACK_PROGRAMS
 from screen.proxy import NekoProxy
 from screen.routes import build_app
@@ -82,6 +84,7 @@ from screen.xfce_helpers import HELPER_DESKTOP_RELATIVE_PATH
 from screen.xorg_config import INPUT_DEVICE_IDENTIFIER
 from screen.xorg_config import INPUT_DRIVER
 from testing import SubprocessSupervisor
+from testing import display_bus_groups
 from testing import wait_for_browser_threads
 from testing import wait_until
 
@@ -689,6 +692,78 @@ def test_a_second_start_brings_the_stack_back(running: _LiveService) -> None:
     assert service.neko.is_healthy()
     assert NEKO_BINARY_PATH.is_file()
     _raise_a_terminal_and_see_it_title_the_screen(client, "screen-second-life-window")
+
+
+def _session_buses(supervisor: SubprocessSupervisor) -> list[int]:
+    """The D-Bus daemons on the Screen's display that sit in the session program's process group."""
+    group = supervisor.program_pid(SESSION_PROGRAM)
+    return [pid for pid, bus_group in display_bus_groups().items() if bus_group == group]
+
+
+def _stop_the_session_and_see_its_bus_end(supervisor: SubprocessSupervisor) -> None:
+    """The session's bus is in its process group, and stopping the session ends it with X still up."""
+    assert wait_until(lambda: bool(_session_buses(supervisor)), 15.0), display_bus_groups()
+    buses = _session_buses(supervisor)
+    supervisor.stop_program(SESSION_PROGRAM)
+    assert wait_until(lambda: not set(buses) & set(display_bus_groups()), 10.0), display_bus_groups()
+
+
+def test_the_sessions_bus_ends_with_the_session_even_when_stopped_as_it_starts(
+    live: _LiveServices, running: _LiveService
+) -> None:
+    """The session's D-Bus bus sits in the session program's process group, where the stop (supervisord's
+    ``stopasgroup``, the harness's group signal) reaches it, so it ends with the session however early the stop
+    lands."""
+    supervisor = running.supervisor
+    _stop_the_session_and_see_its_bus_end(supervisor)
+    supervisor.start_program(SESSION_PROGRAM)
+    _stop_the_session_and_see_its_bus_end(supervisor)
+    live.shutdown("the session was stopped under the running stack")
+
+
+_LIST_BUS_NAMES: tuple[str, ...] = (
+    "dbus-send",
+    "--session",
+    "--print-reply=literal",
+    "--dest=org.freedesktop.DBus",
+    "/org/freedesktop/DBus",
+    "org.freedesktop.DBus.ListNames",
+)
+# The name xfce4-session owns on its session bus.
+_XFCE_SESSION_MANAGER = "org.xfce.SessionManager"
+
+
+def _names_on_the_session_bus_address() -> str:
+    listed = subprocess.run(
+        _LIST_BUS_NAMES,
+        env={**os.environ, "DBUS_SESSION_BUS_ADDRESS": SESSION_BUS_ADDRESS},
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    return listed.stdout
+
+
+def test_a_program_started_on_the_screen_joins_the_sessions_bus(running: _LiveService, tmp_path: Path) -> None:
+    """A program started from outside the session, as ``screen run`` starts one, is given the session bus's fixed
+    address, and the bus there is the session's: XFCE's session manager answers on it, and no other bus is started
+    for the program."""
+    assert wait_until(lambda: _XFCE_SESSION_MANAGER in _names_on_the_session_bus_address(), 30.0), (
+        _names_on_the_session_bus_address()
+    )
+    buses = display_bus_groups()
+    address_file, names_file = tmp_path / "address", tmp_path / "names"
+    script = (
+        f'printf %s "$DBUS_SESSION_BUS_ADDRESS" > {address_file} && '
+        f"{' '.join(_LIST_BUS_NAMES)} > {names_file}.part && mv {names_file}.part {names_file}"
+    )
+    started = running.client.post("/api/run", json={"command": ["sh", "-c", script]})
+    assert started.status_code == 200, started.get_json()
+    assert wait_until(names_file.exists, 15.0), address_file.read_text() if address_file.exists() else None
+    assert address_file.read_text() == SESSION_BUS_ADDRESS
+    assert _XFCE_SESSION_MANAGER in names_file.read_text()
+    assert display_bus_groups() == buses
 
 
 def test_quit_ends_every_member_and_the_next_open_starts_a_fresh_stack(

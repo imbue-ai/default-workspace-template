@@ -100,8 +100,10 @@ start it again on its next request; opening the app starts it), and a browser
 through the Screen service, which keeps its tabs. Something in use (a busy chat
 or worker, a test, the Screen or its browser while an agent drives it) is
 refused the first time with what it is doing, and the cell asks again ("... Stop
-it anyway?") before it stops it; the main chat is refused outright, since the
-chat app starts it again. Which apps can be quit is the memory command's rule
+it anyway?") before it stops it. The main chat, the services agent and a room's
+reader, which the rule never stops (the chat app starts the main chat again),
+have no button while the chat app can be read; were one pressed, it would be
+refused outright. Which apps can be quit is the memory command's rule
 (`oom_priority.app_registry.is_stoppable_app`), so a built-in app such as Files,
 and the Screen, have a button too. The workspace's other programs have none:
 nothing here can stop the chat app, the desktop, or a service.

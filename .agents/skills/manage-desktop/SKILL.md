@@ -1,6 +1,6 @@
 ---
 name: manage-desktop
-description: Opens, arranges and closes windows on the user's desktop (open an app or a page, show a page, focus, place, minimize, maximize, close, navigate, refresh), switches or reads desktops, edits a desktop's shortcuts or wallpaper, and works out which screen a request came from. Use whenever something should appear on, move on, or leave the user's screen. Not for building a new app (build-app) or driving the programs on the Screen (use-screen).
+description: Opens, arranges and closes windows on the user's desktop (open an app or a page, show a page, focus, place, minimize, maximize, close, navigate, refresh), switches or reads desktops, edits a person's shortcuts or a desktop's wallpaper, and works out which screen a request came from. Use whenever something should appear on, move on, or leave the user's screen. Not for building a new app (build-app) or driving the programs on the Screen (use-screen).
 metadata:
   author: imbue
   crystallized: true
@@ -56,17 +56,17 @@ checks, and can start, a sync of the venv.
 
 | Word | Meaning |
 |---|---|
-| **desktop** | A named, shared collection of windows and shortcuts over a wallpaper. Everyone sees the same desktops and the same windows on them. |
+| **desktop** | A named, shared collection of windows over a wallpaper. Everyone sees the same desktops and the same windows on them. |
 | **window** | One page of one app on one desktop: the app, the path under the app's origin the page is at (`chat` at `/?chat=<id>`, `terminal` at `/?session=<name>`, `files` at `/home/user/workspace/data/notes/`), and the title the page last reported. Named by an id, `win-<hex>`. |
 | **placement** | Where one client keeps one window: its frame, whether it is snapped, maximized, or fullscreen (filling the whole viewport, taskbar and title bar gone), whether it is minimized. Per client, never shared. |
 | **client** | One person's view of the workspace in one browser (its windows share it): two people signed in on the same browser are two clients. Each has one active desktop and its own placements on every desktop. |
 | **launch path** | A way an app declares for opening a new page of itself, with optional parameters: a GET one is the page itself with the parameters as its query (`files`' `new`, with a `path` parameter); a POST one is posted the parameters by the shell and answers the page to open (`terminal`'s `new`, `screen`'s `browser`, `chat`'s `new`, `send` and `draft`). An app that declares none offers `open` at `/`. |
 | **popped-out window** | A window the user moved out of the desktop into its own Imbue Studio window. Its taskbar entry stays, marked as popped out. Per client, like a placement. |
 
-**Shared vs per client.** Desktops, their windows, their shortcuts and their
-wallpaper are shared: an `open` or a `close` is seen by everyone. Placements
-(`focus`, `place`, `minimize`, `maximize`, `restore`) and which desktop is
-active belong to one client.
+**Shared vs per client.** Desktops, their windows and their wallpaper are
+shared: an `open` or a `close` is seen by everyone. Placements (`focus`,
+`place`, `minimize`, `maximize`, `restore`) and which desktop is active belong
+to one client. Shortcuts are one person's, on every desktop they own.
 
 ## Which client an op targets
 
@@ -194,14 +194,14 @@ description says `client <id> has no desktop window open`, read
 | Goal | Command |
 |---|---|
 | See which client asked | `uv run --no-sync workspace-layout context` |
-| Every desktop, its windows (id, app, path, title) and shortcuts, and every client | `uv run --no-sync workspace-layout desktops` |
+| Every desktop, its windows (id, app, path, title), and every client | `uv run --no-sync workspace-layout desktops` |
 | Every app with its link, launch paths and windows | `uv run --no-sync workspace-layout list` |
 
 To tell what is on a client's screen right now (a phone's `shown` is usually
 empty), or when you need any field of their output beyond a window's id, app,
 path and title, read `references/reading-state.md`.
 
-To list, add, move or remove a desktop's shortcuts, set its wallpaper, or
+To list, add, move or remove a person's shortcuts, set a desktop's wallpaper, or
 create, rename, reorder or delete a desktop, read
 `references/shortcuts-and-wallpaper.md`.
 

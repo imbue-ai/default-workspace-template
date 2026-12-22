@@ -40,6 +40,10 @@ its process group. It also drops the caller's ``MNGR_AGENT_ID`` from its own env
 process whose environment carries the agent's id, and the runner must outlive that to
 report (the chat app revives a stopped agent to take the message). The command gets the
 id back, so it is still the agent's work and ends with a stop, which the report then says.
+A Stop through the chat app, a stop to free memory, and a lead's archive of its worker
+(``create_worker.py stop``) end the runner with its command first, so no report starts the
+stopped chat again: the chat app tells the agent on its next message which of its commands
+will never report.
 A send that fails is retried with backoff for hours, since the
 chat may be mid-handoff or its agent shed for memory until its lead restarts it; only a
 chat that no longer exists ends the retries at once. The command keeps the caller's OOM
@@ -616,6 +620,36 @@ def _run_and_deliver(
     return 1
 
 
+def detached_runner_argv(
+    entry_script: Path,
+    task_dir: Path,
+    description: str,
+    chat_id: str,
+    agent_id: str,
+    command: Sequence[str],
+    is_keeping_host_awake: bool,
+    is_waiter: bool,
+) -> list[str]:
+    """The detached runner's command line. oom_priority's ``background_runners`` reads the caller's agent, the
+    chat and the description back from it, to count the command as the agent's; a test pins the two together."""
+    return [
+        sys.executable,
+        str(entry_script),
+        "--foreground",
+        "--task-dir",
+        str(task_dir),
+        "--chat-id",
+        chat_id,
+        "--description",
+        description,
+        *(["--agent-id", agent_id] if agent_id else []),
+        *(["--keep-host-awake"] if is_keeping_host_awake else []),
+        *(["--waiter"] if is_waiter else []),
+        "--",
+        *command,
+    ]
+
+
 def _start_detached(
     entry_script: Path,
     task_dir: Path,
@@ -632,22 +666,16 @@ def _start_detached(
     agent_id = environ.get(AGENT_ID_ENV, "")
     with (task_dir / RUNNER_LOG_FILE_NAME).open("ab") as runner_log:
         runner = subprocess.Popen(
-            [
-                sys.executable,
-                str(entry_script),
-                "--foreground",
-                "--task-dir",
-                str(task_dir),
-                "--chat-id",
-                chat_id,
-                "--description",
+            detached_runner_argv(
+                entry_script,
+                task_dir,
                 description,
-                *(["--agent-id", agent_id] if agent_id else []),
-                *(["--keep-host-awake"] if is_keeping_host_awake else []),
-                *(["--waiter"] if is_waiter else []),
-                "--",
-                *command,
-            ],
+                chat_id,
+                agent_id,
+                command,
+                is_keeping_host_awake,
+                is_waiter,
+            ),
             env={key: value for key, value in environ.items() if key != AGENT_ID_ENV},
             stdin=subprocess.DEVNULL,
             stdout=runner_log,

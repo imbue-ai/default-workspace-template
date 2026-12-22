@@ -1,0 +1,1 @@
+`oom_priority.proctree` gains `list_child_pids`, a process's direct children read from `/proc` with the thread ids gVisor lists beside them filtered out. `list_descendant_pids` now builds on it, and the Screen's band sweep uses it to find the session program's children.

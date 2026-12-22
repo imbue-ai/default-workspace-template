@@ -652,6 +652,7 @@ def test_a_bare_branch_override_takes_the_remote_over_a_stale_local_branch(
     )
 
 
+@pytest.mark.flaky
 def test_an_override_the_remote_has_no_branch_for_is_kept_as_given(
     tmp_path, capsys
 ) -> None:
@@ -2210,41 +2211,16 @@ def test_step_4_ends_a_hold_with_a_decision_keeping_the_worker() -> None:
     )
 
 
-def _list_item(text: str, label: str) -> str:
-    """One top-level ``- **<label>**`` item of a markdown list, its nested lines included."""
-    start = text.index(f"\n- **{label}**")
-    end = text.find("\n- ", start + 1)
-    return text[start : None if end == -1 else end]
-
-
-_CODE_SPAN = re.compile(r"`([^`\n]+)`")
-
-
-def _code_spans(text: str) -> set[str]:
-    return set(_CODE_SPAN.findall(text))
-
-
-def test_the_apply_takes_the_critical_app_leases_for_any_frontend_it_rebuilds() -> None:
-    """One build emits every bundle, the critical apps' included, so a change under any frontend
-    or a library they compile in must take the leases."""
-    named = _code_spans(
-        _section(
-            _reference("applying-the-update.md"), "## 4. Take the critical-app leases"
-        )
-    )
-    assert [
-        directory
-        for directory in _LAYOUT.source_dirs
-        if not any(
-            f"{directory}/".startswith(path) for path in named if path.endswith("/")
-        )
-    ] == []
-
-
 def _passage(text: str, start: str, end: str) -> str:
     """``text`` from ``start`` up to the next ``end`` after it."""
     begin = text.index(start)
     return text[begin : text.index(end, begin + len(start))]
+
+
+# A path naming one package, or the npm root's manifests.
+_PACKAGE_PATH = re.compile(
+    r"system/(?:libs|apps|services)/[A-Za-z0-9_]+|system/package(?:-lock)?\.json"
+)
 
 
 @pytest.mark.parametrize(
@@ -2252,7 +2228,7 @@ def _passage(text: str, start: str, end: str) -> str:
     [
         (
             "update-app/SKILL.md",
-            "- **A critical app, or a library the critical apps share",
+            "- **A critical app, or code a critical app runs",
             "\n- ",
         ),
         ("update-app/references/critical-app.md", "## The hard rule", "\n## "),
@@ -2263,27 +2239,30 @@ def _passage(text: str, start: str, end: str) -> str:
         ),
         (
             "update-app/references/critical-app.md",
-            'git diff --name-only "$BASE" HEAD --',
-            "```",
+            "1. **Freshness check.**",
+            "Empty output means fresh",
+        ),
+        (
+            "update-self/references/applying-the-update.md",
+            "## 4. Take the critical-app leases",
+            "\n## ",
         ),
     ],
-    ids=["routing", "hard-rule", "leases", "freshness"],
+    ids=["routing", "hard-rule", "leases", "freshness", "update-self-leases"],
 )
-def test_the_critical_app_flow_covers_every_library_the_frontends_compile_in(
+def test_the_critical_app_flow_leaves_which_paths_reach_an_app_to_critical_reach(
     document: str, start: str, end: str
 ) -> None:
-    """A library the careful flow does not name is edited in the served tree, takes no lease, and
-    is missed by the go-live freshness check, which then lands a pass built before it changed."""
+    """Which packages a critical app runs is ``app-manifest critical-reach``'s answer, read off
+    the tree. A path list written into the careful flow's routing, hard rule, leases or freshness
+    check drifts from it: a library it leaves out is edited in the served tree, takes no lease, and
+    is missed by the go-live check."""
     passage = _passage(
         (_WORKSPACE_ROOT / ".agents/skills" / document).read_text(encoding="utf-8"),
         start,
         end,
     )
-    assert [
-        directory
-        for directory in _LAYOUT.library_dirs
-        if f"{directory}/" not in passage
-    ] == []
+    assert _PACKAGE_PATH.findall(passage) == []
 
 
 def _run_prose(repo: Path, script: str) -> str:

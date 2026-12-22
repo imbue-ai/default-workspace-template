@@ -540,12 +540,12 @@ function fitComposer(row: HTMLElement, textarea: HTMLTextAreaElement, isTyping: 
   row.removeAttribute("data-stacked");
   textarea.style.overflowY = "hidden";
   textarea.style.height = "auto";
-  row.toggleAttribute(
-    "data-stacked",
-    row.hasAttribute("data-attachments") || textarea.scrollHeight > textarea.clientHeight,
-  );
-  textarea.style.height = `${Math.min(textarea.scrollHeight, MAX_TEXTAREA_HEIGHT_PX)}px`;
-  const isOverflowing = textarea.scrollHeight > MAX_TEXTAREA_HEIGHT_PX;
+  // An empty box's scrollHeight measures its placeholder, which wraps when it is wider than the room beside the
+  // buttons; an empty box is one line tall whatever its placeholder says.
+  const contentHeightPx = textarea.value === "" ? textarea.clientHeight : textarea.scrollHeight;
+  row.toggleAttribute("data-stacked", row.hasAttribute("data-attachments") || contentHeightPx > textarea.clientHeight);
+  textarea.style.height = `${Math.min(contentHeightPx, MAX_TEXTAREA_HEIGHT_PX)}px`;
+  const isOverflowing = contentHeightPx > MAX_TEXTAREA_HEIGHT_PX;
   textarea.style.overflowY = isOverflowing ? "auto" : "hidden";
   const targetScrollTopPx =
     isOverflowing && isTypingAtEnd ? textarea.scrollHeight - textarea.clientHeight : scrollTopPx;
@@ -1694,6 +1694,11 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         const attachments = getComposerAttachments(chatId);
 
         messageText = "";
+        // A mention being typed went out with the text.
+        mentionDraft = null;
+        // A touch device's composer lets go of the focus as its message leaves, which closes the on-screen keyboard
+        // and gives the screen to the reply; a tap on the box brings the keyboard back for the next message.
+        if (pageDeviceClass() === "touch") messageTextareaElement?.blur();
         clearComposerAttachments(chatId);
         localStorage.removeItem(messageTextKey(chatId));
         forgetDictatedSpeech(chatId);
@@ -1975,8 +1980,10 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         }
       }
 
+      /** On a desktop, put the focus back in the box for the next message. A touch device's is left alone: the
+       *  send closed its on-screen keyboard (``prepareSend``), and focusing the box would open it again. */
       function refocusAfterSend(): void {
-        requestAnimationFrame(focusMessageTextarea);
+        if (pageDeviceClass() === "desktop") requestAnimationFrame(focusMessageTextarea);
       }
 
       async function handleStopToComposer(): Promise<void> {
@@ -2368,7 +2375,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           noteSendLeftBox(forChatId, messageId);
           stopWatchingUnconfirmedTurn(recovery);
           if (notices.get(forChatId) === shown) notices.delete(forChatId);
-          if (currentChatId === forChatId) focusMessageTextarea();
+          if (currentChatId === forChatId) refocusAfterSend();
         } catch (err) {
           dropOutgoing(forChatId, outgoingId);
           if (settleSendToChatNotYetAnAgent(forChatId, messageId, null)) {
@@ -2471,7 +2478,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           await launchForFirstSend(forChatId, choice, true, recovery.sentText);
           clearRestoredMessage(forChatId, recovery.text, recovery.attachments);
           settle();
-          if (currentChatId === forChatId) focusMessageTextarea();
+          if (currentChatId === forChatId) refocusAfterSend();
         } catch (err) {
           dropOutgoing(forChatId, outgoingId);
           shown.failure = describeLaunchFailure(err, "button");
@@ -2870,7 +2877,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                     class:
                       "message-input-textbox col-start-2 row-start-1 w-full resize-none border-none bg-transparent " +
                       "px-1 py-1 type-body text-content focus:outline-none " +
-                      "placeholder:text-content-subtlest group-data-stacked/row:col-span-3 group-data-stacked/row:col-start-1 " +
+                      "placeholder:truncate placeholder:text-content-subtlest group-data-stacked/row:col-span-3 group-data-stacked/row:col-start-1 " +
                       "disabled:cursor-not-allowed disabled:opacity-disabled",
                     // A name of its own, so a screen reader does not call the composer by whatever its placeholder says.
                     "aria-label": "Message",

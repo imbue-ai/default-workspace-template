@@ -49,7 +49,6 @@ from imbue.system_interface.shell.desktop_document import cascade_frame
 from imbue.system_interface.shell.desktop_document import clamp_frame_into_unit_square
 from imbue.system_interface.shell.desktop_document import default_launch_path_id
 from imbue.system_interface.shell.desktop_document import default_shortcut_targets
-from imbue.system_interface.shell.desktop_document import default_shortcut_targets_on
 from imbue.system_interface.shell.desktop_document import desktop_seeded_from
 from imbue.system_interface.shell.desktop_document import effective_placements
 from imbue.system_interface.shell.desktop_document import find_window_at
@@ -69,7 +68,7 @@ from imbue.system_interface.shell.desktop_document import pinned_apps
 from imbue.system_interface.shell.desktop_document import pinned_window_frame
 from imbue.system_interface.shell.desktop_document import place_shortcuts
 from imbue.system_interface.shell.desktop_document import reading_order_cell
-from imbue.system_interface.shell.desktop_document import seed_desktop_shortcuts
+from imbue.system_interface.shell.desktop_document import seed_shortcuts
 from imbue.system_interface.shell.desktop_document import shortcut_targets_on
 from imbue.system_interface.shell.desktop_document import snap_zone_for_release
 from imbue.system_interface.shell.desktop_document import unsnap_frame
@@ -103,6 +102,7 @@ from imbue.system_interface.shell.testing import desktop_with_windows
 from imbue.system_interface.shell.testing import placement_record
 from imbue.system_interface.shell.testing import registry_row_toml
 from imbue.system_interface.shell.testing import screen_row_toml
+from imbue.system_interface.shell.testing import shortcut_apps_of
 from imbue.system_interface.shell.testing import shortcut_at
 from imbue.system_interface.shell.testing import targets_and_cells
 from imbue.system_interface.shell.testing import window_record
@@ -537,37 +537,50 @@ def test_the_pinned_apps_are_the_non_internal_rows_that_carry_a_pin(tmp_path: Pa
     )
 
 
-# Desktops: shortcuts
-
-
-def _desktop_with_shortcuts(*shortcuts: DesktopShortcut) -> Desktop:
-    empty = desktop_with_windows()
-    return empty.model_copy_update(to_update(empty.field_ref().shortcuts, shortcuts))
+# Shortcuts: one list per person
 
 
 def test_setting_a_shortcut_replaces_the_same_target_in_place_and_appends_a_new_one() -> None:
-    desktop = _desktop_with_shortcuts(shortcut_at("chat", "new", 0, 0), shortcut_at("files", "new", 1, 0))
-    flipped = with_shortcut(desktop, shortcut_at("chat", "new", 0, 0, ShortcutMode.NEW))
-    assert [shortcut.target.app for shortcut in flipped.shortcuts] == ["chat", "files"]
-    assert flipped.shortcuts[0].mode is ShortcutMode.NEW
+    held = (shortcut_at("chat", "new", 0, 0), shortcut_at("files", "new", 1, 0))
+    flipped = with_shortcut(held, shortcut_at("chat", "new", 0, 0, ShortcutMode.NEW))
+    assert shortcut_apps_of(flipped) == ("chat", "files")
+    assert flipped[0].mode is ShortcutMode.NEW
     added = with_shortcut(flipped, shortcut_at("terminal", "new", 2, 0))
-    assert [shortcut.target.app for shortcut in added.shortcuts] == ["chat", "files", "terminal"]
+    assert shortcut_apps_of(added) == ("chat", "files", "terminal")
     assert next_shortcut_cell(added) == GridCell(column=3, row=0)
     removed = without_shortcut(added, AppName("files"), LaunchPathId("new"))
-    assert [shortcut.target.app for shortcut in removed.shortcuts] == ["chat", "terminal"]
+    assert shortcut_apps_of(removed) == ("chat", "terminal")
+    # Another launch path of an app the list holds is a shortcut of its own, and removing one leaves the other.
+    both = with_shortcut(removed, shortcut_at("chat", "root", 3, 0))
+    assert targets_and_cells(both) == [("chat", "new", 0, 0), ("terminal", "new", 2, 0), ("chat", "root", 3, 0)]
+    assert targets_and_cells(without_shortcut(both, AppName("chat"), LaunchPathId("new"))) == [
+        ("terminal", "new", 2, 0),
+        ("chat", "root", 3, 0),
+    ]
+    # The edits answer a new list and leave the one they were given as it was.
+    assert shortcut_apps_of(held) == ("chat", "files") and held[0].mode is ShortcutMode.FOCUS
 
 
 def test_moving_a_shortcut_onto_an_occupied_cell_displaces_the_occupant_to_the_nearest_free_cell() -> None:
-    desktop = _desktop_with_shortcuts(shortcut_at("chat", "new", 0, 0), shortcut_at("files", "new", 0, 1))
-    moved = with_shortcut_moved(desktop, AppName("files"), LaunchPathId("new"), GridCell(column=0, row=0))
-    assert {shortcut.target.app: shortcut.cell for shortcut in moved.shortcuts} == {
+    held = (shortcut_at("chat", "new", 0, 0), shortcut_at("files", "new", 0, 1))
+    moved = with_shortcut_moved(held, AppName("files"), LaunchPathId("new"), GridCell(column=0, row=0))
+    assert {shortcut.target.app: shortcut.cell for shortcut in moved} == {
         "files": GridCell(column=0, row=0),
         "chat": GridCell(column=0, row=1),
     }
-    assert with_shortcut_moved(desktop, AppName("nope"), LaunchPathId("new"), GridCell(column=3, row=3)) is desktop
+    assert shortcut_apps_of(moved) == ("chat", "files")
+    assert with_shortcut_moved(held, AppName("nope"), LaunchPathId("new"), GridCell(column=3, row=3)) is held
 
 
-def test_a_new_desktop_is_seeded_from_every_non_internal_default_shortcut_in_one_row(tmp_path: Path) -> None:
+def test_the_next_free_cell_is_the_first_in_reading_order_no_shortcut_holds() -> None:
+    assert next_shortcut_cell(()) == GridCell(column=0, row=0)
+    assert next_shortcut_cell((shortcut_at("chat", "new", 1, 0),)) == GridCell(column=0, row=0)
+    assert next_shortcut_cell((shortcut_at("chat", "new", 0, 0), shortcut_at("files", "new", 2, 0))) == GridCell(
+        column=1, row=0
+    )
+
+
+def test_the_standard_set_is_seeded_from_every_non_internal_default_shortcut_in_one_row(tmp_path: Path) -> None:
     rows = read_registry(
         write_registry(
             tmp_path / "apps.toml",
@@ -588,7 +601,7 @@ def test_a_new_desktop_is_seeded_from_every_non_internal_default_shortcut_in_one
             registry_row_toml("odd", "http://localhost:5", default_shortcuts=[("make", "focus")]),
         )
     )
-    seeded = seed_desktop_shortcuts(rows)
+    seeded = seed_shortcuts(rows)
     assert [(str(shortcut.target.app), str(shortcut.target.launch), shortcut.mode.value) for shortcut in seeded] == [
         ("chat", "new", "new"),
         ("files", "open", "focus"),
@@ -665,7 +678,7 @@ def test_each_app_is_seeded_with_its_default_shortcut_preferring_one_taking_no_t
         )
     )
 
-    seeded = seed_desktop_shortcuts(rows)
+    seeded = seed_shortcuts(rows)
 
     assert [(str(shortcut.target.app), str(shortcut.target.launch), shortcut.mode) for shortcut in seeded] == [
         ("notes", "open", ShortcutMode.FOCUS),
@@ -698,7 +711,7 @@ def test_an_app_declaring_several_default_shortcuts_is_seeded_with_each_it_offer
         )
     )
 
-    seeded = seed_desktop_shortcuts(rows)
+    seeded = seed_shortcuts(rows)
 
     assert [(str(shortcut.target.app), str(shortcut.target.launch), shortcut.cell.column) for shortcut in seeded] == [
         ("screen", "screen", 0),
@@ -711,17 +724,17 @@ def test_an_app_declaring_several_default_shortcuts_is_seeded_with_each_it_offer
     assert _pairs(first_default_shortcut_targets(rows, {AppName("screen"), AppName("gone")})) == {("screen", "screen")}
 
 
-def test_an_untouched_desktop_seeded_before_a_late_app_registered_is_seeded_again_in_launcher_order(
+def test_an_untouched_list_seeded_before_a_late_app_registered_is_seeded_again_in_launcher_order(
     tmp_path: Path,
 ) -> None:
     before_chat, with_chat = builtin_registry_rows(tmp_path)
-    home = _desktop_with_shortcuts(*seed_desktop_shortcuts(before_chat))
+    untouched = seed_shortcuts(before_chat)
     offered = default_shortcut_targets(before_chat)
     assert {str(target.app) for target in offered} == set(BUILTIN_SHORTCUT_APPS_BEFORE_CHAT)
 
-    reconciled = with_default_shortcuts_offered(home, with_chat, offered)
+    reconciled = with_default_shortcuts_offered(untouched, with_chat, offered)
 
-    assert reconciled.shortcuts == seed_desktop_shortcuts(with_chat)
+    assert reconciled == seed_shortcuts(with_chat)
     assert targets_and_cells(reconciled) == [
         ("chat", "root", 0, 0),
         ("getting-started", "open", 1, 0),
@@ -729,30 +742,29 @@ def test_an_untouched_desktop_seeded_before_a_late_app_registered_is_seeded_agai
         ("browser", "new", 3, 0),
         ("terminal", "new", 4, 0),
     ]
-    assert reconciled.shortcuts[0].mode is ShortcutMode.FOCUS
+    assert reconciled[0].mode is ShortcutMode.FOCUS
 
 
-def test_a_touched_desktop_gets_a_late_apps_shortcut_at_the_next_free_cell_with_nothing_else_moved(
+def test_a_touched_list_gets_a_late_apps_shortcut_at_the_next_free_cell_with_nothing_else_moved(
     tmp_path: Path,
 ) -> None:
     before_chat, with_chat = builtin_registry_rows(tmp_path)
-    seeded = _desktop_with_shortcuts(*seed_desktop_shortcuts(before_chat))
-    touched = with_shortcut_moved(seeded, AppName("getting-started"), LaunchPathId("open"), GridCell(column=0, row=2))
+    touched = with_shortcut_moved(
+        seed_shortcuts(before_chat), AppName("getting-started"), LaunchPathId("open"), GridCell(column=0, row=2)
+    )
 
     reconciled = with_default_shortcuts_offered(touched, with_chat, default_shortcut_targets(before_chat))
 
-    assert reconciled.shortcuts[:-1] == touched.shortcuts
-    (chat,) = (shortcut for shortcut in reconciled.shortcuts if shortcut.target.app == "chat")
-    assert chat == reconciled.shortcuts[-1]
+    assert reconciled[:-1] == touched
+    (chat,) = (shortcut for shortcut in reconciled if shortcut.target.app == "chat")
+    assert chat == reconciled[-1]
     assert (chat.target.launch, chat.mode, chat.cell) == ("root", ShortcutMode.FOCUS, next_shortcut_cell(touched))
     assert chat.cell == GridCell(column=0, row=0)
 
 
 def test_a_late_apps_shortcut_is_not_added_where_its_target_already_is(tmp_path: Path) -> None:
     before_chat, with_chat = builtin_registry_rows(tmp_path)
-    placed_by_hand = _desktop_with_shortcuts(
-        *seed_desktop_shortcuts(before_chat), shortcut_at("chat", "root", 6, 3, ShortcutMode.FOCUS)
-    )
+    placed_by_hand = (*seed_shortcuts(before_chat), shortcut_at("chat", "root", 6, 3, ShortcutMode.FOCUS))
 
     reconciled = with_default_shortcuts_offered(placed_by_hand, with_chat, default_shortcut_targets(before_chat))
 
@@ -771,8 +783,8 @@ def test_an_offered_app_an_internal_app_and_an_app_without_a_usable_default_shor
             registry_row_toml("odd", "http://localhost:5", default_shortcuts=[("make", "focus")]),
         )
     )
-    # The user removed the chat's shortcut after it was offered: an empty desktop the seed no longer matches.
-    emptied = _desktop_with_shortcuts()
+    # The person removed the chat's shortcut after it was offered: an empty list the seed no longer matches.
+    emptied: tuple[DesktopShortcut, ...] = ()
 
     chat_root = ShortcutTarget(app=AppName("chat"), launch=LaunchPathId("root"))
     assert with_default_shortcuts_offered(emptied, rows, {chat_root}) is emptied
@@ -800,9 +812,9 @@ def test_an_app_that_keeps_its_shortcuts_off_the_desktop_is_neither_seeded_nor_o
     )
     chat_root = ShortcutTarget(app=AppName("chat"), launch=LaunchPathId("root"))
 
-    assert [shortcut.target for shortcut in seed_desktop_shortcuts(rows)] == [chat_root]
+    assert [shortcut.target for shortcut in seed_shortcuts(rows)] == [chat_root]
     assert default_shortcut_targets(rows) == {chat_root}
-    seeded = _desktop_with_shortcuts(*seed_desktop_shortcuts(rows))
+    seeded = seed_shortcuts(rows)
     assert with_default_shortcuts_offered(seeded, rows, {chat_root}) is seeded
     # A bare ``open`` op still runs the launch the app's shortcut names.
     assert default_launch_path_id(rows[1]) == "open"
@@ -813,10 +825,10 @@ def test_an_offered_apps_further_default_shortcut_is_added_at_the_next_free_cell
     rows = read_registry(
         write_registry(tmp_path / "apps.toml", screen_row_toml([("screen", "focus"), ("browser", "focus")]))
     )
-    desktop = _desktop_with_shortcuts(shortcut_at("chat", "new", 0, 0), shortcut_at("screen", "screen", 2, 1))
+    held = (shortcut_at("chat", "new", 0, 0), shortcut_at("screen", "screen", 2, 1))
 
     reconciled = with_default_shortcuts_offered(
-        desktop, rows, {ShortcutTarget(app=AppName("screen"), launch=LaunchPathId("screen"))}
+        held, rows, {ShortcutTarget(app=AppName("screen"), launch=LaunchPathId("screen"))}
     )
 
     assert targets_and_cells(reconciled) == [
@@ -824,36 +836,29 @@ def test_an_offered_apps_further_default_shortcut_is_added_at_the_next_free_cell
         ("screen", "screen", 2, 1),
         ("screen", "browser", 1, 0),
     ]
-    assert reconciled.shortcuts[-1].mode is ShortcutMode.FOCUS
+    assert reconciled[-1].mode is ShortcutMode.FOCUS
 
 
 def test_only_the_shortcuts_of_apps_no_row_registers_are_dropped(tmp_path: Path) -> None:
     _, with_chat = builtin_registry_rows(tmp_path)
-    desktop = _desktop_with_shortcuts(
-        shortcut_at("chat", "new", 0, 0), shortcut_at("retired", "new", 0, 1), shortcut_at("files", "new", 0, 2)
-    )
+    held = (shortcut_at("chat", "new", 0, 0), shortcut_at("retired", "new", 0, 1), shortcut_at("files", "new", 0, 2))
 
-    kept = without_shortcuts_of_unregistered_apps(desktop, with_chat)
+    kept = without_shortcuts_of_unregistered_apps(held, with_chat)
 
     assert targets_and_cells(kept) == [("chat", "new", 0, 0), ("files", "new", 0, 2)]
     assert without_shortcuts_of_unregistered_apps(kept, with_chat) is kept
 
 
-def test_the_targets_on_a_desktop_are_every_shortcuts_or_only_those_of_a_default_shortcut(
-    tmp_path: Path,
-) -> None:
-    _, with_chat = builtin_registry_rows(tmp_path)
-    desktop = _desktop_with_shortcuts(
-        shortcut_at("chat", "new", 0, 0), shortcut_at("files", "new", 1, 0), shortcut_at("unregistered", "open", 2, 0)
-    )
+def test_the_targets_on_several_lists_are_every_target_some_list_holds() -> None:
+    owners = (shortcut_at("chat", "new", 0, 0), shortcut_at("files", "new", 1, 0))
+    visitors = (shortcut_at("files", "new", 0, 0), shortcut_at("unregistered", "open", 2, 0))
 
-    assert _pairs(shortcut_targets_on([desktop, _desktop_with_shortcuts()])) == {
+    assert _pairs(shortcut_targets_on([owners, visitors, ()])) == {
         ("chat", "new"),
         ("files", "new"),
         ("unregistered", "open"),
     }
-    # The chat's default shortcut is its ``root`` launch path, not ``new``.
-    assert _pairs(default_shortcut_targets_on(desktop, with_chat)) == {("files", "new")}
+    assert shortcut_targets_on([]) == frozenset()
 
 
 # Layouts
@@ -945,23 +950,13 @@ def test_a_pulled_out_window_stays_where_it_is_and_every_showing_verb_brings_it_
     assert stored_without_key.is_detached is False
 
 
-def test_a_desktop_seeded_from_another_copies_its_shortcuts_wallpaper_and_windows_as_new_windows() -> None:
+def test_a_desktop_seeded_from_another_copies_its_wallpaper_and_windows_as_new_windows() -> None:
     settled = window_record(WindowId("win-000000000000000a"), "terminal", "/?session=terminal-1")
     pinned = window_record(
         WindowId("win-000000000000000c"), "chat", "/", is_pinned=True, scope=LocationScope.INDEPENDENT
     )
     bare = desktop_with_windows(settled, pinned)
     source = bare.model_copy_update(
-        to_update(
-            bare.field_ref().shortcuts,
-            (
-                DesktopShortcut(
-                    target=ShortcutTarget(app=AppName("terminal"), launch=LaunchPathId("new")),
-                    mode=ShortcutMode.NEW,
-                    cell=GridCell(column=0, row=0),
-                ),
-            ),
-        ),
         to_update(bare.field_ref().wallpaper, Wallpaper(kind=WallpaperKind.BUNDLED, name=WallpaperName("dunes"))),
     )
     later = TEST_NOW + timedelta(hours=1)
@@ -977,7 +972,7 @@ def test_a_desktop_seeded_from_another_copies_its_shortcuts_wallpaper_and_window
     )
     assert (seeded.id, seeded.name, seeded.color, seeded.glyph) == ("alice", "Alice", "#16A34A", 1)
     assert seeded.owner == "user:user-alice" and source.owner is None
-    assert seeded.shortcuts == source.shortcuts and seeded.wallpaper == source.wallpaper
+    assert seeded.wallpaper == source.wallpaper
     copied, copied_pinned = seeded.windows
     assert (copied.id, copied.app, copied.path, copied.title) == ("win-00000000000000ff", "terminal", settled.path, "")
     assert copied.opened_at == later

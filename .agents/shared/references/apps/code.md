@@ -11,6 +11,7 @@ What a scaffolded app's starter sets up, and the rules the app's code keeps.
 - Markup an element reference can name
 - The content-security policy
 - A page that is mostly visual effect
+- What the app logs
 - Raw data and its source
 - Using another app
 - Running a skill
@@ -131,6 +132,11 @@ The rules that follow from it:
 - **Write plain `<a href>` links** and no link handling of your own. A
   `window.open` to any of the workspace's own addresses is routed the same way
   and returns `null`.
+- **Give an element's own right-click rows to the installer's `extraRows`**
+  (Rename, Delete, a "Move to" submenu, each with an icon if you like), never
+  to a right-click menu the page draws itself: the element menu already draws
+  them in the workspace's look, beside the rows every app gets
+  (`.agents/shared/references/right-click-menus.md`).
 
 ## Markup an element reference can name
 
@@ -166,6 +172,13 @@ Before you build a page whose point is how it looks in motion (a 3D scene, an
 animation that fills the window, a large surface to pan or zoom), and when the
 user says a page flickers, blinks or shows blank patches, read
 `code/graphics.md`. No other page needs it.
+
+## What the app logs
+
+Before you write a line the app or its fetch prints (a failure, a summary
+with counts), read `.agents/shared/references/log-messages.md`: the error
+scan judges each line by its wording, and a count written the wrong way
+reads as a failure.
 
 ## Raw data and its source
 

@@ -1,8 +1,9 @@
 """The raise-only band sweep (docs/system/specs/screen/spec.md section 9.4).
 
 Programs started from the Screen itself (the XFCE menu, a terminal on it) inherit the session's band, which is
-the stack's own, so every ten seconds every descendant of ``screen-session`` whose executable is not one of the
-session's own is raised to ``AGENT_SUBPROCESS``, and Chromium's processes, wherever they hang in the tree, are
+the stack's own, so every ten seconds every descendant of ``screen-session`` below its two children (the D-Bus bus
+``dbus-run-session`` starts and the XFCE session it runs) whose executable is not one of the session's own is
+raised to ``AGENT_SUBPROCESS``, and Chromium's processes, wherever they hang in the tree, are
 remapped into the shared-browser band the way the browser app's ``oom_retag`` did: Chromium overwrites the
 inherited ``oom_score_adj`` once per process with its own gradation (browser 0, gpu and utility 200, renderers
 300), and an order-preserving remap into ``[SHARED_BROWSER_FLOOR, SHARED_BROWSER]`` keeps renderers at the ceiling
@@ -30,6 +31,7 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
 from oom_priority import bands
+from oom_priority.proctree import list_child_pids
 from oom_priority.proctree import list_descendant_pids
 
 SWEEP_INTERVAL_SECONDS: Final[float] = 10.0
@@ -72,6 +74,10 @@ class ProcessTreeInterface(MutableModel, ABC):
         """Every current descendant of ``pid``."""
 
     @abstractmethod
+    def children(self, pid: int) -> list[int]:
+        """The current direct children of ``pid``."""
+
+    @abstractmethod
     def executable_name(self, pid: int) -> str | None:
         """The executable's name, or None when the process is gone."""
 
@@ -89,6 +95,9 @@ class ProcProcessTree(ProcessTreeInterface):
 
     def descendants(self, pid: int) -> list[int]:
         return list_descendant_pids(pid)
+
+    def children(self, pid: int) -> list[int]:
+        return list_child_pids(pid)
 
     def executable_name(self, pid: int) -> str | None:
         try:
@@ -124,7 +133,13 @@ def sweep_once(session_pid: int | None, chromium_pids: Sequence[int], tree: Proc
     skipped, and a value already at or above its band is left alone."""
     candidates: list[int] = []
     if session_pid is not None:
-        candidates.extend(tree.descendants(session_pid))
+        # The session program's children are the session itself: its bus, and the XFCE session, which runs as a
+        # shell (startxfce4's xinitrc) until it execs xfce4-session, a name no sweep may take for a program on the
+        # Screen, since the band it raises survives the exec. The children are read after the descendants, so a
+        # child forked between the two reads is still left out.
+        session_descendants = tree.descendants(session_pid)
+        session_own = set(tree.children(session_pid))
+        candidates.extend(pid for pid in session_descendants if pid not in session_own)
     for chromium_pid in chromium_pids:
         candidates.append(chromium_pid)
         candidates.extend(tree.descendants(chromium_pid))
