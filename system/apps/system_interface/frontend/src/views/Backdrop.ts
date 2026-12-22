@@ -24,7 +24,9 @@ import { shortcutKey } from "../model/records";
 import { appByName, effectiveWindowTitle, isAppShownStopped } from "../reducers/desktopState";
 import type { TaskbarEntry } from "../reducers/desktopState";
 import type { DesktopStore } from "../store/DesktopStore";
+import type { WindowArrival } from "../model/avatarVisit";
 import { FloatingEntries } from "./FloatingEntries";
+import type { FloatingAvatarVisit } from "./FloatingEntries";
 import { DESKTOP_ROOT_ATTRIBUTE } from "../pages/livePages";
 import { Overview } from "./Overview";
 import type { OverviewAttrs } from "./Overview";
@@ -47,6 +49,10 @@ export interface BackdropAttrs {
   readonly isAvatarHeld: boolean;
   /** Raised as a page's character lands as the floating avatar. */
   readonly avatarLandingCount: number;
+  /** The avatar's visit to a window, or null with none under way. */
+  readonly avatarVisit: FloatingAvatarVisit | null;
+  /** The window a visit holds unseen or slides into place, and which of the two; null for none. */
+  readonly windowArrival: { readonly windowId: string; readonly arrival: WindowArrival } | null;
   readonly openEntryMenuWindowId: string | null;
   /** Spread onto a window's maximize control: resting on it opens that window's size menu. */
   readonly sizeMenuTrigger: (windowId: string) => m.Attributes;
@@ -223,6 +229,7 @@ export function Backdrop(): m.Component<BackdropAttrs> {
                           stackIndex: index,
                           isFocused: window.id === focusedWindowId,
                           isMoving: window.id === movingWindowId,
+                          arrival: attrs.windowArrival?.windowId === window.id ? attrs.windowArrival.arrival : null,
                           isTouch: state.modes.isTouch,
                           isOnViewedDesktop: isViewing,
                           isMenuOpen: attrs.openMenuWindowId === window.id,
@@ -257,6 +264,7 @@ export function Backdrop(): m.Component<BackdropAttrs> {
             avatar: state.avatar,
             isAvatarHeld: attrs.isAvatarHeld,
             avatarLandingCount: attrs.avatarLandingCount,
+            avatarVisit: attrs.avatarVisit,
             rectOf: (entry) => store.renderedFloatingEntryRect(entry.window.app, entry.look?.position ?? null),
             openMenuWindowId: attrs.openEntryMenuWindowId,
             onClick: attrs.onEntryClick,

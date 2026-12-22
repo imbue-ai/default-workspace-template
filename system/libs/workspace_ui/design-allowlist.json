@@ -98,6 +98,16 @@
     },
     {
       "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "window-arrive 320ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+      "reason": "The checklist's slide into place as the avatar visits it is a one-off flourish, timed with the avatar's spin in (model/avatarVisit.ts), which keeps its own timing (spec: Motion)."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "arrive-fade 320ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+      "reason": "The checklist's slide into place as the avatar visits it is a one-off flourish, timed with the avatar's spin in (model/avatarVisit.ts), which keeps its own timing (spec: Motion)."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
       "match": "oklch(0.7 0.16 ",
       "reason": "The tour's ring is a rainbow by design: every hue at one lightness and chroma, which the system's families cannot give (it has no purple, pink, blue or orange, and the accent turns with the workspace colour)."
     },

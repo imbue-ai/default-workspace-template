@@ -38,6 +38,8 @@ function render(overrides: Partial<BackdropAttrs> = {}): HTMLElement {
     floatingEntries: [],
     isAvatarHeld: false,
     avatarLandingCount: 0,
+    avatarVisit: null,
+    windowArrival: null,
     openEntryMenuWindowId: null,
     sizeMenuTrigger: () => ({}),
     onEntryClick: vi.fn(),
