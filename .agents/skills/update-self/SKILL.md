@@ -12,7 +12,9 @@ This workspace stays connected to the template it was made from by the
 the live tree from an unverified state: a **worker** merges and validates the
 release on its own branch, and one atomic, rollback-on-failure **apply**
 lands the result. You are the **lead**. A **pass** is one run of this skill,
-from Step 1 to teardown.
+from Step 1 to teardown. Nothing lands before the worker's checks pass, on
+purpose: an unchecked release can break every app, and the chat the user would
+report it from.
 
 ## Standing instructions
 

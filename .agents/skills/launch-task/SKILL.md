@@ -17,6 +17,10 @@ its branch (`mngr/$NAME`), and the local runtime path
 - After a compaction, re-read `.agents/shared/references/lead-proxy.md` before
   you handle the worker's next report.
 - Always include clear success criteria in the task description.
+- When the user is waiting on the result, write those criteria as
+  `.agents/shared/references/when-the-user-waits-on-a-worker.md` says: the
+  worker shows its work at a milestone as soon as it does the job, and runs its
+  tests after, unless the tests are the point.
 - Background-poll the report file -- never block on it. The reply you
   need is a file appearing on disk, not the worker process exiting.
 - Do not use `mngr wait` for completion signaling on these workers;
@@ -98,7 +102,8 @@ cat << 'BODY_EOF'
 <any relevant context: file paths, prior attempts, constraints>
 
 ## Success criteria
-<what "done" looks like -- be specific>
+<what "done" looks like -- be specific; for work the user waits on, also
+what the first milestone shows>
 
 ## Reporting back
 Follow `.agents/shared/references/worker-reporting.md` for the full

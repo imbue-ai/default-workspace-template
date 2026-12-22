@@ -30,7 +30,8 @@ test the two sides together.
    enough: the change lands through the update apply (pre-flight,
    health-checked, auto-rollback), and only once a harden worker has hardened
    it. The apply keeps its rollback point, and the shell offers it back to the
-   user as a notice they alone close.
+   user as a notice they alone close. This wait is on purpose:
+   a broken critical app takes down the screen the user would see the error on.
 
 The loop stays cheap: you edit the worktree, build, and refresh the preview in
 place (seconds). The expensive test and review gate runs once, in a harden

@@ -14,7 +14,9 @@ the **source**, into this one, over a live SSH session to it. You are the
 produce the whole inventory and audit, and put every question to the user up
 front. Then a **worker** does the transfer, the re-registration and the
 chat recreation on its own branch, and you proxy its
-questions, merge, verify, and write the summary.
+questions, merge, verify, and write the summary. Nothing lands before the
+worker's checks pass, on purpose: an unchecked transfer can lose or duplicate
+what the user has no other copy of.
 
 ## Standing instructions
 
