@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
@@ -16,14 +17,20 @@ from typing import Final
 import pytest
 from loguru import logger
 from playwright.sync_api import Page
+from werkzeug.serving import make_server
 from werkzeug.test import TestResponse
+from werkzeug.wrappers import Request
+from werkzeug.wrappers import Response
 
 from app_manifest.primitives import AppName
 from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord
 from app_manifest.records import RecordReference
 from app_manifest.records import write_record
+from app_manifest.registry import APP_CONTRACT_ROUTE
+from app_manifest.registry import CONTEXT_MENU_ROUTE
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
+from app_manifest.registry import SHELL_CONTEXT_MENU_PATH
 from app_manifest.registry import SHELL_MODULE_PATHS
 from app_manifest.selection import ALWAYS_RUN_GUARDS
 
@@ -342,6 +349,67 @@ def built_app_contract_source() -> str:
     if not SHELL_APP_CONTRACT_PATH.is_file():
         pytest.skip(f"the shell's frontend is not built: no {SHELL_APP_CONTRACT_PATH} (`cd system && npm run build`)")
     return SHELL_APP_CONTRACT_PATH.read_text()
+
+
+# Where this file sits in a checkout, which a user-built app's environment installs app-manifest from, by path and editable.
+_PATH_IN_CHECKOUT: Final[Path] = Path("system/libs/app_manifest/src/app_manifest/testing.py")
+_THIS_FILE: Final[Path] = Path(__file__).resolve()
+_SHELL_MODULE_PATH_BY_ROUTE: Final[Mapping[str, Path]] = {
+    APP_CONTRACT_ROUTE: SHELL_APP_CONTRACT_PATH,
+    CONTEXT_MENU_ROUTE: SHELL_CONTEXT_MENU_PATH,
+}
+
+
+def _read_built_shell_modules() -> dict[str, bytes]:
+    """Each of the shell's two browser modules by its route, read from this checkout's build; fails the test, naming
+    what to do, when app-manifest is not installed from a checkout or the build is missing."""
+    if _THIS_FILE.parts[-len(_PATH_IN_CHECKOUT.parts) :] != _PATH_IN_CHECKOUT.parts:
+        pytest.fail(
+            f"app_manifest.testing is imported from {_THIS_FILE}, not from a checkout, so it cannot find "
+            "the checkout's build of the shell. Install app-manifest editable from the checkout: "
+            '`app-manifest = { path = "../../libs/app_manifest", editable = true }` under [tool.uv.sources].'
+        )
+    checkout_root = _THIS_FILE.parents[len(_PATH_IN_CHECKOUT.parts) - 1]
+    missing = [
+        str(checkout_root / path)
+        for path in _SHELL_MODULE_PATH_BY_ROUTE.values()
+        if not (checkout_root / path).is_file()
+    ]
+    if missing:
+        pytest.fail(
+            f"the shell's frontend is not built in this checkout: no {', '.join(missing)}. Build it from "
+            f"{checkout_root} with `uv run --no-sync app-manifest ensure-frontends`, which the test gate's "
+            "select-tests runs before an app's suite in a checkout that lacks it."
+        )
+    return {route: (checkout_root / path).read_bytes() for route, path in _SHELL_MODULE_PATH_BY_ROUTE.items()}
+
+
+@contextmanager
+def serving_built_shell_modules() -> Generator[str]:
+    """A stand-in for the workspace shell on a free loopback port, for a browser test of an app's real shell modules
+    such as its right-click menu: it answers a GET of ``/_static/app_contract.js`` or ``/_static/context_menu.js``
+    with this checkout's build of that module, and 404 for anything else. Yields its URL, which the test points the
+    app SDK at through the SDK's own setting:
+    ``monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, url)``, with the name from ``imbue.app_sdk.shell_client``.
+    Reads the build before serving, and fails the test there, naming the build to run, when it is missing."""
+    source_by_route = _read_built_shell_modules()
+
+    @Request.application
+    def answer(request: Request) -> Response:
+        source = source_by_route.get(request.path)
+        if source is None:
+            return Response("Not found", status=404)
+        return Response(source, mimetype="text/javascript")
+
+    server = make_server("127.0.0.1", 0, answer, threaded=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
 
 
 _SHELL_STAND_IN_TEMPLATE: Final[str] = """<!doctype html>

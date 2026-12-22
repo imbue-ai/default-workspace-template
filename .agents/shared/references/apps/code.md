@@ -129,6 +129,20 @@ The rules that follow from it:
   shell. Keep that call, and its `SHELL_MODULE_ROUTE_KEY` entry in
   `ROUTE_TABLE`. A module import is a fetch without cookies, which the
   forwarder refuses across origins.
+- **Test through a stand-in for the shell, never a path into its build.** A
+  test points the SDK at a stand-in through the SDK's own setting:
+  `monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, url)`, with the name
+  from `imbue.app_sdk.shell_client` (an unused loopback port stands in for no
+  shell, and the modules answer 404). A browser test of the real modules, such
+  as the right-click menu, takes `url` from
+  `with serving_built_shell_modules() as url:` in `app_manifest.testing`, a
+  stand-in that serves this checkout's build of the shell; the test gate
+  builds it before the app's suite. That helper needs `app-manifest[testing]`
+  in the dev group, installed editable from the checkout under
+  `[tool.uv.sources]`:
+  `app-manifest = { path = "../../libs/app_manifest", editable = true }`.
+  Never read the two modules from the shell's `static/` directory by path:
+  `system/test_user_apps_get_shell_modules_from_the_shell.py` fails on it.
 - **Write plain `<a href>` links** and no link handling of your own. A
   `window.open` to any of the workspace's own addresses is routed the same way
   and returns `null`.
