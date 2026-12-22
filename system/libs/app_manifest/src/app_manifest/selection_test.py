@@ -698,9 +698,7 @@ def test_a_user_package_runs_its_own_suite_from_its_own_directory(workspace: Pat
     ],
 )
 @pytest.mark.parametrize("is_fresh_worktree", [False, True])
-def test_a_user_packages_browser_tests_build_no_frontend(
-    workspace: Path, path: str, own_run: str, is_fresh_worktree: bool
-) -> None:
+def test_a_user_service_builds_no_frontend(workspace: Path, path: str, own_run: str, is_fresh_worktree: bool) -> None:
     _user_package(workspace, has_tests=True)
     write_repo_file(
         workspace,
@@ -714,6 +712,52 @@ def test_a_user_packages_browser_tests_build_no_frontend(
     selection = _select(workspace, [path])
 
     assert _command_lines(selection) == [_ALWAYS_RUN, _POLLER_SYNC, own_run]
+
+
+def _user_app(workspace: Path) -> None:
+    # The fixture's root members glob system/apps, so the root excludes this one to make it a user package.
+    root_pyproject = workspace / "pyproject.toml"
+    fixture_exclude = 'exclude = ["system/libs/ui"]'
+    root_text = root_pyproject.read_text()
+    assert fixture_exclude in root_text
+    root_pyproject.write_text(root_text.replace(fixture_exclude, 'exclude = ["system/libs/ui", "system/apps/digest"]'))
+    write_repo_file(workspace, "system/apps/digest/pyproject.toml", '[project]\nname = "digest"\ndependencies = []\n')
+    write_repo_file(workspace, "system/apps/digest/src/digest/__init__.py", "")
+    write_repo_file(workspace, "system/apps/digest/src/digest/runner.py", "PORT = 1\n")
+    write_repo_file(
+        workspace,
+        "system/apps/digest/test_menu.py",
+        "import pytest\n\n\n@pytest.mark.browser\ndef test_menu() -> None:\n    pass\n",
+    )
+    commit_everything(workspace, "add a user app")
+
+
+@pytest.mark.parametrize(
+    ("path", "own_run"),
+    [
+        ("system/apps/digest/src/digest/runner.py", "(cd system/apps/digest && uv run --no-sync pytest -m '')"),
+        ("system/apps/digest/test_menu.py", "(cd system/apps/digest && uv run --no-sync pytest -m '' test_menu.py)"),
+    ],
+)
+@pytest.mark.parametrize("is_fresh_worktree", [False, True])
+def test_a_user_apps_run_builds_the_frontends_first_only_where_the_shells_modules_are_not_built(
+    workspace: Path, path: str, own_run: str, is_fresh_worktree: bool
+) -> None:
+    # A browser test of the app's real right-click menu reads the shell's built modules
+    # (``serving_built_shell_modules``), which a fresh worktree lacks.
+    _user_app(workspace)
+    if is_fresh_worktree:
+        remove_shell_modules(workspace)
+
+    selection = _select(workspace, [path])
+
+    build = _FRONTEND_BUILD if is_fresh_worktree else []
+    assert _command_lines(selection) == [
+        *build,
+        _ALWAYS_RUN,
+        "uv sync --locked --project system/apps/digest",
+        own_run,
+    ]
 
 
 def test_a_change_to_a_library_a_user_package_depends_on_runs_the_user_packages_suite(workspace: Path) -> None:
