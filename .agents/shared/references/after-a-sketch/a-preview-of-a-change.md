@@ -12,6 +12,11 @@ apply what they see: the button the preview gives them, or "go ahead", "looks
 good", "that works". A yes that comes with a change ("looks good, just make
 it teal") is a yes: apply the preview with that change in it.
 
+Build each round, and the change a yes applies, as your skill's steps say,
+yourself. A build too big for the chat goes to a background worker (the
+`launch-task` skill), and the user should not wait longer for it: the worker
+shows each round as soon as it works and runs its tests afterwards.
+
 What a preview would replace is something the user relies on, so it changes
 only on their word. End each round by saying they can ask for more changes or
 tell you to apply it, and do not push for the yes beyond that. A reply that is

@@ -18,7 +18,9 @@ version v2; adopters still read v1 repos (a slug-named `inspiration-<slug>.md`
 and no TOML), but nothing writes them.
 
 A background worker assembles the snapshot in its own worktree; you run the
-conversation, the GitHub side and the push.
+conversation, the GitHub side and the push. Nothing goes out before the
+checks pass, on purpose: a broken snapshot reaches workspaces this one cannot
+fix.
 
 ## A template shares a whole workspace; an app is shared on its own
 

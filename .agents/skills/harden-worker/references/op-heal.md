@@ -25,6 +25,7 @@ it, and you report `done` when the fix is verified.
 
 - Gate: `question`, mid-flight, when
   `.agents/shared/references/worker-reporting.md`'s rule for one applies.
+- Milestone: `type: milestone`, any name, once (Stage 4).
 - Terminal statuses: `done`, `stuck`.
 
 ## Critical-app exception
@@ -88,6 +89,13 @@ Fixed <app> on branch `<branch>`. Reaches a critical app.
 Include the incident itself as one scenario, plus 1-2 that exercise neighbouring
 code paths to confirm the fix didn't regress anything. Scenario specifics
 (template, fixtures) come from your creation reference.
+
+Once they pass, commit and declare a milestone, as
+`.agents/shared/references/worker-reporting.md` ("Milestone reports") says,
+so your lead can put the fix in front of the user while you finish: the review
+gates and the test gate are not the point of a heal. Its `## Tested` names the
+scenarios. Skip it when your fix reaches a critical app (the exception above):
+that fix lands only through the update apply, after the whole pass.
 
 ## Stage 5: Review gates
 
