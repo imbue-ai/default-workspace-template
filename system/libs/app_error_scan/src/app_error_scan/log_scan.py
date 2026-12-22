@@ -39,9 +39,18 @@ ERROR_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"|\[(error|fatal|critical)\]"
     r'|level"?[=:] ?"?(error|fatal|critical)\b'
 )
+# A soft-failure word that can name a count is not a failure where it names one that is zero ('"failed": 0',
+# "failed_uploads=0", "failures: 0"). With no lookaround in grep -E, the field name is read whole (every
+# ending starts with a character that cannot continue it), and the ending is anything but a separator before a
+# lone 0.
+_COUNTABLE_SOFT_FAILURE: Final[str] = (
+    r"(fail(ed|ure)|refused|skipp(ed|ing))[A-Za-z0-9_]*"
+    r"""( *$|[^A-Za-z0-9_"' :=]|["'] *([^ :=]|$)| +[^ :=]|["']? *[:=] *([^ 0]|0[A-Za-z0-9_.]|$))"""
+)
 SOFT_FAILURE_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"failed|failure|no such file or directory|command not found|permission denied|refused|timed out"
-    r"|falling back|keep(ing)? last|skipp(ed|ing)",
+    rf"{_COUNTABLE_SOFT_FAILURE}"
+    r"|no such file or directory|command not found|permission denied|timed out"
+    r"|falling back|keep(ing)? last",
     re.IGNORECASE,
 )
 # Lines that differ only in the time they were written are one group.

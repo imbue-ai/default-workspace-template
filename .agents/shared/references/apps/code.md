@@ -10,6 +10,7 @@ What a scaffolded app's starter sets up, and the rules the app's code keeps.
 - The shell page script
 - Markup an element reference can name
 - The content-security policy
+- What the app logs
 - Raw data and its source
 - Using another app
 - Running a skill
@@ -163,6 +164,13 @@ the app's own origin.
   page does not show up, read the app's stderr log
   (`/var/log/supervisor/<name>-stderr.log`; the `check-app-errors` skill finds
   these lines too) instead of guessing.
+
+## What the app logs
+
+Before you write a line the app or its fetch prints (a failure, a summary
+with counts), read `.agents/shared/references/log-messages.md`: the error
+scan judges each line by its wording, and a count written the wrong way
+reads as a failure.
 
 ## Raw data and its source
 
