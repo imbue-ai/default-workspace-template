@@ -114,6 +114,8 @@ let avatarFlights: PageBox[] = [];
 let isAvatarFlightTaken = true;
 /** What the pages said of where their controls for the tour are: the window, the control, and its box or null. */
 let tourTargets: [string, string, unknown][] = [];
+/** How each window is coming on screen by itself, as the views would say. */
+let pageArrivals = new Map<string, "held" | "sliding">();
 const PAGE_OPTIONS: LivePagesOptions = {
   host: "127.0.0.1:8000",
   protocol: "http:",
@@ -130,6 +132,7 @@ const PAGE_OPTIONS: LivePagesOptions = {
     tourStarts += 1;
   },
   noteTourTarget: (windowId, target, box) => tourTargets.push([windowId, target, box]),
+  windowArrivalOf: (windowId) => pageArrivals.get(windowId) ?? null,
 };
 /** Longer than the schedule the shell posts a raised window's page its focus grants over. */
 const FOCUS_GRANT_SCHEDULE_MS = 2000;
@@ -362,6 +365,7 @@ beforeEach(async () => {
   avatarFlights = [];
   isAvatarFlightTaken = true;
   tourTargets = [];
+  pageArrivals = new Map();
   layer = new LivePagesLayer(host, store, PAGE_OPTIONS);
   layer.start();
   await store.start(NO_LINK);
@@ -403,6 +407,26 @@ describe("creating and positioning", () => {
     expect(pageFrameAllow(appRecord("docs"))).toBe(PAGE_FRAME_ALLOW);
     expect(frameOf("win-1").getAttribute("allow")).not.toContain("microphone");
     expect(frameOf("win-1").getAttribute("allow")).not.toContain("screen-wake-lock");
+  });
+
+  it("marks the page's box as its window comes on screen by itself, and clears the mark as it is drawn as usual or hidden", () => {
+    pageArrivals.set("win-1", "held");
+    layer.reconcile();
+    expect(wrapperOf("win-1").getAttribute("data-page-arrival")).toBe("held");
+
+    pageArrivals.set("win-1", "sliding");
+    layer.reconcile();
+    expect(wrapperOf("win-1").getAttribute("data-page-arrival")).toBe("sliding");
+
+    pageArrivals.delete("win-1");
+    layer.reconcile();
+    expect(wrapperOf("win-1").hasAttribute("data-page-arrival")).toBe(false);
+
+    pageArrivals.set("win-1", "sliding");
+    layer.reconcile();
+    store.minimizeWindow("win-1");
+    layer.reconcile();
+    expect(wrapperOf("win-1").hasAttribute("data-page-arrival")).toBe(false);
   });
 
   it("creates no page for a minimized window until it is restored", () => {
@@ -3336,6 +3360,17 @@ describe("the overview (the multiplayer spec, section 8.2)", () => {
     expect(wrapper.style.pointerEvents).toBe("auto");
     expect(wrapper.style.zIndex).toBe("5");
     expect(isParked(wrapperOf("win-2"))).toBe(true);
+  });
+
+  it("draws a page whose window was coming on screen by itself over its tile as usual", () => {
+    pageArrivals.set("win-1", "held");
+    layer.reconcile();
+    expect(wrapperOf("win-1").getAttribute("data-page-arrival")).toBe("held");
+
+    renderTiles();
+    layer.setOverview({ scaleOf: () => 0.5 });
+    layer.reconcile();
+    expect(wrapperOf("win-1").hasAttribute("data-page-arrival")).toBe(false);
   });
 
   it("keeps a page at its tile's scale when a tile's resize re-places it", () => {

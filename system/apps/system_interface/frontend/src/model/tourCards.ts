@@ -34,8 +34,9 @@ export type CoachPlace = ShellCoachCardPlace;
  *  entry stands for on screen, in front (the avatar's window is the pinned one whose pin declares the avatar style,
  *  ``reducers/desktopState.ts`` ``avatarPinnedWindow``). ``show-onboarding-checklist``: send
  *  ``ONBOARDING_CHECKLIST_MESSAGE_TYPE`` to whichever app registered it, whose window shows where its app says its
- *  windows first open (``store/tourActions.ts``). */
-export type TourAction = "show-avatar-window" | "show-onboarding-checklist";
+ *  windows first open (``store/tourActions.ts``). ``introduce-onboarding-checklist``: the same, with the agent's
+ *  avatar visiting the window as it comes on screen (``model/avatarVisit.ts``). */
+export type TourAction = "show-avatar-window" | "show-onboarding-checklist" | "introduce-onboarding-checklist";
 
 /** The message that puts the onboarding checklist on screen: the app that lists the onboarding items registers its
  *  type and shows them. */

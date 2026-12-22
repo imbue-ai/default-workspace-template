@@ -32,6 +32,7 @@ import type { PixelSize } from "../geometry/frames";
 import {
   effectivePlacements,
   focusedWindowId,
+  isPlacementShown,
   withDeclaredWindowsPlaced,
   withWindowDetached,
   withWindowFrame,
@@ -496,6 +497,19 @@ export function appsShowingMessage(state: DesktopState, type: string): ReadonlyS
     app.message_handlers.some((handler) => handler.type === type && handler.show !== null),
   );
   return new Set(showing.map((app) => app.name));
+}
+
+/** The windows of ``apps`` on this client's screen of the active desktop: neither minimized nor pulled out. */
+export function shownWindowIdsOfApps(state: DesktopState, apps: ReadonlySet<string>): string[] {
+  const desktop = activeDesktop(state);
+  if (desktop === null) return [];
+  const appByWindowId = new Map(desktop.windows.map((window) => [window.id, window.app]));
+  return activePlacements(state)
+    .filter((placement) => {
+      const app = appByWindowId.get(placement.window_id);
+      return app !== undefined && apps.has(app) && isPlacementShown(placement);
+    })
+    .map((placement) => placement.window_id);
 }
 
 /** Every window of the active desktop placed, back to front. */

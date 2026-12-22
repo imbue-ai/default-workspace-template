@@ -22,6 +22,7 @@ function render(overrides: Partial<WindowAttrs> = {}): HTMLElement {
     stackIndex: 1,
     isFocused: true,
     isMoving: false,
+    arrival: null,
     isTouch: false,
     isOnViewedDesktop: false,
     isMenuOpen: false,
@@ -52,6 +53,14 @@ function controlNamesOf(element: HTMLElement): (string | null)[] {
 }
 
 describe("Window", () => {
+  it("says how it is coming on screen by itself, and nothing when it is simply drawn", () => {
+    expect(render().hasAttribute("data-window-arrival")).toBe(false);
+    unmountViews();
+    expect(render({ arrival: "held" }).getAttribute("data-window-arrival")).toBe("held");
+    unmountViews();
+    expect(render({ arrival: "sliding" }).getAttribute("data-window-arrival")).toBe("sliding");
+  });
+
   it("carries the contract's selectors, its rectangle, and its stacking order", () => {
     const element = render();
     expect(element.getAttribute("data-window-state")).toBe("NORMAL");
