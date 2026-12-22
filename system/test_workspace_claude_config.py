@@ -102,14 +102,19 @@ def test_main_agent_type_resolves_to_plain_command_agent() -> None:
     assert str(resolved.agent_config.command) == "sleep infinity"
 
 
-def test_baked_model_catalog_fixture_is_the_pinned_versions() -> None:
+def test_live_model_catalog_fixture_is_the_pinned_versions() -> None:
+    """The model catalog the chat's tests read for the pinned claude was captured from that version.
+
+    Claude Code 2.1.341 and later ship without their JavaScript source, so the baked
+    catalog fixture stays frozen at 2.1.331 and the live fixture is what moves with the pin.
+    """
     settings_version = _load_raw_settings()["agent_types"]["claude"]["version"]
     fixtures = sorted(
         path.name
-        for path in _CHAT_CLAUDE_HARNESS_DIR.glob("baked_model_catalog_v*.json")
+        for path in _CHAT_CLAUDE_HARNESS_DIR.glob("live_model_catalog_v*.json")
     )
     assert fixtures == [
-        f"baked_model_catalog_v{settings_version.replace('.', '_')}.json"
+        f"live_model_catalog_v{settings_version.replace('.', '_')}.json"
     ]
 
 
