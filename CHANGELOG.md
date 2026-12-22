@@ -6,6 +6,69 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+### Added
+
+- Added: Showcase presents three more apps after Orchard: Margin (invoices from tracked hours), Reel Maker (turns an app into a short vertical reel) and Dither (dot-drawing canvas for iPad and Apple Pencil).
+- Added: `app-manifest critical-reach` prints which critical apps a set of paths or a diff reaches (own directory, supervisord program files, runtime Python and npm dependencies, root `pyproject.toml`/`uv.lock`), read from the tree's manifests and packages rather than hand-kept lists.
+- Added: The sign-in sandbox (`auth_sandbox`) can sign a workspace in through the owner's own browser for plain OAuth-redirect services: `POST /sign-in` takes `browser` (`SANDBOX` or `OWN`) and a new `POST /sign-in/callback` forwards the callback, when the sandbox is created with `AUTH_SANDBOX_CALLBACK_PAYLOAD`. mngr is pinned to a commit with `Latchkey.auth_browser_in_own_browser`.
+- Added: `disk_headroom.warning_level`, the resource gauge's disk warning level (5 GB by default), which the gauge and the Caretaker's nightly check now share.
+- Added: `caretaker finding <key> dismissed` keeps a problem the user explained or said to leave quiet until it gets worse; the Caretaker saves what the user said to workspace memory and reads memory before raising a problem, on non-Claude harnesses too.
+- Added: Element menu `extraRows` can be check rows and one-level submenus, and action rows take an `icon` and a `tone` (`danger`, `quiet`); `/_static/context_menu.js` draws them in the workspace theme. New `.agents/shared/references/right-click-menus.md`, referenced by `build-app`, shows how an app adds its own rows.
+- Added: "Copy image" in an image's right-click menu, where the page can read the image.
+- Added: `system/test_context_menu_rules.py` fails on any app's right-click handler that prevents the default, user apps included, unless an `// own-context-menu: <reason> -- <why>` marker explains it.
+- Added: Bug reports include recent `.log` files under `data/.tasks/` (workspace and each agent worktree) as `task-logs/<owner>/<path>`, each secret-scanned on its own, so backgrounded command and update test-gate output reaches the report.
+
+### Changed
+
+- Changed: `complete()` on a Claude sign-in loads no MCP server, so a claude.ai plan's connectors (mail, drive, calendar) stay out of headless runs; the chat app's one-shot calls (chat names, suggestion sets) run the same way, and `use-ai-integration` says so.
+- Changed: Antigravity chat events carry agy's own timestamps, to the microsecond: a reply or error when agy finished it, a tool call when issued, a tool result when finished.
+- Changed: The first-run provider page's background is Imbue Studio's new first-run warm off-white (`#faf8f2`, was `#fff8e9`), matching Studio's title bar.
+- Changed: Desktop shortcuts belong to a person, not a desktop: every desktop a person owns shows the same list (kept in a new `shortcuts.json`), and a person with no list of their own sees and follows the workspace owner's until their first change. On update, each person keeps their first desktop's list; their other desktops' lists are dropped. Viewing someone else's desktop shows that person's shortcuts read-only, and "Add to desktop" is refused there.
+- Changed: `workspace_layout`: `Desktop` and `DesktopView` no longer carry `shortcuts`; `InventoryDocument.shortcuts` maps each person key to their list; the shortcut ops take a `PersonTarget` (a `desktop` argument is refused) and answer `ShortcutsOpAnswer`. `workspace-layout shortcuts` and `shortcut set|move|remove` act on the target client's user with no `--desktop`, and `workspace-layout desktops` lists no shortcuts.
+- Changed: `update-app`'s careful flow, `heal-creation` and update-self's critical-app leases route and lease by `app-manifest critical-reach` instead of a hand-written list of five libraries, so edits to the many other libraries the chat and shell import at runtime get a lease and rollback. Paths it names are never edited in the served tree, and a non-critical app's frontend change no longer leases the shell and chat.
+- Changed: Every right-click menu in the workspace goes through the shared element menu: chats in the rail, taskbar and floating entries, desktop shortcuts, the bare desktop, overview thumbnails, launcher rows, the tray's agent and the resource gauge lead with their own rows, followed by the standard and reference rows.
+- Changed: In the desktop app, web Studio and at sharing URLs, right-clicking text being edited, a selection or a plain link (on macOS, any text without rows of its own) opens the native menu, and Shift+right-click gives the native menu anywhere. Pages learn of a native menu from the handshake's new `drawsContextMenus` or `installElementContextMenu`'s `hasNativeMenu` option.
+- Changed: Workspaces created on Modal or Lima run services and chats with `HOME=/home/user`, as on Imbue Cloud, so Antigravity chats find the signed-in AI accounts; on update, an existing workspace's account store moves from `/root/.minds` to `/home/user/.minds`.
+- Changed: The Caretaker's disk finding fires at or below the gauge's warning level instead of at 85% used, names the space left and the level, and no longer counts a shared docker disk's host files as the workspace's own.
+- Changed: On a phone, sending a chat message closes the on-screen keyboard and keeps it closed, instead of reopening it.
+- Changed: The show-around tour's Discord button uses the tracked link `https://tryimbue.link/studiodiscord`.
+- Changed: The `datalib` skill installs Datalib v0.64.0: `problems` rows are only `error` or `warning` (columns `stage`, `outcome`, `render_version` removed), Beeper sources can fetch older messages, the app's tabs are rows of panes with the Library tree as sole sidebar, and older stores upgrade in place.
+
+### Removed
+
+- Removed: Per-desktop shortcut routes `POST /api/desktops/<id>/shortcuts`, `.../shortcuts/move` and `.../shortcuts/remove`, replaced by `GET`/`POST /api/shortcuts/me`, `/api/shortcuts/me/move` and `/api/shortcuts/me/remove` on the requester's own list; `GET /api/inventory` and a new `shortcuts_updated` socket message carry every person's list.
+
+### Fixed
+
+- Fixed: On a phone, an empty chat composer stays one line tall: a long placeholder is cut with an ellipsis instead of pushing the buttons onto a second row.
+- Fixed: Workspace images build from scratch again: OpenCode 1.19.5 is installed from its GitHub release, checked against a sha256, instead of through OpenCode's install script.
+
+## [minds-v0.12.0] - 2026-12-16
+
+The workspace side of Imbue Studio 0.12.0. An app that uses more graphics memory than the browser allows no longer makes the rest of the workspace flicker or go blank, the chat app no longer grows in memory with every agent listing and message, and a suggestion picked while dictating is sent. Showcase installs an entry published as an app with `/install-app`, a workspace's update still fetches the public template and mngr when its GitHub connection has expired, and one-shot completions on a ChatGPT plan run with no tools.
+
+### Added
+
+- Added: `update_self.py fetch-upstream` adds a missing `upstream` remote, completes a shallow clone and fetches the tags, forced; update-self's Steps 2 and 3a and the worker's Step 1 fetch with it and stop on a failed fetch, which `version-ceiling.md` lists among the faults that end a pass `STUCK`.
+
+### Changed
+
+- Changed: mngr is pinned to its `minds-v0.12.0` release, the one the 0.12.0 desktop app ships.
+- Changed: Showcase's "Add to my workspace" starts the chat with `/install-app <repository>` for an entry published as an app (Apartment Hunt, Talk to Write, Contract Tracker); entries published as templates still start with `/use-template <repository>`.
+- Changed: `install-app` and `use-template` first check which files are at the root of a GitHub repository they were given, and quietly switch to the other skill when the link is the other kind, before asking the user to trust the source; a private repository the check cannot read switches the same way once it is downloaded.
+- Changed: `complete()` on a ChatGPT plan is tool-less: `codex exec` runs with its shell, file edits, images, web search and the ChatGPT account's connectors and plugins switched off, and `system` replaces codex's own instructions; the call fails if a codex release no longer knows one of the switches. The chat app's own one-shot calls on a Codex account (chat names, suggestion sets) run the same way.
+- Changed: `use-ai-integration` describes `complete()` on a ChatGPT plan as tool-less and no longer sends untrusted text away from a ChatGPT or Google sign-in; for a Google sign-in it names what agy refuses and the one tool it keeps (its own web search).
+- Changed: The shell sends `Origin-Agent-Cluster: ?1` on every response, and so does every response on the shell's origin over a share, the gateway's own loading page and refusals included, so a Chromium browser draws the desktop (taskbar, window frames, avatar) in a process of its own and each app's page gets a graphics memory budget of its own.
+- Changed: The app_install, publish-template and system_interface test suites run git without the global or system git config, allow the dev-repository and publishing end-to-end tests 60 seconds, and wait for the fullscreen strip's controls and the size menu before clicking, so they pass in a busy workspace with GitHub sync on.
+
+### Fixed
+
+- Fixed: An app that uses more graphics memory than the browser allows no longer makes the rest of the workspace flicker or go blank: the damage stays inside that app's own window.
+- Fixed: The chat app no longer grows by one mngr context for every agent listing, message send, key press and agent start (1.5 GiB after four days in a workspace whose own app polled `GET /api/agents` every ten seconds); every call now closes its context's provider instances when it ends.
+- Fixed: A suggestion picked while the microphone is in use is now sent: it ends the dictation as a press of Send does, and goes out after the words heard so far, on a line of its own.
+- Fixed: update-self and `system/scripts/fetch_mngr_assets.sh` fetch public GitHub repositories past a latchkey gateway that refuses them. With GitHub sync on, an expired or revoked GitHub connection made the gateway refuse even the public template and the public mngr pin, and the apply rolled back; a fetch, install or sync whose failure names the gateway now runs once more without the gateway's git config entries, and when that fails too the error says to reconnect GitHub in the workspace's Permissions tab.
+- Fixed: `app-install link`, `install` and `update` work in a workspace whose filesystem reports other file timestamps than git recorded for a fresh checkout: they refresh the git index before running `git subtree`, which otherwise refused every such checkout with "working tree has modifications".
+
 ## [minds-v0.11.9] - 2026-12-16
 
 The workspace side of Imbue Studio 0.11.9. A new workspace's welcome offers describing what you want to make, seeing what others have made, or learning about Studio, and the show-around tour is redesigned as nine cards in speech bubbles, run from the onboarding checklist, which now opens once the agent has worked for a while. Chat suggestions are a numbered list above the composer. App pages can ask Imbue Studio in a browser for the microphone, so dictation works there once you allow it. On a phone, the workspace's avatar toggles the chat, and Studio's title bar gets out of the way while an app fills the screen. A failed turn's card moves the chat to another provider as soon as an account is picked. Applying an update builds its frontend bundles ahead of time, so it is no longer rolled back when memory runs low, and an idle workspace uses less CPU. The Datalib app works in a workspace shared under `imbue.space`, and the `datalib` skill installs Datalib 0.63.0.

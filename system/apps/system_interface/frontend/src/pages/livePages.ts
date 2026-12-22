@@ -1383,6 +1383,7 @@ export class LivePagesLayer implements PageDriver {
       declinesProviderRelay: this.store.getDeclinesProviderRelay(),
       // Only a page whose frame the shell hands the microphone may have it from the embedder.
       grantsMicrophoneOnRequest: page.isMicrophoneHandedOn && this.store.getGrantsMicrophoneOnRequest(),
+      drawsContextMenus: this.store.getDrawsContextMenus(),
       isViewing,
       shellId: this.shellId,
     });

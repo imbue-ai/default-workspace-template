@@ -14,7 +14,6 @@
  */
 
 import m from "mithril";
-import { targetElementOf } from "@imbue/workspace-ui/src/context_menu_rows";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import type { PixelRect } from "../geometry/frames";
 import type { AvatarSpin } from "../model/avatarVisit";
@@ -54,7 +53,6 @@ export interface FloatingEntriesAttrs {
   readonly rectOf: (entry: TaskbarEntry) => PixelRect;
   readonly openMenuWindowId: string | null;
   readonly onClick: (windowId: string) => void;
-  readonly onContextMenu: (windowId: string, x: number, y: number, target: Element) => void;
 }
 
 /** The bubble of the avatar's visit, while the avatar is drawn at the window. */
@@ -132,10 +130,6 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
             onupdate: (updated: m.VnodeDOM) => showAvatarSpin(updated.dom as HTMLElement, spin),
             onremove: (removed: m.VnodeDOM) => stopAvatarSpin(removed.dom),
             onclick: () => attrs.onClick(entry.window.id),
-            oncontextmenu: (event: MouseEvent) => {
-              event.preventDefault();
-              attrs.onContextMenu(entry.window.id, event.clientX, event.clientY, targetElementOf(event));
-            },
           },
           parts.image,
         );

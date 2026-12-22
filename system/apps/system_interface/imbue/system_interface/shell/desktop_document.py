@@ -9,6 +9,7 @@ applies is written once here and once in TypeScript against the same constants a
 """
 
 import math
+from collections.abc import Iterable
 from collections.abc import Mapping
 from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
@@ -99,7 +100,7 @@ PAIRED_WIDTH: Final[float] = 0.5
 # width it has to hold is the width it has to hold.
 _PAIRING_TOLERANCE: Final[float] = 1e-6
 
-# The shell seeds a new desktop's shortcuts and places a shortcut added by an agent without knowing any
+# The shell seeds the standard shortcuts and places a shortcut added by an agent without knowing any
 # backdrop, so it lays them out in reading order over a grid this many columns wide: one row along the
 # top edge, wrapping only past a width (8 * 96 + 16 = 784px) no backdrop worth laying a full row out on
 # is under. A stored cell past the last column a real backdrop holds is re-packed where it is drawn
@@ -572,7 +573,7 @@ def path_carries_marker(path: WindowPath, marker: str) -> bool:
     return any(value == marker for _name, value in parse_qsl(split.query, keep_blank_values=True))
 
 
-# Desktops: shortcuts
+# Shortcuts: one list per person (the per-person desktop icons plan), drawn on every desktop the person owns
 
 
 @pure
@@ -581,8 +582,8 @@ def _is_same_target(shortcut: DesktopShortcut, app: AppName, launch: LaunchPathI
 
 
 @pure
-def _find_shortcut(desktop: Desktop, app: AppName, launch: LaunchPathId) -> DesktopShortcut | None:
-    return next((shortcut for shortcut in desktop.shortcuts if _is_same_target(shortcut, app, launch)), None)
+def _find_shortcut(shortcuts: Sequence[DesktopShortcut], app: AppName, launch: LaunchPathId) -> DesktopShortcut | None:
+    return next((shortcut for shortcut in shortcuts if _is_same_target(shortcut, app, launch)), None)
 
 
 @pure
@@ -591,52 +592,48 @@ def _occupied_cells(shortcuts: Sequence[DesktopShortcut]) -> set[GridCell]:
 
 
 @pure
-def with_shortcut(desktop: Desktop, shortcut: DesktopShortcut) -> Desktop:
-    """The desktop with the shortcut, replacing the entry for the same (app, launch) in place or appending it."""
-    existing = _find_shortcut(desktop, shortcut.target.app, shortcut.target.launch)
+def with_shortcut(shortcuts: tuple[DesktopShortcut, ...], shortcut: DesktopShortcut) -> tuple[DesktopShortcut, ...]:
+    """The list with the shortcut, replacing the entry for the same (app, launch) in place or appending it."""
+    existing = _find_shortcut(shortcuts, shortcut.target.app, shortcut.target.launch)
     if existing is None:
-        shortcuts = (*desktop.shortcuts, shortcut)
-    else:
-        shortcuts = tuple(shortcut if candidate is existing else candidate for candidate in desktop.shortcuts)
-    return desktop.model_copy_update(to_update(desktop.field_ref().shortcuts, shortcuts))
+        return (*shortcuts, shortcut)
+    return tuple(shortcut if candidate is existing else candidate for candidate in shortcuts)
 
 
 @pure
-def without_shortcut(desktop: Desktop, app: AppName, launch: LaunchPathId) -> Desktop:
-    return desktop.model_copy_update(
-        to_update(
-            desktop.field_ref().shortcuts,
-            tuple(shortcut for shortcut in desktop.shortcuts if not _is_same_target(shortcut, app, launch)),
-        )
-    )
+def without_shortcut(
+    shortcuts: tuple[DesktopShortcut, ...], app: AppName, launch: LaunchPathId
+) -> tuple[DesktopShortcut, ...]:
+    return tuple(shortcut for shortcut in shortcuts if not _is_same_target(shortcut, app, launch))
 
 
 @pure
-def with_shortcut_moved(desktop: Desktop, app: AppName, launch: LaunchPathId, cell: GridCell) -> Desktop:
-    """The desktop with the shortcut in ``cell``; a shortcut already there moves to the nearest free cell."""
-    moved = _find_shortcut(desktop, app, launch)
+def with_shortcut_moved(
+    shortcuts: tuple[DesktopShortcut, ...], app: AppName, launch: LaunchPathId, cell: GridCell
+) -> tuple[DesktopShortcut, ...]:
+    """The list with the shortcut in ``cell``; a shortcut already there moves to the nearest free cell. The same
+    object when the list holds no such shortcut."""
+    moved = _find_shortcut(shortcuts, app, launch)
     if moved is None:
-        return desktop
-    occupant = next(
-        (shortcut for shortcut in desktop.shortcuts if shortcut.cell == cell and shortcut is not moved), None
-    )
-    others = tuple(shortcut for shortcut in desktop.shortcuts if shortcut is not moved and shortcut is not occupant)
+        return shortcuts
+    occupant = next((shortcut for shortcut in shortcuts if shortcut.cell == cell and shortcut is not moved), None)
+    others = tuple(shortcut for shortcut in shortcuts if shortcut is not moved and shortcut is not occupant)
     displaced_cell = nearest_free_cell(cell, _occupied_cells(others) | {cell}, None) if occupant is not None else None
-    shortcuts: list[DesktopShortcut] = []
-    for shortcut in desktop.shortcuts:
+    edited: list[DesktopShortcut] = []
+    for shortcut in shortcuts:
         if shortcut is moved:
-            shortcuts.append(shortcut.model_copy_update(to_update(shortcut.field_ref().cell, cell)))
+            edited.append(shortcut.model_copy_update(to_update(shortcut.field_ref().cell, cell)))
         elif shortcut is occupant and displaced_cell is not None:
-            shortcuts.append(shortcut.model_copy_update(to_update(shortcut.field_ref().cell, displaced_cell)))
+            edited.append(shortcut.model_copy_update(to_update(shortcut.field_ref().cell, displaced_cell)))
         else:
-            shortcuts.append(shortcut)
-    return desktop.model_copy_update(to_update(desktop.field_ref().shortcuts, tuple(shortcuts)))
+            edited.append(shortcut)
+    return tuple(edited)
 
 
 @pure
-def next_shortcut_cell(desktop: Desktop) -> GridCell:
+def next_shortcut_cell(shortcuts: Sequence[DesktopShortcut]) -> GridCell:
     """Where a shortcut added with no cell goes: the first free cell in reading order over the seeding grid."""
-    return _first_free_cell_in_reading_order(_occupied_cells(desktop.shortcuts), SEED_GRID_COLUMNS)
+    return _first_free_cell_in_reading_order(_occupied_cells(shortcuts), SEED_GRID_COLUMNS)
 
 
 @pure
@@ -659,8 +656,9 @@ def desktop_seeded_from(
     # Whose desktop it is: the visitor it is seeded for (the multiplayer spec, section 8.1).
     owner: ParticipantKey | None,
 ) -> Desktop:
-    """A new desktop holding the source's shortcuts, wallpaper, and a window at each of its windows' paths (desktop
-    plan section 3.10): the same pages, as new windows, so closing one closes nothing of the source's. A pinned
+    """A new desktop holding the source's wallpaper and a window at each of its windows' paths (desktop plan
+    section 3.10): the same pages, as new windows, so closing one closes nothing of the source's. Shortcuts are the
+    person's, not the desktop's, so none come over (the per-person desktop icons plan). A pinned
     window comes over pinned, with its scope, so the pinned-window ensure that runs on every read finds it and mints
     no second one."""
     if len(window_ids) != len(source.windows):
@@ -671,7 +669,6 @@ def desktop_seeded_from(
         color=color,
         glyph=glyph,
         wallpaper=source.wallpaper,
-        shortcuts=source.shortcuts,
         owner=owner,
         windows=tuple(
             Window(
@@ -692,8 +689,9 @@ def desktop_seeded_from(
 def launcher_order(rows: Sequence[RegistryRow]) -> tuple[RegistryRow, ...]:
     """The rows in the order the workspace lists their apps: every row declaring a ``launcher_rank``, lowest first
     and registry order breaking a tie, then every row declaring none, in registry order. The launcher orders its
-    rows this way in the frontend (``model/launch.ts``); the desktop seeds its shortcuts in it too, so one manifest
-    key decides where an app sits in both and neither depends on the order the apps happened to register in."""
+    rows this way in the frontend (``model/launch.ts``); the standard set of shortcuts is seeded in it too, so one
+    manifest key decides where an app sits in both and neither depends on the order the apps happened to register
+    in."""
     ranked = [(row.launcher_rank, row) for row in rows if row.launcher_rank is not None]
     return (
         *(row for _, row in sorted(ranked, key=lambda entry: entry[0])),
@@ -714,11 +712,11 @@ def _takes_text_mention_or_app(launch_path: RegistryLaunchPath) -> bool:
 
 @pure
 def _default_shortcut_choices(row: RegistryRow) -> tuple[DefaultShortcut, ...]:
-    """The shortcuts an app is given on a desktop: each of its declared ``default_shortcuts`` that names a launch path
-    it offers, whether or not that path takes text; else, for a supervised app (one whose row names a ``program``)
-    that declares none, its first launch path that takes no typed or drafted text, no mention, and no app, or its
-    first launch path when every one takes one, focusing. A manifest-less row with no program (a preview, an isolated
-    test server) gets none, and neither does an internal app."""
+    """The shortcuts an app is given in the standard set: each of its declared ``default_shortcuts`` that names a
+    launch path it offers, whether or not that path takes text; else, for a supervised app (one whose row names a
+    ``program``) that declares none, its first launch path that takes no typed or drafted text, no mention, and no
+    app, or its first launch path when every one takes one, focusing. A manifest-less row with no program (a preview,
+    an isolated test server) gets none, and neither does an internal app."""
     if row.internal:
         return ()
     offered = effective_launch_paths(row)
@@ -740,11 +738,11 @@ def _laid_out_in_reading_order(shortcuts: Sequence[DesktopShortcut]) -> tuple[De
 
 
 @pure
-def seed_desktop_shortcuts(rows: Sequence[RegistryRow]) -> tuple[DesktopShortcut, ...]:
-    """A new desktop's shortcuts: the default shortcuts (``_default_shortcut_choices``) of every app but one whose
-    manifest keeps them off the desktop (``seeds_shortcuts = false``: the launcher lists the app, and the user adds
-    its shortcut there), in launcher order and each app's own order, laid out in reading order from the grid
-    origin."""
+def seed_shortcuts(rows: Sequence[RegistryRow]) -> tuple[DesktopShortcut, ...]:
+    """The standard set of shortcuts, which a fresh workspace's owner starts with: the default shortcuts
+    (``_default_shortcut_choices``) of every app but one whose manifest keeps them off the desktop
+    (``seeds_shortcuts = false``: the launcher lists the app, and the user adds its shortcut there), in launcher order
+    and each app's own order, laid out in reading order from the grid origin."""
     return _laid_out_in_reading_order(
         [
             DesktopShortcut(
@@ -761,8 +759,8 @@ def seed_desktop_shortcuts(rows: Sequence[RegistryRow]) -> tuple[DesktopShortcut
 
 @pure
 def default_shortcut_targets(rows: Sequence[RegistryRow]) -> frozenset[ShortcutTarget]:
-    """The targets a desktop is seeded with a shortcut of (``_default_shortcut_choices``)."""
-    return frozenset(shortcut.target for shortcut in seed_desktop_shortcuts(rows))
+    """The targets the standard set holds a shortcut of (``_default_shortcut_choices``)."""
+    return frozenset(shortcut.target for shortcut in seed_shortcuts(rows))
 
 
 @pure
@@ -780,50 +778,45 @@ def first_default_shortcut_targets(
 
 
 @pure
-def shortcut_targets_on(desktops: Sequence[Desktop]) -> frozenset[ShortcutTarget]:
-    return frozenset(shortcut.target for desktop in desktops for shortcut in desktop.shortcuts)
+def shortcut_targets_on(lists: Iterable[Sequence[DesktopShortcut]]) -> frozenset[ShortcutTarget]:
+    """Every target some list holds a shortcut of."""
+    return frozenset(shortcut.target for shortcuts in lists for shortcut in shortcuts)
 
 
 @pure
-def default_shortcut_targets_on(desktop: Desktop, rows: Sequence[RegistryRow]) -> frozenset[ShortcutTarget]:
-    """The default shortcut targets the desktop holds a shortcut of."""
-    return default_shortcut_targets(rows) & shortcut_targets_on((desktop,))
-
-
-@pure
-def without_shortcuts_of_unregistered_apps(desktop: Desktop, rows: Sequence[RegistryRow]) -> Desktop:
-    """The desktop without the shortcuts of every app no row registers, since nothing runs them (an app a release
+def without_shortcuts_of_unregistered_apps(
+    shortcuts: tuple[DesktopShortcut, ...], rows: Sequence[RegistryRow]
+) -> tuple[DesktopShortcut, ...]:
+    """The list without the shortcuts of every app no row registers, since nothing runs them (an app a release
     retired, whose row the update removed, or a torn-down preview). The same object when it holds none."""
     registered = {row.name for row in rows}
-    kept = tuple(shortcut for shortcut in desktop.shortcuts if shortcut.target.app in registered)
-    if len(kept) == len(desktop.shortcuts):
-        return desktop
-    return desktop.model_copy_update(to_update(desktop.field_ref().shortcuts, kept))
+    kept = tuple(shortcut for shortcut in shortcuts if shortcut.target.app in registered)
+    if len(kept) == len(shortcuts):
+        return shortcuts
+    return kept
 
 
 @pure
 def with_default_shortcuts_offered(
-    desktop: Desktop, rows: Sequence[RegistryRow], offered: AbstractSet[ShortcutTarget]
-) -> Desktop:
-    """The desktop holding every default shortcut of the registered apps whose target is not in ``offered`` (desktop
-    plan section 3.2): none is added for a target the desktop already holds; a desktop whose shortcuts are exactly the
-    seed of the offered targets is seeded again from every registered app, so it stands in launcher order however late
-    each app registered; any other desktop gets each missing shortcut, in launcher order, at the next free cell in
-    reading order, with nothing it holds moved. The same object when nothing is missing."""
-    seeded = seed_desktop_shortcuts(rows)
+    shortcuts: tuple[DesktopShortcut, ...], rows: Sequence[RegistryRow], offered: AbstractSet[ShortcutTarget]
+) -> tuple[DesktopShortcut, ...]:
+    """The list holding every default shortcut of the registered apps whose target is not in ``offered`` (desktop
+    plan section 3.2): none is added for a target the list already holds; a list that is exactly the seed of the
+    offered targets is seeded again from every registered app, so it stands in launcher order however late each app
+    registered; any other list gets each missing shortcut, in launcher order, at the next free cell in reading order,
+    with nothing it holds moved. The same object when nothing is missing."""
+    seeded = seed_shortcuts(rows)
     missing = [
         shortcut
         for shortcut in seeded
         if shortcut.target not in offered
-        and _find_shortcut(desktop, shortcut.target.app, shortcut.target.launch) is None
+        and _find_shortcut(shortcuts, shortcut.target.app, shortcut.target.launch) is None
     ]
     if not missing:
-        return desktop
-    if desktop.shortcuts == _laid_out_in_reading_order(
-        [shortcut for shortcut in seeded if shortcut.target in offered]
-    ):
-        return desktop.model_copy_update(to_update(desktop.field_ref().shortcuts, seeded))
-    extended = desktop
+        return shortcuts
+    if shortcuts == _laid_out_in_reading_order([shortcut for shortcut in seeded if shortcut.target in offered]):
+        return seeded
+    extended = shortcuts
     for shortcut in missing:
         extended = with_shortcut(
             extended, shortcut.model_copy_update(to_update(shortcut.field_ref().cell, next_shortcut_cell(extended)))

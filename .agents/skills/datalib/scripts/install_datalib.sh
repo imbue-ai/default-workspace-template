@@ -24,14 +24,15 @@
 # it is and says so; the next run switches once the syncs are over.
 #
 # The persistent home is the workspace's parent, /home/user, and not $HOME: an
-# agent's shell has HOME=/root, while the Datalib app under supervisord looks
-# for datalib-http under /home/user, so an install that followed $HOME would
-# land where the app cannot find it.
+# agent's shell can have another HOME (an Antigravity chat's own folder, /root
+# on some Lima and Modal workspaces), while the Datalib app looks for
+# datalib-http under /home/user, so an install that followed $HOME would land
+# where the app cannot find it.
 set -euo pipefail
 
 # The skill (../SKILL.md) names the same version;
 # system/apps/datalib/test_datalib_pin.py fails when the two disagree.
-readonly PINNED_VERSION="v0.63.0"
+readonly PINNED_VERSION="v0.64.0"
 
 # This script is .agents/skills/datalib/scripts/install_datalib.sh.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"

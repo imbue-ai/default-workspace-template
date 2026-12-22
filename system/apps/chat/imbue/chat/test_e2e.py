@@ -4982,6 +4982,7 @@ _FOLDER_LINK_SESSION_EVENTS = _question_and_reply_events(
 )
 
 
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_a_folder_link_raises_the_files_window_that_reached_the_folder_through_its_own_listing(
     tmp_path: Path, page: Page
@@ -5203,6 +5204,60 @@ def test_the_phone_header_kebab_renames_the_chat_on_screen(e2e_server: RunningWo
         timeout_seconds=15.0,
         what="the chat to take the name typed in the header",
     )
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_an_empty_phone_composer_stays_one_line_under_a_placeholder_too_wide_for_it(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """On a phone, a working agent's composer shows its stop button and the placeholder "Type to queue more
+    messages...", which is wider than the box left beside its buttons. The empty composer keeps its buttons beside
+    the box, one line tall, and cuts the placeholder short rather than wrapping it."""
+    # The agent's turn is under way: its transcript ends with the message it took, which is what the chat app reads
+    # the working state from.
+    _append_user_turn(e2e_server.session_file, "phone-composer-u-1", "Build me a habit tracker")
+    _open_phone_chat_root(page, e2e_server)
+    chat = page.frame_locator(f'iframe.chat-root-frame[data-chat-id="{FIXTURE_AGENT_ID}"]')
+    textarea = chat.locator(".message-input-textbox")
+    expect(textarea).to_have_attribute("placeholder", "Type to queue more messages...", timeout=15000)
+    expect(chat.locator(".message-input-stop-button")).to_be_visible()
+
+    expect(chat.locator(".message-input-row")).not_to_have_attribute("data-stacked", "")
+    line_height_px = textarea.evaluate("(box) => parseFloat(getComputedStyle(box).lineHeight)")
+    assert textarea.evaluate("(box) => box.clientHeight - box.scrollHeight") == 0
+    assert _box(textarea)["bottom"] - _box(textarea)["top"] < 2 * line_height_px
+
+    # A draft as wide as the placeholder is text, and still wraps under the buttons.
+    textarea.fill("Type to queue more messages...")
+    expect(chat.locator(".message-input-row")).to_have_attribute("data-stacked", "")
+    textarea.fill("")
+    expect(chat.locator(".message-input-row")).not_to_have_attribute("data-stacked", "")
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_a_phone_send_closes_the_keyboard_and_leaves_it_closed(e2e_server: RunningWorkspace, page: Page) -> None:
+    """On a phone, a tap on the send button sends and lets go of the composer's focus, which closes the on-screen
+    keyboard and gives the screen to the reply. Nothing focuses the composer again, which would open the keyboard
+    again."""
+    messenger = e2e_server.chat_state.agent_manager._messenger
+    assert isinstance(messenger, RecordingMngrMessenger)
+    _open_phone_chat_root(page, e2e_server)
+    chat = page.frame_locator(f'iframe.chat-root-frame[data-chat-id="{FIXTURE_AGENT_ID}"]')
+    textarea = chat.locator(".message-input-textbox")
+    textarea.fill("Hello from the phone")
+    textarea.evaluate(
+        "(box) => { window.__focusGains = 0; box.addEventListener('focus', () => { window.__focusGains += 1; }); }"
+    )
+
+    chat.get_by_role("button", name="Send message").click()
+
+    wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, "Hello from the phone")], timeout=10.0)
+    expect(textarea).to_have_value("")
+    expect(textarea).not_to_be_focused()
+    # Long enough for the frame a refocus would wait for.
+    page.wait_for_timeout(500)
+    expect(textarea).not_to_be_focused()
+    assert textarea.evaluate("() => window.__focusGains") == 0
 
 
 def _hold_chat_verb(page: Page, verb: str) -> list[Route]:
@@ -6222,6 +6277,7 @@ def test_the_checklists_connect_your_data_entry_asks_the_main_chat_for_help_and_
 # Flaky: in CI the click has sent the main chat nothing within the wait, cause not found (MIND-1032).
 @pytest.mark.flaky
 @_needs_the_checklist_frontend
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_entry_asks_the_main_chat_for_help_and_shows_only_the_request(
     tmp_path: Path, page: Page

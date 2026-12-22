@@ -90,7 +90,7 @@ describe("the tour's state machine", () => {
     expect(TOUR_CARDS.find((card) => card.id === "devices")?.chromeAnchor).toBe("share");
     expect(idsWhere((card) => card.links.length > 0)).toEqual(["feedback"]);
     expect(TOUR_CARDS.find((card) => card.id === "feedback")?.links).toEqual([
-      { label: "Join Discord", url: "https://discord.com/invite/x6yc5dduzq", brand: "discord", hasQr: true },
+      { label: "Join Discord", url: "https://tryimbue.link/studiodiscord", brand: "discord", hasQr: true },
       { label: "Join Slack", url: "https://tryimbue.link/studioslack", brand: "slack", hasQr: true },
     ]);
     expect(idsWhere((card) => card.image !== null || card.bullets !== null)).toEqual([]);
