@@ -144,11 +144,13 @@ export function Backdrop(): m.Component<BackdropAttrs> {
           m(
             "div",
             {
+              // A letterboxed stage is its owner's backdrop, and clips as that backdrop does: a window of theirs that
+              // hangs off it is not painted over the band.
               class:
                 "desktop-stage absolute top-0 left-0" +
                 (letterbox === null
                   ? ""
-                  : " bg-(--desk-backdrop) bg-cover bg-center bg-(image:--desk-default-wallpaper)"),
+                  : " overflow-clip bg-(--desk-backdrop) bg-cover bg-center bg-(image:--desk-default-wallpaper)"),
               style: stageStyle(desktop, letterbox),
               "data-viewing-letterbox": letterbox === null ? undefined : String(letterbox.box.scale),
               // A viewed desktop is looked at, never arranged (the multiplayer spec, section 8.3): the stage holds

@@ -668,6 +668,7 @@ describe("Escape", () => {
     const host = document.querySelector(".live-pages") as HTMLElement;
     expect(stage().hasAttribute("data-viewing-letterbox")).toBe(false);
     expect([stage().style.width, stage().style.transform]).toEqual(["100%", ""]);
+    expect(stage().classList.contains("overflow-clip")).toBe(false);
 
     // Alice's client arranged her desktop on 2000x1000: here it is drawn at half size, centred top to bottom.
     api.ownerViewport = { width: 2000, height: 1000 };
@@ -677,6 +678,8 @@ describe("Escape", () => {
     expect([stage().style.width, stage().style.height]).toEqual(["2000px", "1000px"]);
     expect(stage().style.transform).toBe("translate(0px, 150px) scale(0.5)");
     expect(stage().style.transformOrigin).toBe("top left");
+    // The stage clips as her backdrop does, so a window of hers that hangs off it stays out of the band.
+    expect(stage().classList.contains("overflow-clip")).toBe(true);
     // The pages' host is the same element, on the stage: no page was reloaded by the letterbox.
     expect(document.querySelector(".live-pages")).toBe(host);
     expect(stage().contains(host)).toBe(true);
@@ -690,6 +693,7 @@ describe("Escape", () => {
     m.redraw.sync();
     expect(stage().hasAttribute("data-viewing-letterbox")).toBe(false);
     expect([stage().style.width, stage().style.transform]).toEqual(["100%", ""]);
+    expect(stage().classList.contains("overflow-clip")).toBe(false);
     expect(document.querySelector(".live-pages")).toBe(host);
   });
 
