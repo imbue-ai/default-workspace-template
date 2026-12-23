@@ -4,6 +4,132 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-22
+
+### .agents
+
+The `free-workspace-memory` skill follows the listing's new order (chats unused the longest first), tells the user what the memory guard stopped lately from the listing's second line, and names what is using the most memory from its closing table. A stopped chat's background commands end with it. The shed section of `runtime-failures.md`, where an agent whose command died with exit 137 is sent, now routes it to the skill.
+
+`create_worker.py stop` ends each worker's `run_in_background.py` commands before archiving it, keeping their markers: their reports no longer start the archived worker again, and a reply that brings it back is told which will never report.
+
+The `update-self` skill's reference on freeing memory for an update describes the listing's new order and its closing table of what holds memory but is not offered, whose rows, a critical app's included, no pass may stop.
+
+The Caretaker's morning summary is shorter and puts what needs the user first. It opens by saying whether anything needs them, then gives a numbered "Needs you" list, each item leading with the action or question. After that come one-line "Overnight" changes, only for what the user would notice or relies on, and an optional "If you want" offer. Fixes and harden passes the user would not notice share a single line. How things were found and checked, choices that only affect a creation's internals, recovered hiccups from the weekly note, and closed stale tickets stay out; the user can ask in the chat for more about anything. Chats that finish a crystallize, update or heal pass during the day follow the same rules: they leave out internal-only choices, and a choice left for the user comes first.
+
+A fix the user asks for is applied live again: `update-app` lists a bug fix among the changes it makes straight away, and `update-creation` hardens it afterwards from the lead's diagnosis, with a regression test, instead of a heal worker diagnosing and fixing it from scratch while the user waits. `heal-creation` stays the route for a fault the agent hits while doing something else, and a fix a heal pass already has stays with it. The `assist` skill hands its live fixes to `update-creation` too.
+
+A new shared reference, `apps/code/graphics.md`, says what makes a page run the browser out of memory for drawing it (large surfaces in 3D, large elements repainted on every frame, several window-sized layers), what does not, how to lower it, and how to measure it with `verify_app.py --graphics`. The app code reference sends an agent there before it builds a page that is mostly visual effect and when a user says a page flickers or goes blank in places; the app gotchas list that symptom.
+
+`check-app-errors` and the Caretaker's nightly check no longer flag a routine or a log line whose only "failure" is a zero count of `failed`, `failure`, `refused`, `skipped` or `skipping` written as a field, such as `"failed": 0` or `failed=0`.
+
+New shared reference `.agents/shared/references/log-messages.md`: how an app, service or routine should word what it prints so the error scan reads it right (a failure as `error: ...` or a line with a failure word, a count as `name=N` or `"name": N`, no failure words in lines about work that succeeded). `apps/code.md` (read by `build-app` and `update-app`), `build-app`'s worker, `manage-routines` and `check-app-errors` point at it.
+
+update-self's test that an override with no upstream branch is kept as given is marked flaky: its local `git clone` can stall past the 10s test limit in CI.
+
+The app code reference (`apps/code.md`) and `harden-worker`'s app guidance say how an app's tests reach the shell's browser modules: a stand-in shell the app SDK is pointed at with `MINDS_WORKSPACE_SERVER_URL`, and for a browser test of the real right-click menu, `app_manifest.testing.serving_built_shell_modules()`, a stand-in that serves the checkout's build. They also say that the test gate builds those modules before a user-built app's suite in a fresh worktree.
+
+### system
+
+Updated the stop-when-no-windows spec to describe the reworded and restyled pages a stopped app's window shows while the app starts, or when it can't.
+
+`run_in_background.py`'s docstring says a Stop through the chat app, a stop to free memory, and a lead's archive of its worker end its runner first, so no report starts the stopped chat again. The runner's command line is built by `detached_runner_argv`, which a test pins to oom_priority's reader.
+
+The System Monitor spec says a chat the stop rule never stops carries no Stop target, and that a chat or worker stop ends the chat's background commands too.
+
+`AGENTS.md` separates a fault the agent hits while doing something else, which is worked around and sent to `heal-creation`, from a fix the user asks for, which is made live and hardened with `update-creation`.
+
+`verify_app.py --graphics` reports how much of the memory the browser gives a window for drawing a page takes as it loads: whether the page fits, is close, or is over, and for a page that is close or over, which of its layers take the most. A page that is over is the one whose window blinks, goes blank in places or shows stale content. The report is advice: whatever it says, the call passes, and only a page that could not be measured fails it.
+
+`workspace_scripts.graphics_report.measuring_graphics` is the same measurement for a script that first drives the page to a state it reaches only once it is used.
+
+The desktop-interface contract says the floating avatar introduces the onboarding checklist the agent's work puts up (the window held unseen until its page says its height, then sliding in as the avatar visits it and speaks), and its selector table lists the visit's markers: `data-avatar-away`, `data-avatar-speech`, `data-avatar-speech-bubble`, `data-window-arrival` and `data-page-arrival`. The design system's allowlist lets the shell's stylesheet keep the slide's own 320 ms timing, which matches the avatar's spin in. Its open frame puts a window that opens in a corner 2% of the backdrop's width and height in from its edges, where it said 16 pixels, and the shared geometry vectors pin that.
+
+# Bug-report collection asks mngr once for every agent's chat and once for every agent's pane
+
+The bug-report collector read each agent's conversation and pane with its own `mngr transcript` and `mngr capture` call, four at a time. Each call is a whole mngr start and discovery pass, about 5s under gVisor, so a workspace with many agents spent most of its collection budget starting mngr.
+
+- The collector now reads every selected chat's conversation in one `mngr transcript` call and every running agent's pane in one `mngr capture` call, parsing mngr's per-target JSONL records. The members it packs are unchanged: same names, same content, same per-chat grouping, ordering, budgets, consent rules and secret-scan classes.
+
+- The collection deadline still applies. mngr writes each agent's record as soon as that agent is done, so a call the deadline stops part way still ships the agents it finished, and `collection-notes.txt` counts only the chats and panes it did not reach.
+
+- mngr is pinned to a build whose `capture` and `transcript` accept several targets, which the collector needs.
+
+`screen-session.conf` runs `dbus-run-session` with the `session-bus.conf` the Screen service renders (the system's session bus configuration, also listening at `/tmp/screen-runtime/bus`), and the Screen's env.d unit checks that `dbus-run-session` is installed, so the session's D-Bus bus no longer outlives a stop that lands while the session starts.
+
+Claude Code moves to 2.1.355 (was 2.1.331): `agent_types.claude.version` in `.mngr/settings.toml` and the `CLAUDE_CODE_VERSION` default in `system/scripts/setup_system.sh` move together. Its `opus` alias now resolves to Claude Opus 5.6 and its `sonnet` alias to Claude Sonnet 5.6. A workspace picks it up on its next update, which reinstalls Claude Code and restarts its idle chats.
+
+New guard `system/test_user_apps_get_shell_modules_from_the_shell.py`: a user-built app's Python code may not read the shell's browser modules (`app_contract.js`, `context_menu.js`) from the shell's gitignored build by path. Its failure message gives the goal and the fix for each case: serve them with the app SDK's `register_shell_module_routes`, stand in for the shell in tests, and use `app_manifest.testing.serving_built_shell_modules()` for a browser test of the real modules. It fails on existing apps that do this until they are moved over. Apps installed from elsewhere are exempt.
+
+### system/apps/chat
+
+Stopping a chat (`POST /api/chats/<id>/stop`) ends its `run_in_background.py` commands first, keeping their markers. The stop ended each command anyway, and its runner then reported that through the chat app, which started the stopped chat again within seconds; now the agent is told, after its next message, which of its commands will never report. A recurring chat's next recurrence ends the background commands of each worker its previous recurrences launched before it stops that worker, for the same reason.
+
+No change in behaviour. New browser tests check the avatar's visit to the onboarding checklist the agent's first work puts up: the window's first drawing is held unseen and its page slides in with it, the avatar stands over the window's top-left corner and says both lines, and goes home; with reduced motion nothing of it happens; and a press during the visit sends the avatar home at once. The test that types into the composer as the checklist comes up now also types through the visit. The end-to-end tests of the checklist's "Connect your data" and "Build an app" entries asking the main chat are marked flaky (MIND-1032).
+
+The model bar offers Opus 5.6 and Sonnet 5.6 in place of Opus 5.5 and Sonnet 5.5, matching Claude Code 2.1.355's `opus` and `sonnet` aliases. Opus 5.6 has no fast mode, so the fast toggle is not offered on it. A chat still on Opus 5.5 or Sonnet 5.5 keeps showing that model's name, and Opus 5.5 keeps its fast mode.
+
+### system/apps/screen
+
+The Screen's XFCE session runs under `dbus-run-session`, so its D-Bus bus sits in the session's process group and ends whenever the session is stopped. Before, xfce4-session started its own bus through `dbus-launch`, whose bus leaves the group; a stop that landed while the session was still starting left that `dbus-daemon` running until the workspace restarted.
+
+The bus listens at a fixed address, `unix:path=/tmp/screen-runtime/bus`, which `screen run` and the browser fleet now pass to what they start, so those programs join the session's bus (notifications and settings changes reach XFCE) instead of starting one of their own.
+
+### system/apps/system_interface
+
+Reworded and restyled the page you see while a stopped app starts back up. It now uses the workspace's fonts and colors, shows a spinner, and says "This page will show the app when startup finishes." If the workspace stopped the app because no window had it open, the page says so first: "We stopped this app because you weren't using it."
+
+When an app can't start, the page now says so in one sentence, with a "Try again" button and the log command under "See details".
+
+The placeholder for an app the workspace can't start now reads "Not running" instead of "stopped".
+
+When the agent's work first puts the onboarding checklist up by itself, the agent's avatar now introduces it, as the onboarding prototype does. The checklist's window is drawn unseen until its page has said how tall it is (at most one second), then slides down into place as the avatar spins out of its spot, spins in over the window's top-left corner (hanging 20 px off its left edge, and at least 8 px in from the screen's), says "Here are a few tips on how to use Studio, while you wait!" and then "Enjoy!" in a speech bubble drawn like the tour's, and spins back home, about 5.5 seconds in all. A checklist that was minimized and is brought back gets the same entrance. The bubble is a polite live region and takes no press; the keyboard stays where it was.
+
+Anything that gets in the way ends the visit at once, the avatar home with no spin: a press on a window's frame, a shortcut or a pinned entry, the tour or a coach card, a page holding or flying the avatar, the window leaving the screen, the page hidden, or the phone layout. When the avatar cannot visit (moved to the taskbar, an image design, or no room beside the window for it and its bubble) the window slides in alone. With reduced motion asked for, and for the checklist the tour's end shows or one opened by hand, the checklist comes up with no entrance.
+
+A window that opens in a corner (today only the onboarding checklist) now opens 2% of the desktop's width in from its left edge and 2% of its height up from its bottom, as the prototype's checklist does, where it opened 16 px in. This holds however the checklist comes up, with reduced motion and from the launcher too.
+
+A themed app icon that fails to load no longer leaves a broken-image glyph on the desktop and taskbar until the page is reloaded. The app's standard icon shows in its place while the icon is fetched again. A request the shell never answered, or answered with a server error (a request lost on the way, the shell restarting), is retried a few times, then again with each theme catalog the page receives, including the one it reads after its connection to the shell comes back. An icon the shell refuses, or one that is not a valid image, is not asked for again until the theme changes.
+
+### system/apps/system_monitor
+
+The main chat, the services agent and a room's reader no longer show a Stop button, which only led to "Couldn't stop Main" after the user confirmed: the snapshot reads the chat app's listing and leaves off the button for any agent the stop rule never stops. A chat's commands run with `run_in_background.py` count toward its row, and a background test run is its tests-and-checks row.
+
+### system/libs/app_error_scan
+
+The log scan no longer counts `failed`, `failure`, `refused`, `skipped` or `skipping` naming a zero count as a soft failure: `"failed": 0`, `failed=0`, `failures: 0` and `failed_uploads = 0` are skipped, while `failed=2`, `fetch failed` and `upload failed: 0x80004005` still match. A command routine that logs a summary like `{"sent": 0, "failed": 0}` after every successful run is no longer reported as succeeding with failures.
+
+### system/libs/app_manifest
+
+`app-manifest select-tests` builds the frontends (`app-manifest ensure-frontends`) before any run of a user-built app's suite (a user package under `system/apps`) when the checkout lacks the shell's built modules, as a fresh worker worktree does. Before, a user app's browser tests of its real right-click menu failed there with 404s on `context_menu.js` and `app_contract.js`. A checkout that has them, and user services and libs, get no build.
+
+`app_manifest.testing.serving_built_shell_modules()` runs a stand-in for the workspace shell that serves the checkout's build of the shell's two browser modules, for a browser test of an app's real right-click menu; the test points the app SDK at it with `MINDS_WORKSPACE_SERVER_URL`. It fails the test, naming the build command, when the build is missing.
+
+### system/libs/auth_sandbox
+
+The sign-in sandbox library's own mngr pin moves with the template's, to an mngr build whose `capture` and `transcript` accept several targets.
+
+### system/libs/chat_background_tasks
+
+New `markers.stop_runners` ends a chat's live `run_in_background.py` runners, with their commands, and keeps their markers, so the chat app tells the agent which commands will never report; `end_runners` still removes them.
+
+### system/services/caretaker
+
+The nightly check no longer reports a chat's running background command (its `run_in_background.py` runner) as left behind; a runner is reported only once the chat app no longer lists its chat. Its process findings say "1 process is" and "1 finished process was", and name a command line spread over several lines on one.
+
+### system/services/oom_priority
+
+A command an agent runs with `run_in_background.py` now counts as the agent's: new `oom_priority.background_runners` reads the detached runner's `--agent-id` and `--chat-id` from its command line, so its tree is the chat's in `workspace_memory.py` and the System Monitor, and a test run there is the chat's `checks` row, which `stop checks` can end. A chat or worker stop kills the process group of each of the chat's runners with the agent, whichever of its agents started it (before, the command ran on, holding its memory, until the cleanup's `mngr stop` ended it and the runner's report started the stopped chat again). The revival-notice hook tells an agent stopped this way that it was stopped on purpose, not by a crash; the chat app's own notice says which background commands will never report.
+
+`list --stoppable` offers each group's chats and workers unused the longest first, names the three largest rows it cannot offer after the groups, and, like `list`, opens with what the memory guard stopped in the last hour (`recent_sheds` in JSON). A stop of a chat, worker or browser that runs nothing here is refused with its state (`not running (STOPPED)`, `(crashed)`) instead of as a name nothing has.
+
+`oom_priority.leftovers` counts a background command's runner as its chat's while the chat app lists the chat, and puts a command line spread over several lines on one.
+
+`oom_priority.proctree` gains `list_child_pids`, a process's direct children read from `/proc` with the thread ids gVisor lists beside them filtered out. `list_descendant_pids` now builds on it, and the Screen's band sweep uses it to find the session program's children.
+
+### system/services/share_gateway
+
+The share gateway's loading page now says "This page will load when startup finishes." instead of "This service is not ready yet. The page retries automatically.", and its browser tab is titled "Starting up…" to match the heading.
+
 ## 2026-12-20
 
 ### .agents

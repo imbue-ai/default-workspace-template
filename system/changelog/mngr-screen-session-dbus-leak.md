@@ -1,1 +1,0 @@
-`screen-session.conf` runs `dbus-run-session` with the `session-bus.conf` the Screen service renders (the system's session bus configuration, also listening at `/tmp/screen-runtime/bus`), and the Screen's env.d unit checks that `dbus-run-session` is installed, so the session's D-Bus bus no longer outlives a stop that lands while the session starts.
