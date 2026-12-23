@@ -9,11 +9,18 @@ import {
   isResizeEdge,
   movedRect,
   resizedRect,
+  type PixelRect,
 } from "./frames";
 
 const BACKDROP = { width: 1000, height: 800 };
 const MINIMUM = { windowMinWidth: 320, windowMinHeight: 240 };
 const MOVE_METRICS = { titleMinVisible: 120, titleBarHeight: 36 };
+const FIT_METRICS = { ...MINIMUM, ...MOVE_METRICS, taskbarHeight: 48 };
+
+/** The rectangle the fit rule draws a stored rectangle at, which a move or a resize must not differ from. */
+function fitted(rect: PixelRect): PixelRect {
+  return fitFrameToBackdrop(frameFromPixels(rect, BACKDROP), BACKDROP, FIT_METRICS);
+}
 
 describe("frameForState", () => {
   it("answers the placement's own frame only when normal", () => {
@@ -108,11 +115,6 @@ describe("pixels and fractions", () => {
 describe("resizedRect", () => {
   const start = { x: 100, y: 100, width: 400, height: 300 };
   const metrics = { ...MINIMUM, ...MOVE_METRICS };
-
-  /** The rectangle the fit rule draws a stored rectangle at, which a resize must not differ from. */
-  function fitted(rect: { x: number; y: number; width: number; height: number }) {
-    return fitFrameToBackdrop(frameFromPixels(rect, BACKDROP), BACKDROP, { ...metrics, taskbarHeight: 48 });
-  }
 
   it("moves only the grabbed edges", () => {
     expect(resizedRect(start, "e", { x: 50, y: 999 }, BACKDROP, metrics)).toEqual({
@@ -233,14 +235,13 @@ describe("movedRect", () => {
   const start = { x: 100, y: 100, width: 400, height: 300 };
 
   it("reaches rectangles that are stored and drawn where the move left them", () => {
-    const fitMetrics = { ...MINIMUM, ...MOVE_METRICS, taskbarHeight: 48 };
     for (const delta of [
       { x: -900, y: -500 },
       { x: 2000, y: 2000 },
       { x: -250, y: 450 },
     ]) {
       const moved = movedRect(start, delta, BACKDROP, MOVE_METRICS);
-      const drawn = fitFrameToBackdrop(frameFromPixels(moved, BACKDROP), BACKDROP, fitMetrics);
+      const drawn = fitted(moved);
       expect(drawn.x).toBeCloseTo(moved.x, 6);
       expect(drawn.y).toBeCloseTo(moved.y, 6);
       expect(drawn.width).toBeCloseTo(moved.width, 6);
