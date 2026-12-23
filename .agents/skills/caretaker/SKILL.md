@@ -1,6 +1,6 @@
 ---
 name: caretaker
-description: The nightly Caretaker. Looks after the workspace overnight once the user has said yes -- checks that apps, services and routines are running, repairs what broke, and runs the harden passes that never ran, so updates do not quietly break what the user built. Its first run only looks, introduces itself and asks. Only ever invoked explicitly, by /caretaker, which the nightly check-up routine sends; never chosen for a request.
+description: "The nightly Caretaker, which looks after the workspace's apps, services and routines. Runs only when a message is `/caretaker`, which the nightly check-up routine sends; never chosen for a request."
 metadata:
   author: imbue
 ---

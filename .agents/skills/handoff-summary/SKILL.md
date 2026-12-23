@@ -1,6 +1,6 @@
 ---
 name: handoff-summary
-description: Write the summary the next agent needs to continue this chat when the chat app moves it to another harness. Invoked by the chat app as a slash command naming the output path, never by the user.
+description: "Writes the summary the next agent needs when the chat app moves a chat to another harness. Runs only as the chat app's `/handoff-summary <path>`, never for a request."
 metadata:
   author: imbue
 ---

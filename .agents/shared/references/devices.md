@@ -1,17 +1,7 @@
----
-name: devices
-description: List the user's devices (desktops) and route Studio requests to specific ones. Use when it matters which devices the user has, or which device a request to the Studio goes to.
-metadata:
-  author: imbue
----
-
 # Devices
 
-## Instructions
-
-Use this skill when you need to know which devices (desktops) the user has,
-or when you need to control which device a request to the Studio goes to.
-
+Which devices (desktops) the user has, and how to send a request to the Studio
+to a specific one.
 
 ## Listing devices
 

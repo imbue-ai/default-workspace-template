@@ -1,6 +1,6 @@
 ---
 name: harden-worker
-description: The procedure a harden worker follows to crystallize, update or heal the creations its lead dispatched. Not for a chat to invoke; a harden worker's task file invokes it.
+description: "The procedure a harden worker follows. Invoked by a harden worker's task file, never by a chat."
 metadata:
   author: imbue
   role: worker-sub-skill

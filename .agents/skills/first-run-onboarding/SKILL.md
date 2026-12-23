@@ -1,6 +1,6 @@
 ---
 name: first-run-onboarding
-description: Use only when the context block at the top of a chat's first message says this is the user's first conversation in a new workspace and tells you to read this skill. Holds the exact reply to each start suggestion offered under the welcome's "How do you want to start?" ("Describe what you want to make", "See what others have made", "Learn about Studio"). Not for any other chat, and not once the scripted conversation has ended.
+description: "The scripted replies of the user's first conversation in a new workspace. Only for a chat whose first message says to read this skill."
 metadata:
   author: imbue
 ---

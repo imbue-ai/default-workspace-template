@@ -121,5 +121,12 @@
       }
     }
   },
-  "autoMemoryDirectory": "/home/user/workspace/data/memories"
+  "autoMemoryDirectory": "/home/user/workspace/data/memories",
+  "skillOverrides": {
+    "caretaker": "name-only",
+    "handoff-summary": "name-only",
+    "first-run-onboarding": "name-only",
+    "harden-worker": "name-only",
+    "blueprint-generate": "name-only"
+  }
 }

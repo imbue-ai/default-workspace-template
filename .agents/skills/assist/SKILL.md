@@ -1,6 +1,6 @@
 ---
 name: assist
-description: Diagnose and fix a problem the user is hitting in this workspace, and escalate built-in (non-user) issues to imbue. Invoked as `/assist <description>` by the Imbue Studio "get help -> have an agent help" flow and by the workspace's "Ask an agent ..." buttons on a failure (also usable directly when the user describes something broken).
+description: "Diagnose and fix a problem the user is hitting in this workspace, and escalate built-in (non-user) issues to imbue. Use when the user describes something broken, and when a message starts with `/assist`."
 metadata:
   author: imbue
 ---
