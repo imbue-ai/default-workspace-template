@@ -87,8 +87,8 @@ MAXIMIZED_FRAME: Final[Frame] = Frame(x=0.0, y=0.0, width=1.0, height=1.0)
 
 class Viewport(FrozenModel):
     """The whole viewport, the backdrop plus the taskbar's band below it: what a FULLSCREEN window renders at (the
-    Screen spec, section 12). No frame in fractions of the backdrop reaches past the backdrop, so the viewport is its
-    own value rather than a frame."""
+    Screen spec, section 12). A frame in fractions of the backdrop is no bigger than the backdrop, so the viewport is
+    its own value rather than a frame."""
 
 
 VIEWPORT: Final[Viewport] = Viewport()

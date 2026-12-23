@@ -24,7 +24,7 @@ export const SNAPPED_RIGHT_FRAME: Frame = Object.freeze({ x: 0.5, y: 0, width: 0
 export const MAXIMIZED_FRAME: Frame = Object.freeze({ x: 0, y: 0, width: 1, height: 1 });
 
 /** The whole viewport, the backdrop plus the taskbar's band below it: what a FULLSCREEN window renders at (the
- *  Screen spec, section 12). No frame in fractions of the backdrop reaches past the backdrop, so the viewport is
+ *  Screen spec, section 12). A frame in fractions of the backdrop is no bigger than the backdrop, so the viewport is
  *  its own value rather than a frame, spelled as the shared vectors spell it. */
 export const VIEWPORT_FRAME = "viewport";
 export type ViewportFrame = typeof VIEWPORT_FRAME;
