@@ -4,6 +4,52 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-23
+
+### .agents
+
+The skill catalog is smaller, so it stays within Claude Code's listing budget with room to spare.
+
+- The skills only a caller runs (`caretaker`, `handoff-summary`, `first-run-onboarding`, `harden-worker`) have one-line descriptions, and the descriptions of `assist`, `connect-external-service`, `github-sync`, `migrate-workspace`, `update-app`, `manage-routines`, `crystallize-creation`, `use-ai-integration` and `manage-desktop` drop the lists of what they cover and keep their triggers.
+
+- The `devices` skill is now the shared reference `.agents/shared/references/devices.md`, which `file-sharing`, `run-on-users-computer` and `connect-external-service`'s latchkey reference send their agent to; a creation that invoked the `devices` skill should read that file instead.
+
+### system
+
+Claude Code lists `caretaker`, `handoff-summary`, `first-run-onboarding`, `harden-worker` and `blueprint-generate` to the model by name alone, without their descriptions (`skillOverrides` in `.claude/settings.json`); each still runs from its `/name` and can still be invoked by an agent. `system/test_skill_listing_size.py` counts the listing as Claude Code builds it under those overrides, and fails on an override that names no skill.
+
+The desktop-interface plan and contracts describe a frame that may hang off a side or the bottom of the backdrop, and the move and resize rules that leave a window there. The shared geometry vectors gain fit cases for such frames.
+
+The shared icon set has a house set: close, check, plus, minus, house, list, columns, the grid, the left panel, refresh, terminal, trash, user, the person being added, the pen, star (and a filled star), paperclip, sparkle, settings, key, the warning triangle, the kebab, the speech balloon, the rounded square and share are drawn on a 16-unit grid with their weight built in, in place of their Lucide outlines. `icon()` draws either family; `strokeWidth` and `filled` apply to the outline icons only. The design-system doc says so. `folder-plus` and `file-plus` are drawn on the same hand-drawn outlines as `folder` and `page`, with a plus in the same hand.
+
+Every shared icon is now in the house set: the outline icons the workspace still took from Lucide (files and folders, chevrons, arrows, search, upload and download, the tool-chip glyphs, mic, power and the rest) are redrawn on the 16-unit grid, and the set gains the glyphs apps used to draw for themselves (people, sliders, menu, restore, fullscreen and its exit, the app window, code, clock and more). `icon()` no longer takes `strokeWidth` or `filled`; the solid bolt is `zap-filled`. The stop square, the warning circle, the alert dot, the spinner and the progress badges are redrawn to match: round marks share one circle and one exclamation mark, the spinner is a true circle with a round-ended arc, and a finished step's tick is cut out of its disc rather than painted white.
+
+The plus is drawn smaller in its box (10 of the 16 units, where it filled 14), so it sits at its neighbours' size without a smaller box of its own; the launcher draws it at the size of the marks beside it again. The refresh arrow's head comes to the same point as the straight arrows', and the trash's lid sits at a slight tilt.
+
+The set is drawn with fewer points: curves that followed the same edge are merged, the search lens is two true circles, and the corners inside the blocks and the gift are one curve each. The icons look the same and the file is about half the size. The done mark's tick has rounded ends like the other ticks.
+
+### system/apps/chat
+
+The chat draws the shared set's redrawn icons: its ticks, closes, plus, pen, kebab, star and tool-chip glyphs come from the house set, and the pinned account's star is the set's filled star rather than an outline filled in CSS. The chat's own plus and kebab glyphs are gone in favour of the shared ones.
+
+The rest of the chat's icons are the house set too: send, mic (the dictation level now fills the new capsule), the tool chips, attachments, the fast-mode bolt, the room's people, the chat list and the model settings sliders. The stand-in marks for Opencode Go, Grok and "your own API key" are the set's terminal, code and key.
+
+### system/apps/style_guide
+
+The icon catalogue shows the house set beside the outline icons it does not cover yet, and describes both.
+
+### system/apps/system_interface
+
+A window dragged partly off a side or the bottom of the desktop stays where it is released; it used to slide back until all of it was inside. An edge resized past a side or the bottom stays there too, and stops only where the window would be bigger than the desktop or would lose its title bar's reach. The title bar stays in reach as before: part of it stays inside on either side, and the top edge never goes above the desktop. Somebody viewing that desktop sees such a window cut off at its edge, as its owner does.
+
+A workspace returned to an earlier version ignores a saved arrangement that holds such a window, and shows that desktop's windows at their default places.
+
+The window chrome's minimize, maximize, kebab, speech balloon, the launcher's plus and the phone bar's home are the shared set's redrawn icons, as are Share and the window menu's tick. Restore, fullscreen and its exit, and the stand-in for an app with no icon are the set's drawings too.
+
+### system/libs/workspace_layout
+
+A `Frame` may hang off either side or the bottom of the backdrop: `x` runs from `-width` to `1`, while `y`, `width` and `height` stay in `0..1`. It no longer has to lie wholly inside the unit square, so `workspace-layout place` takes such a frame too (`--frame=-0.2,0.1,0.5,0.6`).
+
 ## 2026-12-22
 
 ### .agents
