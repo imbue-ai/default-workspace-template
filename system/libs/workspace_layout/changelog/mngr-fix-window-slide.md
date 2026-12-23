@@ -1,1 +1,0 @@
-A `Frame` may hang off either side or the bottom of the backdrop: `x` runs from `-width` to `1`, while `y`, `width` and `height` stay in `0..1`. It no longer has to lie wholly inside the unit square, so `workspace-layout place` takes such a frame too (`--frame=-0.2,0.1,0.5,0.6`).

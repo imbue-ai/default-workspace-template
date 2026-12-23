@@ -45,10 +45,14 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: `workspace_memory.py list --stoppable` offers chats and workers unused the longest first, names the three largest rows it cannot offer, and, like `list`, opens with what the memory guard stopped in the last hour (`recent_sheds` in JSON).
 - Changed: Bug reports read every chat they include in one `mngr transcript` call and every running agent's pane in one `mngr capture` call, so a workspace with many agents fits more in the collection time. mngr is pinned to a build that accepts several targets.
 - Changed: The onboarding checklist opens 2% of the desktop's width and height in from the bottom-left corner, instead of 16 px.
+- Changed: The workspace's shared icons are redrawn as one house set, in place of the Lucide outlines. In `workspace_ui`, `icon()` no longer takes `strokeWidth` or `filled` (the solid bolt and star are `zap-filled` and `star-filled`), and the set gains the glyphs apps used to draw for themselves.
+- Changed: `workspace_layout`'s `Frame` may hang off either side or the bottom of the backdrop: `x` runs from `-width` to `1`. `workspace-layout place` takes such a frame, as `--frame=-0.2,0.1,0.5,0.6` when `x` is negative.
+- Changed: The skill catalog takes less of Claude Code's listing budget: many skill descriptions are shorter, and `caretaker`, `handoff-summary`, `first-run-onboarding`, `harden-worker` and `blueprint-generate` are listed by name alone (`skillOverrides` in `.claude/settings.json`).
 
 ### Removed
 
 - Removed: Per-desktop shortcut routes `POST /api/desktops/<id>/shortcuts`, `.../shortcuts/move` and `.../shortcuts/remove`, replaced by `GET`/`POST /api/shortcuts/me`, `/api/shortcuts/me/move` and `/api/shortcuts/me/remove` on the requester's own list; `GET /api/inventory` and a new `shortcuts_updated` socket message carry every person's list.
+- Removed: The `devices` skill, now the shared reference `.agents/shared/references/devices.md`; a creation that invoked the skill should read that file instead.
 
 ### Fixed
 
@@ -60,6 +64,7 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Fixed: The error scan and the Caretaker no longer flag a zero count such as `"failed": 0` or `failed=0` as a failure.
 - Fixed: Stopping the Screen while its session starts no longer leaves a `dbus-daemon` running. The session's bus is at `unix:path=/tmp/screen-runtime/bus`, which programs started by `screen run` and the browser fleet now join.
 - Fixed: `app-manifest select-tests` lists a build of the shell's browser modules before a user-built app's suite when the checkout lacks them, so its right-click menu tests no longer fail with 404s in a fresh worktree.
+- Fixed: A window dragged or resized partly off a side or the bottom of the desktop stays where it is released instead of sliding back inside; part of its title bar always stays in reach. A workspace returned to an earlier version ignores an arrangement saved with such a window, so all of that desktop's windows start minimized, at their default places.
 
 ## [minds-v0.12.0] - 2026-12-16
 

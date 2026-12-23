@@ -1,3 +1,0 @@
-The chat draws the shared set's redrawn icons: its ticks, closes, plus, pen, kebab, star and tool-chip glyphs come from the house set, and the pinned account's star is the set's filled star rather than an outline filled in CSS. The chat's own plus and kebab glyphs are gone in favour of the shared ones.
-
-The rest of the chat's icons are the house set too: send, mic (the dictation level now fills the new capsule), the tool chips, attachments, the fast-mode bolt, the room's people, the chat list and the model settings sliders. The stand-in marks for Opencode Go, Grok and "your own API key" are the set's terminal, code and key.
