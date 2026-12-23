@@ -33,29 +33,31 @@ from workspace_layout.primitives import WindowPath
 from workspace_layout.primitives import WindowState
 from workspace_layout.primitives import WindowTitle
 
-# Fractions are computed in floating point; a frame that overshoots the unit square by a rounding error is not
-# a frame outside it.
+# Fractions are computed in floating point; a frame that overshoots its reach by a rounding error is not a frame
+# beyond it.
 _FRAME_TOLERANCE: Final[float] = 1e-9
 _FRAME_COMPONENT_COUNT: Final[int] = 4
 _CELL_COMPONENT_COUNT: Final[int] = 2
 
 
 class Frame(FrozenModel):
-    """A window's rectangle in fractions of the backdrop, wholly inside the unit square."""
+    """A window's rectangle in fractions of the backdrop: no bigger than the backdrop, its top edge inside it, and no
+    further off either side than its own width. A person may leave a window hanging off a side or the bottom of the
+    backdrop; the fit rule keeps its title bar in reach where it is drawn."""
 
-    x: float = Field(description="Left edge, 0..1")
+    x: float = Field(description="Left edge, from -width (wholly off the left) to 1 (wholly off the right)")
     y: float = Field(description="Top edge, 0..1")
     width: float = Field(description="Width, 0..1")
     height: float = Field(description="Height, 0..1")
 
     @model_validator(mode="after")
-    def _check_inside_the_unit_square(self) -> "Frame":
-        if not (
-            0.0 <= self.x <= 1.0 and 0.0 <= self.y <= 1.0 and 0.0 <= self.width <= 1.0 and 0.0 <= self.height <= 1.0
-        ):
-            raise InvalidLayoutValueError("a frame's values are fractions in 0..1")
-        if self.x + self.width > 1.0 + _FRAME_TOLERANCE or self.y + self.height > 1.0 + _FRAME_TOLERANCE:
-            raise InvalidLayoutValueError("a frame lies wholly inside the unit square")
+    def _check_within_reach_of_the_backdrop(self) -> "Frame":
+        if not (0.0 <= self.width <= 1.0 and 0.0 <= self.height <= 1.0):
+            raise InvalidLayoutValueError("a frame's width and height are fractions in 0..1")
+        if not 0.0 <= self.y <= 1.0:
+            raise InvalidLayoutValueError("a frame's top edge is inside the backdrop: y is a fraction in 0..1")
+        if not -self.width - _FRAME_TOLERANCE <= self.x <= 1.0 + _FRAME_TOLERANCE:
+            raise InvalidLayoutValueError("a frame reaches the backdrop: x is from -width to 1")
         return self
 
 
@@ -70,10 +72,10 @@ def parse_frame(raw: str) -> Frame:
         return Frame(x=x, y=y, width=width, height=height)
     except ValidationError as e:
         raise InvalidLayoutValueError(
-            f"a frame is 'x,y,width,height' in fractions inside the unit square: {describe_validation_error(e)}"
+            f"a frame is 'x,y,width,height' in fractions of the backdrop: {describe_validation_error(e)}"
         ) from e
     except ValueError as e:
-        raise InvalidLayoutValueError(f"a frame is 'x,y,width,height' in fractions inside the unit square: {e}") from e
+        raise InvalidLayoutValueError(f"a frame is 'x,y,width,height' in fractions of the backdrop: {e}") from e
 
 
 class GridCell(FrozenModel):

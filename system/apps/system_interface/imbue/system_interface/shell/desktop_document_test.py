@@ -205,6 +205,10 @@ def test_fullscreen_vectors(case: dict[str, Any]) -> None:
         ((0.1, 0.2, 0.8, 0.6), (0.0, 0.2, 0.5, 0.6), (0.5, 0.2, 0.5, 0.6)),
         # Maximized, as the state's frame reads: the same case.
         ((0.0, 0.0, 1.0, 1.0), (0.0, 0.0, 0.5, 1.0), (0.5, 0.0, 0.5, 1.0)),
+        # Hanging off the left edge with room to its right: it stays where the person left it.
+        ((-0.2, 0.1, 0.4, 0.7), (-0.2, 0.1, 0.4, 0.7), (0.2, 0.1, 0.5, 0.7)),
+        # Hanging off the right edge, the room on its left: the same.
+        ((0.8, 0.1, 0.4, 0.7), (0.8, 0.1, 0.4, 0.7), (0.3, 0.1, 0.5, 0.7)),
     ],
 )
 def test_pairing_moves_a_window_across_at_most_and_never_up_or_down(
@@ -930,6 +934,9 @@ def test_a_pulled_out_window_stays_where_it_is_and_every_showing_verb_brings_it_
     # Back where a drop back onto the desktop named.
     dropped = with_window_reattached(detached, _WIN_2, Frame(x=0.4, y=0.3, width=0.5, height=0.5))
     assert dropped.placements[-1].frame == Frame(x=0.4, y=0.3, width=0.5, height=0.5)
+    # A drop that overhangs the backdrop lands wholly inside it.
+    overhanging = with_window_reattached(detached, _WIN_2, Frame(x=0.8, y=0.7, width=0.5, height=0.5))
+    assert overhanging.placements[-1].frame == Frame(x=0.5, y=0.5, width=0.5, height=0.5)
     # Every verb that shows the window on the desktop brings it back.
     assert with_window_raised(detached, _WIN_2).placements[-1].is_detached is False
     assert with_window_restored(detached, _WIN_2).placements[-1].is_detached is False

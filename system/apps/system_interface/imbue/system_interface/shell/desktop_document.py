@@ -87,8 +87,8 @@ MAXIMIZED_FRAME: Final[Frame] = Frame(x=0.0, y=0.0, width=1.0, height=1.0)
 
 class Viewport(FrozenModel):
     """The whole viewport, the backdrop plus the taskbar's band below it: what a FULLSCREEN window renders at (the
-    Screen spec, section 12). No frame in fractions of the backdrop reaches past the backdrop, so the viewport is its
-    own value rather than a frame."""
+    Screen spec, section 12). A frame in fractions of the backdrop is no bigger than the backdrop, so the viewport is
+    its own value rather than a frame."""
 
 
 VIEWPORT: Final[Viewport] = Viewport()
@@ -1219,17 +1219,19 @@ def with_window_detached(layout: DesktopLayout, window_id: WindowId) -> DesktopL
 
 @pure
 def with_window_reattached(layout: DesktopLayout, window_id: WindowId, frame: Frame | None) -> DesktopLayout:
-    """Bring back: the window shown on the desktop again, normal, on top of the stack, at ``frame`` when a drop back
-    onto the desktop named one, else at its kept frame. A ``Frame`` lies inside the unit square by construction;
-    the frontend, which takes the drop as raw fractions, clamps it into the square first."""
+    """Bring back: the window shown on the desktop again, normal, on top of the stack, at ``frame`` (clamped into the
+    unit square) when a drop back onto the desktop named one, else at its kept frame."""
     current = placement_of(layout, window_id)
+    landing = (
+        current.frame if frame is None else clamp_frame_into_unit_square(frame.x, frame.y, frame.width, frame.height)
+    )
     return _with_placement_on_top(
         layout,
         current.model_copy_update(
             to_update(current.field_ref().is_minimized, False),
             to_update(current.field_ref().is_detached, False),
             to_update(current.field_ref().state, WindowState.NORMAL),
-            to_update(current.field_ref().frame, current.frame if frame is None else frame),
+            to_update(current.field_ref().frame, landing),
         ),
     )
 

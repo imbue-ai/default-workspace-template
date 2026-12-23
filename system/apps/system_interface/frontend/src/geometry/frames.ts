@@ -24,7 +24,7 @@ export const SNAPPED_RIGHT_FRAME: Frame = Object.freeze({ x: 0.5, y: 0, width: 0
 export const MAXIMIZED_FRAME: Frame = Object.freeze({ x: 0, y: 0, width: 1, height: 1 });
 
 /** The whole viewport, the backdrop plus the taskbar's band below it: what a FULLSCREEN window renders at (the
- *  Screen spec, section 12). No frame in fractions of the backdrop reaches past the backdrop, so the viewport is
+ *  Screen spec, section 12). A frame in fractions of the backdrop is no bigger than the backdrop, so the viewport is
  *  its own value rather than a frame, spelled as the shared vectors spell it. */
 export const VIEWPORT_FRAME = "viewport";
 export type ViewportFrame = typeof VIEWPORT_FRAME;
@@ -84,6 +84,19 @@ export function clampFrameIntoUnitSquare(x: number, y: number, width: number, he
   return {
     x: clampNumber(x, 0, 1 - clampedWidth),
     y: clampNumber(y, 0, 1 - clampedHeight),
+    width: clampedWidth,
+    height: clampedHeight,
+  };
+}
+
+/** The frame held to what a placement may keep (``workspace_layout.records.Frame``): no bigger than the unit square,
+ *  its top edge inside the square, and no further off either side than its own width. */
+export function clampFrameToReachUnitSquare(x: number, y: number, width: number, height: number): Frame {
+  const clampedWidth = clampNumber(width, 0, 1);
+  const clampedHeight = clampNumber(height, 0, 1);
+  return {
+    x: clampNumber(x, -clampedWidth, 1),
+    y: clampNumber(y, 0, 1),
     width: clampedWidth,
     height: clampedHeight,
   };
@@ -227,10 +240,11 @@ export function unsnapFrame(keptFrame: Frame, pointer: PixelPoint, grabFraction:
   );
 }
 
-/** A pixel rectangle over the backdrop as a frame in fractions, clamped into the unit square. */
+/** A pixel rectangle over the backdrop as a frame in fractions, held only to what a placement may keep: a rectangle
+ *  a move or a resize left hanging off the backdrop is kept where it was drawn. */
 export function frameFromPixels(rect: PixelRect, backdrop: PixelSize): Frame {
   if (backdrop.width <= 0 || backdrop.height <= 0) return clampFrameIntoUnitSquare(0, 0, 1, 1);
-  return clampFrameIntoUnitSquare(
+  return clampFrameToReachUnitSquare(
     rect.x / backdrop.width,
     rect.y / backdrop.height,
     rect.width / backdrop.width,
@@ -272,27 +286,54 @@ export function isResizeEdge(value: string): value is ResizeEdge {
 }
 
 /**
- * The rectangle a resize by ``edge`` reaches: the grabbed edges follow the pointer's delta, the
- * others stay, and the minimum size is held from the moving edge so the anchored edge never moves.
+ * The rectangle a resize by ``edge`` reaches: the grabbed edges follow the pointer's delta and the others stay. A
+ * grabbed edge stops where the window would be smaller than the minimum size or bigger than the backdrop, and where
+ * the fit rule would move the window: the top edge at the backdrop's top and a title bar's height above its bottom,
+ * a side edge where less than the minimum visible title width would be left inside.
  */
 export function resizedRect(
   start: PixelRect,
   edge: ResizeEdge,
   delta: PixelPoint,
-  minimum: Pick<FitMetrics, "windowMinWidth" | "windowMinHeight">,
+  backdrop: PixelSize,
+  metrics: Pick<FitMetrics, "windowMinWidth" | "windowMinHeight" | "titleMinVisible" | "titleBarHeight">,
 ): PixelRect {
-  let { x, y, width, height } = start;
-  if (edge.includes("e")) width = Math.max(minimum.windowMinWidth, start.width + delta.x);
-  if (edge.includes("s")) height = Math.max(minimum.windowMinHeight, start.height + delta.y);
+  const maxWidth = Math.max(backdrop.width, metrics.windowMinWidth, start.width);
+  const maxHeight = Math.max(backdrop.height, metrics.windowMinHeight, start.height);
+  // The fit rule keeps the minimum visible title width inside the backdrop, so a side edge stops that far in from
+  // the backdrop's edge the window hangs off. A window narrower than that width lies wholly inside, so there its
+  // side edges stop at the backdrop's own.
+  const titleEdgeLeft = metrics.titleMinVisible;
+  const titleEdgeRight = backdrop.width - metrics.titleMinVisible;
+  let left = start.x;
+  let right = start.x + start.width;
+  let top = start.y;
+  let bottom = start.y + start.height;
+  if (edge.includes("e")) {
+    right = clampNumber(
+      right + delta.x,
+      Math.max(left + metrics.windowMinWidth, left < 0 ? titleEdgeLeft : -Infinity),
+      Math.min(left + maxWidth, left > titleEdgeRight ? backdrop.width : Infinity),
+    );
+  }
   if (edge.includes("w")) {
-    width = Math.max(minimum.windowMinWidth, start.width - delta.x);
-    x = start.x + start.width - width;
+    left = clampNumber(
+      left + delta.x,
+      Math.max(right - maxWidth, right < titleEdgeLeft ? 0 : -Infinity),
+      Math.min(right - metrics.windowMinWidth, right > backdrop.width ? titleEdgeRight : Infinity),
+    );
+  }
+  if (edge.includes("s")) {
+    bottom = clampNumber(bottom + delta.y, top + metrics.windowMinHeight, top + maxHeight);
   }
   if (edge.includes("n")) {
-    height = Math.max(minimum.windowMinHeight, start.height - delta.y);
-    y = start.y + start.height - height;
+    top = clampNumber(
+      top + delta.y,
+      Math.max(bottom - maxHeight, 0),
+      Math.min(bottom - metrics.windowMinHeight, backdrop.height - metrics.titleBarHeight),
+    );
   }
-  return { x, y, width, height };
+  return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 /** The rectangle a move by ``delta`` reaches, clamped so at least ``titleMinVisible`` of the title bar

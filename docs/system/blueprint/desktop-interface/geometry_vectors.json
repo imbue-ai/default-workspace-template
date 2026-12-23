@@ -1,5 +1,5 @@
 {
-  "description": "Shared test vectors for the geometry rules of contracts.md section 10. Both editors (shell/desktop_document.py and frontend/src/geometry/) run every case here; a rule is changed by changing this file first. Frames and pointer fractions are fractions of the backdrop; pixel cases carry their backdrop and metrics. The fullscreen frame is the viewport, the backdrop plus the taskbar's band below it, which no frame in fractions of the backdrop reaches, so snap_frames spells it \"viewport\" and the fullscreen cases give it in pixels. An open_frame case gives the app's [window] table as its manifest writes it, and a null backdrop for a client that has not reported its size.",
+  "description": "Shared test vectors for the geometry rules of contracts.md section 10. Both editors (shell/desktop_document.py and frontend/src/geometry/) run every case here; a rule is changed by changing this file first. Frames and pointer fractions are fractions of the backdrop; pixel cases carry their backdrop and metrics. The fullscreen frame is the viewport, the backdrop plus the taskbar's band below it, which no frame in fractions of the backdrop covers, a frame being no bigger than the backdrop, so snap_frames spells it \"viewport\" and the fullscreen cases give it in pixels. An open_frame case gives the app's [window] table as its manifest writes it, and a null backdrop for a client that has not reported its size.",
   "cascade": [
     {"placed_count": 0, "expected": {"x": 0.05, "y": 0.06, "width": 0.6, "height": 0.7}},
     {"placed_count": 1, "expected": {"x": 0.08, "y": 0.1, "width": 0.6, "height": 0.7}},
@@ -72,6 +72,24 @@
       "frame": {"x": 0.1, "y": 0.97, "width": 0.4, "height": 0.03},
       "backdrop": {"width": 1000, "height": 800},
       "expected": {"x": 100, "y": 764, "width": 400, "height": 240}
+    },
+    {
+      "name": "a frame left hanging off the left edge is drawn where it was left",
+      "frame": {"x": -0.28, "y": 0.125, "width": 0.4, "height": 0.375},
+      "backdrop": {"width": 1000, "height": 800},
+      "expected": {"x": -280, "y": 100, "width": 400, "height": 300}
+    },
+    {
+      "name": "a frame left hanging off the right edge and the bottom is drawn where it was left",
+      "frame": {"x": 0.85, "y": 0.86, "width": 0.6, "height": 0.7},
+      "backdrop": {"width": 1000, "height": 800},
+      "expected": {"x": 850, "y": 688, "width": 600, "height": 560}
+    },
+    {
+      "name": "a frame wholly off the left edge is brought back until the minimum visible title is inside",
+      "frame": {"x": -0.4, "y": 0.125, "width": 0.4, "height": 0.375},
+      "backdrop": {"width": 1000, "height": 800},
+      "expected": {"x": -280, "y": 100, "width": 400, "height": 300}
     }
   ],
   "snap_threshold": 16,

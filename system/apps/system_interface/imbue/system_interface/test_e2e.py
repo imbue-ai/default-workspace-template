@@ -152,6 +152,9 @@ _CELL_HEIGHT = 112
 _GRID_INSET = 16
 _SNAP_THRESHOLD = 16
 _GEOMETRY_TOLERANCE_PX = 4
+# How far in from the backdrop's right and bottom edges a window moved off the shortcuts is left: more than a
+# window's corner radius, so a maximized window in front covers all of its page.
+_BACKDROP_CORNER_CLEARANCE_PX = 24
 # The most the compact title bar's own padding sets its icon in from the bar's left edge.
 _COMPACT_BAR_INSET_MAX_PX = 16
 # The heights in CSS pixels a fitted window's page says its content needs: first, then after its content grows.
@@ -774,8 +777,15 @@ def _drag_title_bar(page: Page, window_id: str, dx: float, dy: float) -> None:
 
 
 def _move_window_off_the_shortcuts(page: Page, window_id: str) -> None:
-    """Drag the window toward the bottom right, clear of the seeded shortcuts' cells."""
-    _drag_title_bar(page, window_id, 500, 350)
+    """Drag the window toward the home backdrop's bottom-right corner, clear of the seeded shortcuts' cells and
+    wholly inside the backdrop: a window stays where it is released, so one dragged further would hang off it."""
+    window = _box(_window(page, window_id))
+    backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+    room_right = backdrop["x"] + backdrop["width"] - (window["x"] + window["width"])
+    room_below = backdrop["y"] + backdrop["height"] - (window["y"] + window["height"])
+    _drag_title_bar(
+        page, window_id, room_right - _BACKDROP_CORNER_CLEARANCE_PX, room_below - _BACKDROP_CORNER_CLEARANCE_PX
+    )
 
 
 def _open_a_second_window_over_the_first(page: Page, server: E2EServer) -> tuple[str, str]:
@@ -1693,6 +1703,61 @@ def test_move_and_resize_persist_across_reload(e2e_server: E2EServer, page: Page
     # The page is back too, laid over the restored window, whatever order the loads landed in.
     expect(page.locator(f'iframe[data-live-page="{window_id}"]')).to_be_visible(timeout=15000)
     assert _page_frame(page, window_id).url == f"{e2e_server.stub_url}{_STUB_LAUNCH_PATH}"
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_window_released_hanging_off_the_backdrop_stays_where_it_was_released(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """A window dragged partly off the backdrop's right edge, then resized past its bottom, is drawn after each
+    release where the gesture drew it; the placement file records a frame that hangs off the backdrop, and a reload
+    draws the window there again."""
+    _land(page, e2e_server)
+    window_id = _open_via_shortcut(page, e2e_server)
+    client_id = _client_id(page)
+    window = _window(page, window_id)
+    backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+    backdrop_right = backdrop["x"] + backdrop["width"]
+    backdrop_bottom = backdrop["y"] + backdrop["height"]
+
+    # Held near the title bar's left end, so the pointer stays clear of the right edge's snap zone while most of
+    # the window passes that edge.
+    handle = _box(window.locator("[data-drag-handle]"))
+    grab = (handle["x"] + handle["width"] / 4, handle["y"] + handle["height"] / 2)
+    _drag(page, grab, (backdrop_right - 60, grab[1] + 40), is_released=False)
+    dragged = _box(window)
+    assert dragged["x"] + dragged["width"] > backdrop_right + 100
+    page.mouse.up()
+    _wait_for_stored_placement(
+        e2e_server,
+        client_id,
+        window_id,
+        lambda placement: placement["frame"]["x"] + placement["frame"]["width"] > 1.05,
+        "the frame hanging off the right edge",
+    )
+    _assert_same_box(_box(window), dragged, "released off the right edge")
+
+    # The bottom edge is held where the window is still on the backdrop, and taken into the taskbar's band below
+    # it, which is as far past the backdrop's bottom as a pointer goes.
+    edge = (dragged["x"] + 60, _center(_box(window.locator('[data-resize-edge="s"]')))[1])
+    _drag(page, edge, (edge[0], backdrop_bottom + 30), is_released=False)
+    resized = _box(window)
+    assert resized["y"] + resized["height"] > backdrop_bottom + 20
+    _assert_close(resized["y"], dragged["y"], "resized y")
+    page.mouse.up()
+    stored = _wait_for_stored_placement(
+        e2e_server,
+        client_id,
+        window_id,
+        lambda placement: placement["frame"]["y"] + placement["frame"]["height"] > 1.0,
+        "the frame hanging off the bottom edge",
+    )
+    assert stored["state"] == "NORMAL"
+    _assert_same_box(_box(window), resized, "released past the bottom edge")
+
+    page.reload()
+    expect(_window(page, window_id)).to_be_visible(timeout=15000)
+    _assert_same_box(_box(_window(page, window_id)), resized, "after reload")
 
 
 @pytest.mark.timeout(60, func_only=False)

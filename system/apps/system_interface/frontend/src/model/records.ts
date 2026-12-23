@@ -68,7 +68,8 @@ export const STANDARD_WINDOW_SETTINGS: WindowSettings = {
   open_height: null,
 };
 
-/** A window's rectangle in fractions of the backdrop, wholly inside the unit square. */
+/** A window's rectangle in fractions of the backdrop: no bigger than the backdrop, its top edge inside it, and no
+ *  further off either side than its own width. */
 export interface Frame {
   readonly x: number;
   readonly y: number;
