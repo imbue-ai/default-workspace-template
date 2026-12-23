@@ -152,6 +152,9 @@ _CELL_HEIGHT = 112
 _GRID_INSET = 16
 _SNAP_THRESHOLD = 16
 _GEOMETRY_TOLERANCE_PX = 4
+# How far in from the backdrop's right and bottom edges a window moved off the shortcuts is left: more than a
+# window's corner radius, so a maximized window in front covers all of its page.
+_BACKDROP_CORNER_CLEARANCE_PX = 24
 # The most the compact title bar's own padding sets its icon in from the bar's left edge.
 _COMPACT_BAR_INSET_MAX_PX = 16
 # The heights in CSS pixels a fitted window's page says its content needs: first, then after its content grows.
@@ -774,8 +777,15 @@ def _drag_title_bar(page: Page, window_id: str, dx: float, dy: float) -> None:
 
 
 def _move_window_off_the_shortcuts(page: Page, window_id: str) -> None:
-    """Drag the window toward the bottom right, clear of the seeded shortcuts' cells."""
-    _drag_title_bar(page, window_id, 500, 350)
+    """Drag the window toward the home backdrop's bottom-right corner, clear of the seeded shortcuts' cells and
+    wholly inside the backdrop: a window stays where it is released, so one dragged further would hang off it."""
+    window = _box(_window(page, window_id))
+    backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+    room_right = backdrop["x"] + backdrop["width"] - (window["x"] + window["width"])
+    room_below = backdrop["y"] + backdrop["height"] - (window["y"] + window["height"])
+    _drag_title_bar(
+        page, window_id, room_right - _BACKDROP_CORNER_CLEARANCE_PX, room_below - _BACKDROP_CORNER_CLEARANCE_PX
+    )
 
 
 def _open_a_second_window_over_the_first(page: Page, server: E2EServer) -> tuple[str, str]:
