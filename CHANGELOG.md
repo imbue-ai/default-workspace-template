@@ -17,6 +17,10 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Added: "Copy image" in an image's right-click menu, where the page can read the image.
 - Added: `system/test_context_menu_rules.py` fails on any app's right-click handler that prevents the default, user apps included, unless an `// own-context-menu: <reason> -- <why>` marker explains it.
 - Added: Bug reports include recent `.log` files under `data/.tasks/` (workspace and each agent worktree) as `task-logs/<owner>/<path>`, each secret-scanned on its own, so backgrounded command and update test-gate output reaches the report.
+- Added: `verify_app.py --graphics` reports how much of the browser's drawing memory a page takes as it loads and, when it is close to or over the limit, which layers take the most; `workspace_scripts.graphics_report.measuring_graphics` measures a page a script has driven to a later state. New reference `.agents/shared/references/apps/code/graphics.md` says how to keep a page within it.
+- Added: The agent's avatar introduces the onboarding checklist when the agent's first work brings it up: the window slides in, the avatar stands at its corner, says two lines and goes home. A press on a window's frame, a shortcut or a pinned entry ends the visit, and reduced motion skips it.
+- Added: `app_manifest.testing.serving_built_shell_modules()` serves the shell's built browser modules for browser tests of an app's real right-click menu. `system/test_user_apps_get_shell_modules_from_the_shell.py` fails on a user-built app whose Python reads those modules from the shell's build by path.
+- Added: Shared reference `log-messages.md`: how apps, services and routines should word their output so the error scan reads it right.
 
 ### Changed
 
@@ -33,6 +37,14 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: On a phone, sending a chat message closes the on-screen keyboard and keeps it closed, instead of reopening it.
 - Changed: The show-around tour's Discord button uses the tracked link `https://tryimbue.link/studiodiscord`.
 - Changed: The `datalib` skill installs Datalib v0.64.0: `problems` rows are only `error` or `warning` (columns `stage`, `outcome`, `render_version` removed), Beeper sources can fetch older messages, the app's tabs are rows of panes with the Library tree as sole sidebar, and older stores upgrade in place.
+- Changed: Claude Code moves to 2.1.355 (was 2.1.331). The model bar offers Opus 5.6 and Sonnet 5.6 in place of Opus 5.5 and Sonnet 5.5; Opus 5.6 has no fast mode. A chat still on a 5.5 model keeps showing that model's name, and Opus 5.5 keeps its fast mode.
+- Changed: A fix the user asks for is made live by `update-app`, then hardened by `update-creation` with a regression test; `heal-creation` stays the route for faults the agent hits while doing something else.
+- Changed: The Caretaker's morning summary is shorter and opens with what needs the user, as a numbered "Needs you" list; internal details are left out.
+- Changed: The page shown while a stopped app starts, or when it can't, is reworded and restyled to the workspace's default design; a failed start offers "Try again" and "See details". The share gateway's loading page is reworded to match.
+- Changed: A command run with `run_in_background.py` counts as its chat's in `workspace_memory.py` and the System Monitor, and the Caretaker no longer reports it as left behind while the chat app lists its chat.
+- Changed: `workspace_memory.py list --stoppable` offers chats and workers unused the longest first, names the three largest rows it cannot offer, and, like `list`, opens with what the memory guard stopped in the last hour (`recent_sheds` in JSON).
+- Changed: Bug reports read every chat they include in one `mngr transcript` call and every running agent's pane in one `mngr capture` call, so a workspace with many agents fits more in the collection time. mngr is pinned to a build that accepts several targets.
+- Changed: The onboarding checklist opens 2% of the desktop's width and height in from the bottom-left corner, instead of 16 px.
 
 ### Removed
 
@@ -42,6 +54,12 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 - Fixed: On a phone, an empty chat composer stays one line tall: a long placeholder is cut with an ellipsis instead of pushing the buttons onto a second row.
 - Fixed: Workspace images build from scratch again: OpenCode 1.19.5 is installed from its GitHub release, checked against a sha256, instead of through OpenCode's install script.
+- Fixed: Stopping a chat or worker also ends its `run_in_background.py` commands. Before, a command's report started the stopped chat again within seconds. The agent is told which commands will never report.
+- Fixed: The System Monitor no longer shows a Stop button that always failed on the main chat, the services agent and a room's reader.
+- Fixed: A themed app icon that fails to load shows the app's standard icon and is retried, instead of a broken image until the page is reloaded.
+- Fixed: The error scan and the Caretaker no longer flag a zero count such as `"failed": 0` or `failed=0` as a failure.
+- Fixed: Stopping the Screen while its session starts no longer leaves a `dbus-daemon` running. The session's bus is at `unix:path=/tmp/screen-runtime/bus`, which programs started by `screen run` and the browser fleet now join.
+- Fixed: `app-manifest select-tests` lists a build of the shell's browser modules before a user-built app's suite when the checkout lacks them, so its right-click menu tests no longer fail with 404s in a fresh worktree.
 
 ## [minds-v0.12.0] - 2026-12-16
 

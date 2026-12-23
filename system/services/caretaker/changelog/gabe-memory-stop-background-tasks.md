@@ -1,1 +1,0 @@
-The nightly check no longer reports a chat's running background command (its `run_in_background.py` runner) as left behind; a runner is reported only once the chat app no longer lists its chat. Its process findings say "1 process is" and "1 finished process was", and name a command line spread over several lines on one.

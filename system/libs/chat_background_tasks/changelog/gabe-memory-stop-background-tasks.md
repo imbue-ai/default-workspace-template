@@ -1,1 +1,0 @@
-New `markers.stop_runners` ends a chat's live `run_in_background.py` runners, with their commands, and keeps their markers, so the chat app tells the agent which commands will never report; `end_runners` still removes them.

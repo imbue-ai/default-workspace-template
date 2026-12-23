@@ -1,1 +1,0 @@
-The share gateway's loading page now says "This page will load when startup finishes." instead of "This service is not ready yet. The page retries automatically.", and its browser tab is titled "Starting up…" to match the heading.
