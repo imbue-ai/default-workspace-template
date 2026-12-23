@@ -9,6 +9,7 @@ import {
   isResizeEdge,
   movedRect,
   resizedRect,
+  type FitMetrics,
   type PixelRect,
 } from "./frames";
 
@@ -18,8 +19,8 @@ const MOVE_METRICS = { titleMinVisible: 120, titleBarHeight: 36 };
 const FIT_METRICS = { ...MINIMUM, ...MOVE_METRICS, taskbarHeight: 48 };
 
 /** The rectangle the fit rule draws a stored rectangle at, which a move or a resize must not differ from. */
-function fitted(rect: PixelRect): PixelRect {
-  return fitFrameToBackdrop(frameFromPixels(rect, BACKDROP), BACKDROP, FIT_METRICS);
+function fitted(rect: PixelRect, metrics: FitMetrics = FIT_METRICS): PixelRect {
+  return fitFrameToBackdrop(frameFromPixels(rect, BACKDROP), BACKDROP, metrics);
 }
 
 describe("frameForState", () => {
@@ -198,6 +199,18 @@ describe("resizedRect", () => {
     const pushed = resizedRect(offRight, "w", { x: 500, y: 0 }, BACKDROP, metrics);
     expect(pushed).toEqual({ x: 880, y: 100, width: 420, height: 300 });
     expect(fitted(pushed)).toEqual(pushed);
+  });
+
+  it("stops a side edge of a window narrower than the minimum visible title at the backdrop's own edge", () => {
+    const narrow = { ...FIT_METRICS, windowMinWidth: 80 };
+    const nearRight = { x: 890, y: 100, width: 90, height: 300 };
+    const widenedRight = resizedRect(nearRight, "e", { x: 500, y: 0 }, BACKDROP, narrow);
+    expect(widenedRight).toEqual({ x: 890, y: 100, width: 110, height: 300 });
+    expect(fitted(widenedRight, narrow)).toEqual(widenedRight);
+    const nearLeft = { x: 10, y: 100, width: 90, height: 300 };
+    const widenedLeft = resizedRect(nearLeft, "w", { x: -500, y: 0 }, BACKDROP, narrow);
+    expect(widenedLeft).toEqual({ x: 0, y: 100, width: 100, height: 300 });
+    expect(fitted(widenedLeft, narrow)).toEqual(widenedLeft);
   });
 
   it("knows the eight edges and nothing else", () => {
