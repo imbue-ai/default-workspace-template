@@ -6,6 +6,10 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.12.1] - 2026-12-23
+
+The workspace side of Imbue Studio 0.12.1. Claude Code moves to 2.1.355, and the model bar offers Opus 5.6 and Sonnet 5.6. Every right-click menu in a workspace is drawn the same way and leads with the item's own actions, and the icons come from one new set. Desktop shortcuts now belong to a person, so every desktop they own shows the same list. The Caretaker's morning summary is shorter and opens with what needs you, and Showcase presents three more apps.
+
 ### Added
 
 - Added: Showcase presents three more apps after Orchard: Margin (invoices from tracked hours), Reel Maker (turns an app into a short vertical reel) and Dither (dot-drawing canvas for iPad and Apple Pencil).
@@ -48,6 +52,8 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: The workspace's shared icons are redrawn as one house set, in place of the Lucide outlines. In `workspace_ui`, `icon()` no longer takes `strokeWidth` or `filled` (the solid bolt and star are `zap-filled` and `star-filled`), and the set gains the glyphs apps used to draw for themselves.
 - Changed: `workspace_layout`'s `Frame` may hang off either side or the bottom of the backdrop: `x` runs from `-width` to `1`. `workspace-layout place` takes such a frame, as `--frame=-0.2,0.1,0.5,0.6` when `x` is negative.
 - Changed: The skill catalog takes less of Claude Code's listing budget: many skill descriptions are shorter, and `caretaker`, `handoff-summary`, `first-run-onboarding`, `harden-worker` and `blueprint-generate` are listed by name alone (`skillOverrides` in `.claude/settings.json`).
+- Changed: mngr is pinned to its `minds-v0.12.1` release, the one the 0.12.1 desktop app ships.
+- Changed: The template names doorway 0.1.6 for its workspaces' machines, which carries curl 8.24.0's security fixes.
 
 ### Removed
 
