@@ -4697,7 +4697,13 @@ export class DesktopStore {
   updateWindowResize(delta: PixelPoint): void {
     const gesture = this.gesture;
     if (gesture === null || gesture.kind !== "resize") return;
-    const currentRect = resizedRect(gesture.startRect, gesture.edge, delta, this.fitMetricsOf(gesture.windowId));
+    const currentRect = resizedRect(
+      gesture.startRect,
+      gesture.edge,
+      delta,
+      this.backdrop,
+      this.fitMetricsOf(gesture.windowId),
+    );
     this.gesture = { ...gesture, currentRect };
   }
 

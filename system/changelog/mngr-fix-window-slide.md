@@ -1,0 +1,1 @@
+The desktop-interface plan and contracts describe a frame that may hang off a side or the bottom of the backdrop, and the move and resize rules that leave a window there. The shared geometry vectors gain fit cases for such frames.

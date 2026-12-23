@@ -309,6 +309,7 @@ def test_the_window_verbs_post_the_window_and_the_target(
     assert run_layout_cli(["maximize", "self"], layout_context) == 0
     assert run_layout_cli(["place", "self", "--state", "snapped-left"], layout_context) == 0
     assert run_layout_cli(["place", "chat", "--frame", "0,0,0.5,1"], layout_context) == 0
+    assert run_layout_cli(["place", "chat", "--frame=-0.2,0.1,0.5,0.6"], layout_context) == 0
     assert run_layout_cli(["navigate", "self", "/?chat=agent-2"], layout_context) == 0
     assert run_layout_cli(["close", _CHAT_ID], layout_context) == 0
     assert loopback_shell.posted_ops() == [
@@ -318,6 +319,7 @@ def test_the_window_verbs_post_the_window_and_the_target(
         ("maximize", {"window": "self"}),
         ("place", {"window": "self", "state": "SNAPPED_LEFT"}),
         ("place", {"window": "chat", "frame": {"x": 0.0, "y": 0.0, "width": 0.5, "height": 1.0}}),
+        ("place", {"window": "chat", "frame": {"x": -0.2, "y": 0.1, "width": 0.5, "height": 0.6}}),
         ("navigate", {"window": "self", "path": "/?chat=agent-2"}),
         ("close", {"window": _CHAT_ID}),
     ]

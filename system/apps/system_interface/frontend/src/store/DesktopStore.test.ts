@@ -2479,6 +2479,46 @@ describe("gestures", () => {
     expect(snapped?.frame).toEqual(moved?.frame);
   });
 
+  it("a window released hanging off the backdrop stays where it was dropped", async () => {
+    // Each release is clear of the snap zones along the backdrop's edges: off the left, then off the right and bottom.
+    for (const [grab, pointer, droppedAt] of [
+      [
+        { x: 600, y: 60 },
+        { x: 100, y: 500 },
+        { x: -450, y: 488 },
+      ],
+      [
+        { x: 100, y: 60 },
+        { x: 900, y: 700 },
+        { x: 850, y: 688 },
+      ],
+    ]) {
+      const store = await startedStore();
+      store.beginWindowMove("win-1", grab);
+      store.updateWindowMove(pointer);
+      expect(store.gestureRectFor("win-1")).toMatchObject(droppedAt);
+      store.endWindowMove(pointer);
+      const dropped = store.windowRect("win-1");
+      expect(dropped.x).toBeCloseTo(droppedAt.x, 6);
+      expect(dropped.y).toBeCloseTo(droppedAt.y, 6);
+    }
+  });
+
+  it("a window resized past the backdrop's edge stays as it was released", async () => {
+    const store = await startedStore();
+    store.beginWindowResize("win-1", "se");
+    store.updateWindowResize({ x: 600, y: 400 });
+    const dragged = store.gestureRectFor("win-1");
+    store.endWindowResize({ x: 600, y: 400 });
+    const released = store.windowRect("win-1");
+    expect(released.x + released.width).toBeGreaterThan(1000);
+    expect(released.y + released.height).toBeGreaterThan(800);
+    expect(released.x).toBeCloseTo(dragged?.x ?? NaN, 6);
+    expect(released.y).toBeCloseTo(dragged?.y ?? NaN, 6);
+    expect(released.width).toBeCloseTo(dragged?.width ?? NaN, 6);
+    expect(released.height).toBeCloseTo(dragged?.height ?? NaN, 6);
+  });
+
   it("drops a raise of another window while a move or resize is in progress, and keeps the gestured window's own", async () => {
     const store = await startedStore();
     store.beginWindowMove("win-1", { x: 100, y: 60 });
@@ -2542,8 +2582,9 @@ describe("gestures", () => {
     store.endWindowMove({ x: 5, y: 400 });
     const moved = placementOf(store.getState().layout, "win-1");
     expect(moved.state).toBe("NORMAL");
-    // Released where the drag took it, its bottom edge held inside the backdrop: not the left half.
-    expect(moved.frame.y).toBeCloseTo(0.3, 6);
+    // Released where the drag took it, hanging off the backdrop's left edge: not the left half.
+    expect(moved.frame.x).toBeCloseTo(-0.145, 6);
+    expect(moved.frame.y).toBeCloseTo(0.435, 6);
     expect(moved.frame.width).toBeCloseTo(0.6, 6);
 
     for (const ask of [

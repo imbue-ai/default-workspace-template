@@ -1695,6 +1695,61 @@ def test_move_and_resize_persist_across_reload(e2e_server: E2EServer, page: Page
     assert _page_frame(page, window_id).url == f"{e2e_server.stub_url}{_STUB_LAUNCH_PATH}"
 
 
+@pytest.mark.timeout(90, func_only=False)
+def test_a_window_released_hanging_off_the_backdrop_stays_where_it_was_released(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """A window dragged partly off the backdrop's right edge, then resized past its bottom, is drawn after each
+    release where the gesture drew it; the placement file records a frame that hangs off the backdrop, and a reload
+    draws the window there again."""
+    _land(page, e2e_server)
+    window_id = _open_via_shortcut(page, e2e_server)
+    client_id = _client_id(page)
+    window = _window(page, window_id)
+    backdrop = _box(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]'))
+    backdrop_right = backdrop["x"] + backdrop["width"]
+    backdrop_bottom = backdrop["y"] + backdrop["height"]
+
+    # Held near the title bar's left end, so the pointer stays clear of the right edge's snap zone while most of
+    # the window passes that edge.
+    handle = _box(window.locator("[data-drag-handle]"))
+    grab = (handle["x"] + handle["width"] / 4, handle["y"] + handle["height"] / 2)
+    _drag(page, grab, (backdrop_right - 60, grab[1] + 40), is_released=False)
+    dragged = _box(window)
+    assert dragged["x"] + dragged["width"] > backdrop_right + 100
+    page.mouse.up()
+    _wait_for_stored_placement(
+        e2e_server,
+        client_id,
+        window_id,
+        lambda placement: placement["frame"]["x"] + placement["frame"]["width"] > 1.05,
+        "the frame hanging off the right edge",
+    )
+    _assert_same_box(_box(window), dragged, "released off the right edge")
+
+    # The bottom edge is held where the window is still on the backdrop, and taken into the taskbar's band below
+    # it, which is as far past the backdrop's bottom as a pointer goes.
+    edge = (dragged["x"] + 60, _center(_box(window.locator('[data-resize-edge="s"]')))[1])
+    _drag(page, edge, (edge[0], backdrop_bottom + 30), is_released=False)
+    resized = _box(window)
+    assert resized["y"] + resized["height"] > backdrop_bottom + 20
+    _assert_close(resized["y"], dragged["y"], "resized y")
+    page.mouse.up()
+    stored = _wait_for_stored_placement(
+        e2e_server,
+        client_id,
+        window_id,
+        lambda placement: placement["frame"]["y"] + placement["frame"]["height"] > 1.0,
+        "the frame hanging off the bottom edge",
+    )
+    assert stored["state"] == "NORMAL"
+    _assert_same_box(_box(window), resized, "released past the bottom edge")
+
+    page.reload()
+    expect(_window(page, window_id)).to_be_visible(timeout=15000)
+    _assert_same_box(_box(_window(page, window_id)), resized, "after reload")
+
+
 @pytest.mark.timeout(60, func_only=False)
 def test_a_window_travels_only_where_the_platform_welcomes_motion(e2e_server: E2EServer, page: Page) -> None:
     """The travel is asked for, not taken away: a context saying motion is welcome transitions a window's

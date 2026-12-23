@@ -72,6 +72,24 @@
       "frame": {"x": 0.1, "y": 0.97, "width": 0.4, "height": 0.03},
       "backdrop": {"width": 1000, "height": 800},
       "expected": {"x": 100, "y": 764, "width": 400, "height": 240}
+    },
+    {
+      "name": "a frame left hanging off the left edge is drawn where it was left",
+      "frame": {"x": -0.28, "y": 0.125, "width": 0.4, "height": 0.375},
+      "backdrop": {"width": 1000, "height": 800},
+      "expected": {"x": -280, "y": 100, "width": 400, "height": 300}
+    },
+    {
+      "name": "a frame left hanging off the right edge and the bottom is drawn where it was left",
+      "frame": {"x": 0.85, "y": 0.86, "width": 0.6, "height": 0.7},
+      "backdrop": {"width": 1000, "height": 800},
+      "expected": {"x": 850, "y": 688, "width": 600, "height": 560}
+    },
+    {
+      "name": "a frame wholly off the left edge is brought back until the minimum visible title is inside",
+      "frame": {"x": -0.4, "y": 0.125, "width": 0.4, "height": 0.375},
+      "backdrop": {"width": 1000, "height": 800},
+      "expected": {"x": -280, "y": 100, "width": 400, "height": 300}
     }
   ],
   "snap_threshold": 16,

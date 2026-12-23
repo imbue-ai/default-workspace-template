@@ -346,7 +346,7 @@ def window_argument(value: str) -> str:
 
 
 def _parse_frame(raw: str) -> dict[str, float]:
-    """``--frame x,y,width,height`` as the wire spells a frame; the shell holds it to the unit square."""
+    """``--frame x,y,width,height`` as the wire spells a frame; the shell holds it within reach of the backdrop."""
     parts = raw.split(",")
     if len(parts) != _FRAME_COMPONENT_COUNT:
         _fail(f"--frame: a frame is 'x,y,width,height' in fractions, not {raw!r}")
@@ -1153,7 +1153,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_place.add_argument("--zone", default=None, help=argparse.SUPPRESS)
     p_place.add_argument(
-        "--frame", default=None, metavar="X,Y,WIDTH,HEIGHT", help="The frame in fractions of the backdrop (0..1)"
+        "--frame", default=None, metavar="X,Y,WIDTH,HEIGHT", help="The frame in fractions of the backdrop"
     )
     _add_target_arguments(p_place)
     _add_force_argument(p_place)

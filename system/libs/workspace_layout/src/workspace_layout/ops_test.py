@@ -150,7 +150,10 @@ def test_an_op_that_reads_no_arguments_ignores_whatever_it_is_sent() -> None:
         ({"op": "place", "args": {"window": "self", "zone": "left"}}, "zone"),
         ({"op": "place", "args": {"window": "self", "state": "NORMAL"}}, "a frame or a restore"),
         ({"op": "place", "args": {"window": "self", "frame": "0,0,0.5,1"}}, "frame"),
-        ({"op": "place", "args": {"window": "self", "frame": {"x": 0.6, "y": 0, "width": 0.5, "height": 1}}}, "unit"),
+        (
+            {"op": "place", "args": {"window": "self", "frame": {"x": 1.2, "y": 0, "width": 0.5, "height": 1}}},
+            "reaches",
+        ),
         ({"op": "show", "args": {"app": "files", "path": "//elsewhere"}}, "single '/'"),
         ({"op": "show", "args": {"app": "files", "path": "/a", "repoint": ["/?x"]}}, "no query string"),
         ({"op": "shortcut_move", "args": {"app": "files", "launch": "new", "cell": "0,1"}}, "cell"),

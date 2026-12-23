@@ -90,7 +90,7 @@ Two windows at one path are two pages.
 ### 3.4 Placements and layouts
 
 A layout is one client's ordered list of placements for one desktop, in `placements/<desktop_id>/<client_id>.json`.
-A placement is `{window_id, frame, state, is_minimized}`, with `frame` in fractions of the backdrop (`x`, `y`, `width`, `height`, each in `0..1`, the frame wholly inside the unit square), `state` one of `NORMAL`, `SNAPPED_LEFT`, `SNAPPED_RIGHT`, `MAXIMIZED`, and `is_minimized` orthogonal.
+A placement is `{window_id, frame, state, is_minimized}`, with `frame` in fractions of the backdrop (`width`, `height`, and `y` each in `0..1`, and `x` from `-width` to `1`: a frame is no bigger than the backdrop and its top edge is inside it, and it may hang off either side or the bottom), `state` one of `NORMAL`, `SNAPPED_LEFT`, `SNAPPED_RIGHT`, `MAXIMIZED`, and `is_minimized` orthogonal.
 The list order is the stack, last on top.
 The focused window is the last placement in the list that is not minimized; a layout with no such placement has no focused window and the backdrop has focus.
 
@@ -204,11 +204,13 @@ While a menu or the launcher is open the shield covers every window, the focused
 
 The title bar is the drag handle.
 Dragging a `NORMAL` window moves its frame; the frame is clamped so that at least the theme's minimum visible width of the title bar stays inside the backdrop, and never above its top.
+A window released hanging off a side or the bottom of the backdrop stays where it was released: the frame is saved as the drag drew it.
 Dragging a `SNAPPED_*` or `MAXIMIZED` window un-snaps it after the release distance: the window becomes `NORMAL` at its kept frame's size, hung under the pointer at the same horizontal fraction across the title bar it was grabbed at.
 Releasing a drag with the pointer within the edge threshold of the left or right backdrop edge snaps the window to that half; within the threshold of the top edge maximizes it; the frame is untouched so restore returns to it.
 While a drag is inside a zone, the shell draws a translucent preview of the zone.
 
-Resizing is by the eight edges and corners of a `NORMAL` window, clamped to the theme's minimum size; resizing a snapped or maximized window first un-snaps it.
+Resizing is by the eight edges and corners of a `NORMAL` window, clamped to the theme's minimum size and to the backdrop's size; resizing a snapped or maximized window first un-snaps it.
+An edge may be taken past a side or the bottom of the backdrop, and stops where the fit (4.4) would move the window, so the frame is saved as the resize drew it.
 Double-clicking the title bar, the maximize button, and the restore button toggle `MAXIMIZED` and `NORMAL`.
 The minimize button and a taskbar click on the focused window set `is_minimized`; a taskbar click on a minimized window clears it and raises.
 Minimizing keeps the page alive and hidden; the page receives `shell:hidden`, and `shell:shown` on restore.
