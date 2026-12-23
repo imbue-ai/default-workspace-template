@@ -2275,13 +2275,26 @@ def test_placements_are_saved_per_client_and_a_stale_save_is_refused(client: Fla
         json={**body, "save_id": "save-0000000000000003", "base_updated_at": stored["updated_at"], "placements": []},
     )
     assert fresh.status_code == 200 and client.get("/api/placements/home?client=c2").get_json()["placements"] == []
+    # A frame may hang off a side of the backdrop, where a drag leaves a window.
+    hanging_frame = {"x": 0.8, "y": 0, "width": 0.5, "height": 0.5}
+    hanging = client.post(
+        "/api/placements/home",
+        json={
+            **body,
+            "save_id": "save-0000000000000004",
+            "base_updated_at": fresh.get_json()["updated_at"],
+            "placements": [{**body["placements"][0], "frame": hanging_frame}],
+        },
+    )
+    assert hanging.status_code == 200
+    assert client.get("/api/placements/home?client=c2").get_json()["placements"][0]["frame"] == hanging_frame
     bad_frame = {
         **body,
-        "placements": [{**body["placements"][0], "frame": {"x": 0.8, "y": 0, "width": 0.5, "height": 0.5}}],
+        "placements": [{**body["placements"][0], "frame": {"x": 1.2, "y": 0, "width": 0.5, "height": 0.5}}],
     }
     assert (
         client.post(
-            "/api/placements/home", json={**bad_frame, "base_updated_at": fresh.get_json()["updated_at"]}
+            "/api/placements/home", json={**bad_frame, "base_updated_at": hanging.get_json()["updated_at"]}
         ).status_code
         == 400
     )
