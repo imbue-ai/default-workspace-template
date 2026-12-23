@@ -1153,7 +1153,10 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_place.add_argument("--zone", default=None, help=argparse.SUPPRESS)
     p_place.add_argument(
-        "--frame", default=None, metavar="X,Y,WIDTH,HEIGHT", help="The frame in fractions of the backdrop"
+        "--frame",
+        default=None,
+        metavar="X,Y,WIDTH,HEIGHT",
+        help="The frame in fractions of the backdrop; write --frame=X,Y,WIDTH,HEIGHT when X is negative",
     )
     _add_target_arguments(p_place)
     _add_force_argument(p_place)
