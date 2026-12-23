@@ -37,6 +37,10 @@ def test_a_frame_may_hang_off_the_sides_and_the_bottom_of_the_backdrop(
         ((0.1, 1.1, 0.5, 0.5), "top edge is inside the backdrop"),
         ((-0.6, 0.1, 0.5, 0.5), "reaches the backdrop"),
         ((1.1, 0.1, 0.5, 0.5), "reaches the backdrop"),
+        # Not a number is in no range.
+        ((float("nan"), 0.1, 0.5, 0.5), "reaches the backdrop"),
+        ((0.1, float("nan"), 0.5, 0.5), "top edge is inside the backdrop"),
+        ((0.1, 0.1, float("nan"), 0.5), "width and height are fractions in 0..1"),
     ],
 )
 def test_a_frame_out_of_reach_of_the_backdrop_is_refused(

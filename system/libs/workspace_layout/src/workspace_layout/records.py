@@ -56,7 +56,7 @@ class Frame(FrozenModel):
             raise InvalidLayoutValueError("a frame's width and height are fractions in 0..1")
         if not 0.0 <= self.y <= 1.0:
             raise InvalidLayoutValueError("a frame's top edge is inside the backdrop: y is a fraction in 0..1")
-        if self.x < -self.width - _FRAME_TOLERANCE or self.x > 1.0 + _FRAME_TOLERANCE:
+        if not -self.width - _FRAME_TOLERANCE <= self.x <= 1.0 + _FRAME_TOLERANCE:
             raise InvalidLayoutValueError("a frame reaches the backdrop: x is from -width to 1")
         return self
 
