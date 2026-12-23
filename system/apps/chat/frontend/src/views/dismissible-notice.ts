@@ -40,7 +40,7 @@ export function renderDismissibleNotice(opts: {
           "aria-label": "Dismiss",
           onclick: opts.onDismiss,
         },
-        m.trust(icon("close", { size: 16, strokeWidth: 2.5 })),
+        m.trust(icon("close", { size: 16 })),
       ),
     ],
   );

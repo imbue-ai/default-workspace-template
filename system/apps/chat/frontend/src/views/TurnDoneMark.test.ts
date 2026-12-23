@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { drawnIcon } from "@imbue/workspace-ui/src/testing/icons";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -98,7 +99,7 @@ describe("the done mark under the latest reply", () => {
     expect(glyph?.tagName.toLowerCase()).toBe("svg");
     expect(glyph?.classList.contains("turn-done-mark__icon")).toBe(true);
     expect(glyph?.getAttribute("width")).toBe("16");
-    expect(glyph?.getAttribute("stroke-width")).toBe("1.75");
+    expect(drawnIcon(mark ?? null)).toBe("check");
   });
 
   it("says only Done for a wait under a second", () => {

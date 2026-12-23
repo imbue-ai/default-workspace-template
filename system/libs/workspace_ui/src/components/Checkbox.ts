@@ -36,7 +36,7 @@ export function Checkbox(): m.Component<CheckboxAttrs> {
           class: `${INPUT_CLASS} ${attrs.checked ? INPUT_TICKED_CLASS : INPUT_EMPTY_CLASS}`,
           ...rest,
         }),
-        attrs.checked ? m("span", { class: TICK_CLASS }, m.trust(icon("check", { size: 12, strokeWidth: 3 }))) : null,
+        attrs.checked ? m("span", { class: TICK_CLASS }, m.trust(icon("check", { size: 12 }))) : null,
       ]);
     },
   };

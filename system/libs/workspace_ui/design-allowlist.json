@@ -285,6 +285,11 @@
       "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
       "match": "fill=\"#0B292B\"",
       "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: a dab of paint on the palette."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/views/DictationButton.ts",
+      "match": "ring-[0.5px]",
+      "reason": "The setup badge's surround is a hairline by decision: half a pixel, thinner than the ring scale's 1px, which reads as a second outline at the badge's 10px."
     }
   ],
   "notClasses": {

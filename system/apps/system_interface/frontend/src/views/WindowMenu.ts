@@ -65,7 +65,7 @@ export function enableThemingPrompt(appName: string): string {
 
 function themeSubmenuRow(actions: WindowThemeActions): MenuRow {
   const check = (isChosen: boolean): m.Children =>
-    actions.isThemeable && isChosen ? m.trust(icon("check", { size: 16, strokeWidth: 2.5 })) : undefined;
+    actions.isThemeable && isChosen ? m.trust(icon("check", { size: 16 })) : undefined;
   const rows: SubmenuChildRow[] = [
     {
       kind: "action",

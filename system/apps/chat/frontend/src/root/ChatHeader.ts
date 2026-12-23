@@ -9,9 +9,10 @@
 
 import m from "mithril";
 import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
 import type { ContextMenuRow } from "@imbue/workspace-ui/src/context_menu_rows";
-import { kebabGlyph, listGlyph } from "../glyphs";
+import { listGlyph } from "../glyphs";
 import {
   BAR_ICON_BUTTON_CLASS,
   isRenaming,
@@ -112,7 +113,7 @@ export function ChatHeader(): m.Component<ChatHeaderAttrs> {
                     (triggerAttrs.onclick as (event: MouseEvent) => void)(event);
                   },
                 },
-                kebabGlyph(attrs.isTouch ? 20 : 16),
+                m.trust(icon("kebab", { size: attrs.isTouch ? 20 : 16 })),
               )
             : null,
           row !== null ? menu.view(rowMenuRows(attrs.context, row, referenceRows)) : null,

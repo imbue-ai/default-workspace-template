@@ -959,7 +959,8 @@ function iconsSection(): CatalogSection {
     toc: "Icons",
     title: "Icons",
     desc: [
-      "One outline set on a 24px grid with a 2px stroke, drawn in ",
+      "One house set, drawn on a 16px grid with its weight built in, so an icon takes a size and a colour and " +
+        "nothing else. Every icon is drawn in ",
       code("currentColor"),
       " by ",
       code("icon(name, { size })"),
