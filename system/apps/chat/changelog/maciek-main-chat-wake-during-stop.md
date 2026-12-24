@@ -1,0 +1,1 @@
+A main chat stopped through the chat app is started again once the stop has ended, and reads as stopped until then. The start that keeps the main chat awake no longer runs while the stop is still under way, when it starts nothing: the chat read as running with no agent behind it until the next full reading of the agents, up to five minutes later.

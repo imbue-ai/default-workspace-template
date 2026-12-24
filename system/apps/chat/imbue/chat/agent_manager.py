@@ -2128,6 +2128,8 @@ class AgentManager:
     _keeps_main_chat_awake: bool
     # When this manager last started each main-chat agent it found stopped, monotonic seconds.
     _main_chat_wake_started_at: dict[str, float]
+    # How many ``mngr stop`` runs are under way for each agent, by its name: the main chat's wake waits for them.
+    _stops_running_by_agent_name: dict[str, int]
     # Re-tags chat agents' OOM ``oom_score_adj`` from live activity: page presence and
     # messages (via ``record_presence`` and ``record_message_sent``, from the chat app's
     # presence and send routes),
@@ -2408,6 +2410,7 @@ class AgentManager:
         manager._main_chat = main_chat if main_chat is not None else MainChatStore(path=None)
         manager._keeps_main_chat_awake = keeps_main_chat_awake
         manager._main_chat_wake_started_at = {}
+        manager._stops_running_by_agent_name = {}
         manager._transcript_broadcaster = None
         manager._switch_publisher = None
         manager._chats_updated_listener = None
@@ -2660,6 +2663,10 @@ class AgentManager:
         Whatever stopped it (a stop from a menu, a routine, the memory guard shedding it), the next chat-list push
         finds it dead and starts it again. A chat switching agents is left to its switch, and a start is not tried
         again for ``MAIN_CHAT_WAKE_RETRY_SECONDS``. Only a manager built with ``keeps_main_chat_awake`` does this.
+
+        An agent that ``mngr stop`` is still running for is left until the stop ends (``_run_mngr_stop`` calls this
+        again then): the stop ends the agent's process before its session, the observe stream reports the agent
+        dead in between, and a ``mngr start`` run then finds the session still up, starts nothing and succeeds.
         """
         if not self._keeps_main_chat_awake:
             return
@@ -2670,6 +2677,8 @@ class AgentManager:
             chat = self._resolve_chat_locked(main_chat_id)
             agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
             if chat is None or agent is None or chat.transition is not None or not is_lifecycle_dead(agent.state):
+                return
+            if self._stops_running_by_agent_name.get(agent.name, 0) > 0:
                 return
             now = time.monotonic()
             last_started_at = self._main_chat_wake_started_at.get(agent.id)
@@ -6709,14 +6718,24 @@ class AgentManager:
         """Run ``mngr stop`` for one agent. Raises ``AgentStopError`` when mngr refuses or fails.
 
         Stopping rides the same mngr CLI startup and host-lock path as a destroy, so it
-        shares the destroy's generous bound.
+        shares the destroy's generous bound. The main chat's wake holds off while the stop runs and is tried once
+        it ends, whether or not it succeeded.
         """
-        result = run_local_command_modern_version(
-            command=_build_chat_stop_command(self._mngr_binary, agent_name),
-            cwd=None,
-            is_checked=False,
-            timeout=DESTROY_TIMEOUT_SECONDS,
-        )
+        with self._lock:
+            self._stops_running_by_agent_name[agent_name] = self._stops_running_by_agent_name.get(agent_name, 0) + 1
+        try:
+            result = run_local_command_modern_version(
+                command=_build_chat_stop_command(self._mngr_binary, agent_name),
+                cwd=None,
+                is_checked=False,
+                timeout=DESTROY_TIMEOUT_SECONDS,
+            )
+        finally:
+            with self._lock:
+                remaining = self._stops_running_by_agent_name.pop(agent_name) - 1
+                if remaining > 0:
+                    self._stops_running_by_agent_name[agent_name] = remaining
+            self._wake_main_chat_if_stopped()
         if result.returncode != 0:
             raise AgentStopError(f"Failed to stop agent '{agent_name}': {result.stderr.strip()}")
 
