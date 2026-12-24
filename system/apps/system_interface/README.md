@@ -156,7 +156,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `backups/export`, where a `POST` reserves the download of one backup and a
   `GET` streams it as a zip), the updates
   (`update`, which answers what an update is doing as the workspace works it
-  out when asked, and `update/start|schedule|skip|dismissals|settings`,
+  out when asked, and `update/start|schedule|skip|dismissals|settings|check`,
   whose writes each answer that state as they left it), and
   what a client with no backend of its own reads from the shell: the two
   suggestion switches (`suggestions`), the workspace's apps with each one's
