@@ -59,6 +59,9 @@ def test_reasoning_model_no_map_drops_xhigh_and_max() -> None:
 
 # catalog build (efforts are verbatim strings)
 
+# Entries copied verbatim from the openrouter provider data of pi-ai 1.10.0: chat, image and classifier models.
+_PI_AI_1_10_0_PROVIDER_DATA = Path(__file__).parent / "testdata" / "pi_ai_1_10_0_provider_data"
+
 
 def _write_provider(data_dir: Path, provider: str, models: dict[str, Any]) -> None:
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -71,8 +74,12 @@ def test_build_catalog_tags_and_string_efforts(tmp_path: Path) -> None:
         data_dir,
         "anthropic",
         {
-            "claude-sonnet-5": {"reasoning": True, "thinkingLevelMap": {"off": None, "xhigh": "xhigh"}},
-            "haiku-lite": {"reasoning": False},
+            "claude-sonnet-5": {
+                "id": "claude-sonnet-5",
+                "reasoning": True,
+                "thinkingLevelMap": {"off": None, "xhigh": "xhigh"},
+            },
+            "haiku-lite": {"id": "haiku-lite", "reasoning": False},
         },
     )
     catalog = build_catalog(data_dir)
@@ -93,6 +100,30 @@ def test_build_catalog_tags_and_string_efforts(tmp_path: Path) -> None:
     assert [e.level for e in by_id["anthropic/haiku-lite"].efforts] == ["off"]
     # no model supports fast
     assert all(not opt.supports_fast for opt in catalog.options)
+
+
+def test_build_catalog_takes_the_model_id_from_the_model_when_its_key_carries_the_type(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    _write_provider(
+        data_dir,
+        "zai",
+        {"chat:glm-4.7": {"id": "glm-4.7", "type": "chat", "reasoning": True}},
+    )
+
+    assert [option.id for option in build_catalog(data_dir).options] == ["zai/glm-4.7"]
+
+
+def test_build_catalog_offers_only_the_chat_models_of_pi_ai_1_10_0_provider_data() -> None:
+    efforts_by_tag = {
+        option.id: [effort.level for effort in option.efforts]
+        for option in build_catalog(_PI_AI_1_10_0_PROVIDER_DATA).options
+    }
+
+    # gemini-3-pro-image is also an image model there; these are its chat model's thinking levels.
+    assert efforts_by_tag == {
+        "openrouter/~anthropic/claude-haiku-latest": ["off", "low", "medium", "high", "xhigh", "max"],
+        "openrouter/google/gemini-3-pro-image": ["minimal", "low", "medium", "high"],
+    }
 
 
 def test_the_pi_catalog_is_read_from_the_pi_on_path_even_after_another_pi_was_read(

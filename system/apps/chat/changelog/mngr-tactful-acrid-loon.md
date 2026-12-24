@@ -1,0 +1,1 @@
+The model list of a pi chat is also read correctly from the model data of pi 1.10.0: each model is taken under its own id, and the image and classifier models that release ships are left out. A workspace whose pi is newer than its files keeps a working model picker.
