@@ -6,6 +6,10 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.12.2] - 2026-12-23
+
+The workspace side of Imbue Studio 0.12.2. Claude Code moves to 2.1.355, and the model bar offers Opus 5.6 and Sonnet 5.6. Every right-click menu in a workspace is drawn the same way and leads with the item's own actions, and the icons come from one new set. Desktop shortcuts now belong to a person, so every desktop they own shows the same list. The Caretaker's morning summary is shorter and opens with what needs you, and Showcase presents three more apps.
+
 ### Added
 
 - Added: Showcase presents three more apps after Orchard: Margin (invoices from tracked hours), Reel Maker (turns an app into a short vertical reel) and Dither (dot-drawing canvas for iPad and Apple Pencil).
@@ -49,6 +53,7 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: `workspace_layout`'s `Frame` may hang off either side or the bottom of the backdrop: `x` runs from `-width` to `1`. `workspace-layout place` takes such a frame, as `--frame=-0.2,0.1,0.5,0.6` when `x` is negative.
 - Changed: The skill catalog takes less of Claude Code's listing budget: many skill descriptions are shorter, and `caretaker`, `handoff-summary`, `first-run-onboarding`, `harden-worker` and `blueprint-generate` are listed by name alone (`skillOverrides` in `.claude/settings.json`).
 - Changed: The template names doorway 0.1.6 for its workspaces' machines, which carries curl 8.24.0's security fixes.
+- Changed: mngr is pinned to its `minds-v0.12.2` release, the one the 0.12.2 desktop app ships.
 
 ### Removed
 
@@ -66,6 +71,7 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Fixed: Stopping the Screen while its session starts no longer leaves a `dbus-daemon` running. The session's bus is at `unix:path=/tmp/screen-runtime/bus`, which programs started by `screen run` and the browser fleet now join.
 - Fixed: `app-manifest select-tests` lists a build of the shell's browser modules before a user-built app's suite when the checkout lacks them, so its right-click menu tests no longer fail with 404s in a fresh worktree.
 - Fixed: A window dragged or resized partly off a side or the bottom of the desktop stays where it is released instead of sliding back inside; part of its title bar always stays in reach. A workspace returned to an earlier version ignores an arrangement saved with such a window, so all of that desktop's windows start minimized, at their default places.
+- Fixed: The live view of a reply Claude is writing works with Claude Code 2.1.355: the reply no longer disappears while a message is queued under it, and a tool summary such as "Ran 3 shell commands" is no longer read as part of it.
 
 ## [minds-v0.12.0] - 2026-12-16
 
