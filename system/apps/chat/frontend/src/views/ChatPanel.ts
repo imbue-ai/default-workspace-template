@@ -109,6 +109,8 @@ import { closeRunningCompactionChips } from "./compaction-chips";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
 import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { askConnectionToChat, chatToAskAboutFailedCreate } from "./ask-running-agent";
+import { SWITCH_PROVIDER_LABEL, chooseProviderInPlaceOf } from "./provider-switch";
 import { joinDetailLines, plainFailureLines, plainFailureLinesOf, shownFailureOfLines } from "./failure-lines";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { toastChatFailure, tryAgainToastAction } from "../chatToasts";
@@ -624,20 +626,25 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       return renderEmptyConversation("message-list-empty message-list-awaiting", renderOutgoingMessages(chatId));
     }
     const hasAccount = provisional.account_id !== "";
+    const chatToAskId = chatToAskAboutFailedCreate(provisional);
     return m(
       "div",
       { class: "message-list-create-failed flex flex-col items-center justify-center h-full gap-4 p-8" },
       [
         ...renderFailedCreateHeldSends(chatId),
+        // The ask goes to a chat that is already running; with none, a new chat would meet what stopped this one, so
+        // the bug report stands in for it. A chat that names no account needs a sign-in, which neither can make.
         m(FailureState, {
-          connection: getShellConnection(),
+          connection: chatToAskId === null ? getShellConnection() : askConnectionToChat(chatToAskId),
           failure: {
             message: hasAccount
-              ? "This chat's agent couldn't be started. If it fails again, start a new chat on a different provider."
+              ? "This chat's agent couldn't be started."
               : "Sign in to a provider to start this chat.",
             details: provisional.error,
-            isHelpOwed: false,
+            isHelpOwed: hasAccount,
           },
+          request: { whatFailed: `The chat "${provisional.name}" couldn't be started`, details: provisional.error },
+          isAgentWithheld: chatToAskId === null,
           action: hasAccount
             ? {
                 label: launchInFlight ? "Starting…" : "Try again",
@@ -647,8 +654,20 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 label: "Choose a provider",
                 onclick: () => openProviderChooser({ onSignedIn: (accountId) => void launchOn(chatId, accountId) }),
               },
-          // In the same row as the way out that may still start the chat, after it.
+          // In the same row as the way out that may still start the chat, after it: another provider, then
+          // dropping the chat. The ask (or report) comes last.
           moreActions: [
+            ...(hasAccount
+              ? [
+                  {
+                    label: SWITCH_PROVIDER_LABEL,
+                    onclick: () => {
+                      if (launchInFlight) return;
+                      chooseProviderInPlaceOf(provisional.account_id, (accountId) => void launchOn(chatId, accountId));
+                    },
+                  },
+                ]
+              : []),
             {
               label: "Remove this chat",
               onclick: () =>
