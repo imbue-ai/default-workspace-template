@@ -8,6 +8,7 @@ import type { ChromeAnchor, PageTourTarget, TourCard as TourCardRecord } from ".
 import { TOUR_PHONE_LINK_MISSING_TEXT } from "../model/tourCards";
 import type { Box } from "../model/tourPlacement";
 import { TOUR_GAP } from "../model/tourPlacement";
+import { tourTail } from "../model/tourTail";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
 import type { ChromeTargets, PageTargets } from "./TourCard";
 import { TourCard, TourRing, placeCard, tourTravelMs } from "./TourCard";
@@ -318,6 +319,14 @@ describe("TourCard", () => {
     expect(tail?.style.getPropertyValue("--tour-centre-x")).toBe(`${180 - (offset - 13)}px`);
     expect(tail?.style.getPropertyValue("--tour-centre-y")).toBe(`${80 - (160 - 2)}px`);
     expect(tail?.children).toHaveLength(2);
+    // The fill stands in its own box, which on this edge starts a pixel inside the bubble from the tail's.
+    const fill = tail?.children[0] as HTMLElement | undefined;
+    const model = tourTail("above", offset, { width: 360, height: 160 });
+    expect([fill?.style.left, fill?.style.top, fill?.style.width, fill?.style.height]).toEqual(
+      [model.fill.left, model.fill.top, model.fill.width, model.fill.height].map((value) => `${value}px`),
+    );
+    expect(fill?.style.top).toBe("-1px");
+    expect(fill?.style.clipPath).toBe(model.fillClip);
   });
 
   it("sends its bubble off at once for the next card's place, whose words, tail and ring come in once it is there", () => {

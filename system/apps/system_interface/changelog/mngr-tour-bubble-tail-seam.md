@@ -1,0 +1,1 @@
+The show-around tour's speech bubble no longer shows a faint line across the base of its tail when the card stands at a fraction of a pixel. The tail's fill now runs a pixel past the bubble's outline, onto the bubble's own surface, while the tail's strokes end where the outline does, as before.
