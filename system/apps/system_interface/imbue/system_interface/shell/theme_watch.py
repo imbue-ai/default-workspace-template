@@ -23,6 +23,7 @@ from workspace_themes.data_types import ThemeCatalog
 from workspace_themes.interfaces import ThemeCatalogLoaderInterface
 
 from imbue.imbue_common.mutable_model import MutableModel
+from imbue.system_interface.file_watch import MUTATION_EVENT_CLASSES
 
 # A burst of writes (a theme saved file by file, an icon fitted then installed) is answered once, after it settles.
 THEME_CHANGE_SETTLE_SECONDS: Final[float] = 0.4
@@ -104,7 +105,9 @@ class ThemeCatalogWatch(MutableModel):
         observer = _Observer()
         watched = self._watched_directories()
         for directory, is_recursive in watched:
-            observer.schedule(handler, str(directory), recursive=is_recursive)
+            observer.schedule(
+                handler, str(directory), recursive=is_recursive, event_filter=list(MUTATION_EVENT_CLASSES)
+            )
         observer.daemon = True
         try:
             observer.start()
