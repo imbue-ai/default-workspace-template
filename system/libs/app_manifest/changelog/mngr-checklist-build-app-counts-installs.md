@@ -1,0 +1,1 @@
+`app_manifest.user_apps.has_user_app(repo_root, registry)` replaces `has_user_built_app`: whether the registry holds an app the user built or installed from someone else's repository, as an app a person can open. `user_built_app_names` still names the built ones alone. `app_manifest.testing` gains `write_installed_app_record`.

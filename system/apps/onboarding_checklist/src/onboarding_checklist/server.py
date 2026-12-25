@@ -32,7 +32,7 @@ from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.registry import APP_CONTRACT_ROUTE
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
 from app_manifest.registry_location import registry_path
-from app_manifest.user_apps import has_user_built_app
+from app_manifest.user_apps import has_user_app
 from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
 from imbue.app_sdk.api_schema import RouteModels
 from imbue.app_sdk.api_schema import RouteTable
@@ -141,7 +141,7 @@ def create_app(
 def read_live_items() -> tuple[ChecklistItem, ...]:
     """The items as the workspace this app runs in has them: its markers, and the registry beside them, with the
     repo root the cwd every supervised program runs from."""
-    return read_checklist_items(lambda: has_user_built_app(Path.cwd(), registry_path()), None)
+    return read_checklist_items(lambda: has_user_app(Path.cwd(), registry_path()), None)
 
 
 def main() -> None:

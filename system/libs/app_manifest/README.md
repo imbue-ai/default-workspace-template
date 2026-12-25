@@ -245,8 +245,7 @@ what this workspace records about an app its agent built or installed, which
   `find_critical_reach_for_diff` do both for paths or a diff. It follows the
   runtime edges `workspace_graph.python_runtime_consumers` reads.
 - `app_manifest.user_apps`: `user_built_app_names(repo_root, registry)`, the
-  apps the workspace's user built that the registry holds, and
-  `has_user_built_app(repo_root, registry)`, whether it holds any: a row that is neither
+  apps the workspace's user built that the registry holds: a row that is neither
   `system` nor `internal`, registered under its manifest's name by a package
   under `system/apps/` that the root `pyproject.toml` does not list as a
   workspace member, or by a directory there that an app record says this
@@ -255,7 +254,10 @@ what this workspace records about an app its agent built or installed, which
   app installed from someone else's repository (its record's `origin` is
   `installed`), a new app's mock frame or a preview: a frame's row belongs to
   no package, and a new app is `internal` by its own manifest until it goes
-  real.
+  real. `has_user_app(repo_root, registry)` is whether the registry holds an
+  app of the user's own: one they built, or one installed from someone else's
+  repository, which counts while the registry holds a row that is neither
+  `system` nor `internal` under the name its record keeps.
 - `app_manifest.primitives`: the validated string types (`AppName`,
   `DisplayName`, `KeybindingActionId` (the profile files' action id rule),
   `KeybindingActionLabel` (one line, at most 80 characters), `LaunchPathId`,
