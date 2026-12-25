@@ -1,0 +1,1 @@
+The routines spec (section 6.1) shows the tick's cron entry with its new gate and PATH line, and `tick_gate.py` is registered among the bare scripts the system `python3` runs, so the launch-rule, type and import-cost checks hold it to the standard library.

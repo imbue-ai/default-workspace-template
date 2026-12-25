@@ -334,6 +334,7 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".state/system_interface/placements/work/c-studio.json",
         ".state/routines/tick.lock",
         ".state/routines/housekeeping.json",
+        ".state/routines/next-due.json",
         ".state/routines/daily-digest/run.lock",
         ".state/routines/events/runs/ledger.lock",
         ".state/a-program-written-later/state.json",

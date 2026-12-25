@@ -82,9 +82,12 @@ STATE_LEFT_BEHIND = frozenset(
     }
 )
 
-# What of a carried directory is the machine's all the same: the routines'
-# locks, and the day their housekeeping last ran.
-_STATE_CARRIED_EXCEPT = ("routines/**.lock", "routines/housekeeping.json")
+# What of a carried directory describes the old machine, so it stays there.
+_STATE_CARRIED_EXCEPT = (
+    "routines/**.lock",
+    "routines/housekeeping.json",
+    "routines/next-due.json",
+)
 
 
 def state_rsync_filter_args(state_dir: str) -> list[str]:
