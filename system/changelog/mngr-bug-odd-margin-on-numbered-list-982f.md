@@ -1,0 +1,1 @@
+Numbered lists in the chat, the workspace apps and app pages built on the page kit draw their numbers in the body face's ordinary figures, so the numbers sit inside the list's indent like bullets do instead of hanging out to the left.

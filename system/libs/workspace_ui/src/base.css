@@ -267,6 +267,11 @@
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
   }
+  /* Browsers draw a list's numbers in tabular figures, which Diatype sets as wide as its mono face, so they hang
+     out past the list's indent. */
+  ::marker {
+    font-variant-numeric: normal;
+  }
 }
 
 /* Spinner primitive.
