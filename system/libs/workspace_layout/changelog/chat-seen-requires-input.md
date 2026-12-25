@@ -1,0 +1,1 @@
+The `show` op's arguments take `is_asked_by_person`, for a show the person's own click asked for, such as a notification they opened. The shell counts what such a show puts up as seen, so a later app's or agent's show can still repoint that window. The field is sent only when set, so a shell that predates it still takes every other show.

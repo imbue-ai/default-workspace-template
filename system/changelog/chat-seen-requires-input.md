@@ -1,0 +1,1 @@
+The desktop contracts describe `attention_windows.json` and what releases a window from it, the `show` rule's new exception for windows holding an unattended show, the `show` op's `is_asked_by_person` argument, and the heartbeat's per-window input age and `is_reached` focus.
