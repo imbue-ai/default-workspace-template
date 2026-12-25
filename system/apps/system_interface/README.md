@@ -1085,7 +1085,9 @@ A phone-sized viewport (at most 500px one way and 1000px the other) gets the pho
 over the same store: a bar of home, a pill naming what is on screen, and the
 chat's control, the workspace's avatar, which shows the chat and, pressed again,
 goes back to what was on screen before it (with no chat window to show it
-launches the chat app, and in a workspace with no chat app opens the start sheet);
+launches the chat app, and in a workspace with no chat app opens the start sheet)
+and carries a dot from `chats_activity`, amber while a chat waits on the user, else
+red while one stopped on an error, its label saying which (none with no chat app);
 a home grid of the apps on the first desktop's wallpaper; a windows sheet listing
 every desktop's windows, what this phone showed first, led by a row that opens
 the start sheet; and a start sheet that is the launcher's menu made tappable.
