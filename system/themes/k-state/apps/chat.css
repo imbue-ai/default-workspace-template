@@ -1,0 +1,76 @@
+/* The chat's message box under The K-State: one ink outline and one hard shadow on the box, nothing drawn
+   around the text inside it, and focus shown by the shadow deepening rather than a second colour. Its buttons
+   are round: attach and dictate are quiet ink icons that fill butter on hover, and send is the one orange
+   accent, outlined and shadowed like every pressable thing in the theme, once there is something to send. */
+
+[data-part="chat.composer"],
+[data-part="chat.composer"]:focus-within {
+  border: var(--theme-outline);
+  border-radius: 16px;
+  padding: 5px;
+  background: var(--theme-card);
+  box-shadow: 3px 3px 0 var(--theme-ink);
+  transition: box-shadow 120ms ease;
+}
+[data-part="chat.composer"]:focus-within {
+  box-shadow: 5px 5px 0 var(--theme-ink);
+}
+
+/* The theme outlines every textarea; inside the box the box's outline is the only one. */
+[data-part="chat.composer"] textarea,
+[data-part="chat.composer"] textarea:focus,
+[data-part="chat.composer"] textarea:focus-visible {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  outline: none;
+  box-shadow: none;
+}
+
+[data-part="chat.composer"] [data-part="button"][data-shape="icon"] {
+  width: 32px;
+  height: 32px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--theme-ink);
+}
+[data-part="chat.composer"] [data-part="button"][data-shape="icon"]:not(:disabled):not([aria-disabled="true"]):hover {
+  border-color: transparent;
+  background: var(--theme-butter);
+  color: var(--theme-ink);
+}
+[data-part="chat.composer"] [data-part="button"][data-shape="icon"][aria-pressed="true"] {
+  border-color: var(--theme-ink);
+  background: var(--theme-butter);
+}
+
+/* Send, once there is something to send: the orange pill, with the press the rest of the theme has. */
+[data-part="chat.composer"] [data-part="button"][data-shape="icon"][data-variant="primary"],
+[data-part="chat.composer"] [data-part="button"][data-shape="icon"][data-variant="primary"]:not(:disabled):not([aria-disabled="true"]):hover {
+  border-color: var(--theme-ink);
+  background: var(--theme-orange);
+  color: var(--theme-ink);
+  box-shadow: 2px 2px 0 var(--theme-ink);
+}
+[data-part="chat.composer"] [data-part="button"][data-shape="icon"][data-variant="primary"]:not(:disabled):not([aria-disabled="true"]):hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 var(--theme-ink);
+}
+[data-part="chat.composer"] [data-part="button"][data-shape="icon"][data-variant="primary"]:not(:disabled):not([aria-disabled="true"]):active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--theme-ink);
+}
+
+/* Interrupt: an ink pill, the theme's dark button. */
+[data-part="chat.composer"] [data-part="button"][data-shape="icon"][data-variant="stop"],
+[data-part="chat.composer"] [data-part="button"][data-shape="icon"][data-variant="stop"]:not(:disabled):not([aria-disabled="true"]):hover {
+  border-color: var(--theme-ink);
+  background: var(--theme-ink);
+  color: var(--theme-paper);
+}
+
+/* Heavier strokes, so the icons match the theme's ink outlines. */
+[data-part="chat.composer"] [data-part="button"][data-shape="icon"] > svg {
+  color: inherit;
+  stroke-width: 2.25;
+}

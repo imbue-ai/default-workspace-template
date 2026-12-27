@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <pattern id="rules" width="1600" height="32" patternUnits="userSpaceOnUse">
+      <path d="M0 31.5 H1600" stroke="#c7d6e8" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1600" height="1000" fill="#f6f8fa"/>
+  <rect width="1600" height="1000" fill="url(#rules)"/>
+  <path d="M160.5 0 V1000 M166.5 0 V1000" stroke="#9fb6d3" stroke-width="1"/>
+  <path d="M1280.5 0 V1000 M1400.5 0 V1000" stroke="#dbe4ef" stroke-width="1"/>
+</svg>

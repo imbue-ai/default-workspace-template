@@ -1,0 +1,233 @@
+/* Early Web: an original look after 1990s web pages. Grey page and beveled grey controls, blue underlined links,
+   serif text, and a tiled starfield wallpaper. Tinos sets the text and titles, Arimo the buttons and menus (as a
+   form control's system face did), Cousine the code; all three ship in fonts/ under the SIL Open Font License. */
+
+@font-face {
+  font-family: "Tinos";
+  src: url("fonts/Tinos-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Tinos";
+  src: url("fonts/Tinos-Bold.ttf") format("truetype");
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Tinos";
+  src: url("fonts/Tinos-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Arimo";
+  src: url("fonts/Arimo-VariableFont_wght.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Cousine";
+  src: url("fonts/Cousine-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --theme-grey: #c0c0c0;
+  --theme-grey-light: #dfdfdf;
+  --theme-grey-dark: #808080;
+  --theme-white: #ffffff;
+  --theme-black: #000000;
+  --theme-link: #0000ee;
+  --theme-visited: #551a8b;
+  --theme-navy: #000080;
+  --theme-bevel-out: inset -1px -1px 0 #000000, inset 1px 1px 0 #ffffff, inset -2px -2px 0 #808080, inset 2px 2px 0 #dfdfdf;
+  --theme-bevel-in: inset 1px 1px 0 #000000, inset -1px -1px 0 #ffffff, inset 2px 2px 0 #808080, inset -2px -2px 0 #dfdfdf;
+  --theme-sunken: inset 1px 1px 0 #808080, inset -1px -1px 0 #ffffff, inset 2px 2px 0 #000000, inset -2px -2px 0 #dfdfdf;
+
+  --theme-selection-bg: var(--theme-navy);
+  --theme-selection-fg: var(--theme-white);
+  --theme-heading-weight: 700;
+  --theme-heading-track: 0;
+  --theme-frame-border: 2px solid var(--theme-grey);
+  --theme-title-rule: 2px groove var(--theme-white);
+  --theme-title-bg: var(--theme-grey);
+  --theme-title-fg: var(--theme-link);
+  --theme-title-bg-idle: var(--theme-grey);
+  --theme-title-fg-idle: var(--theme-grey-dark);
+  --theme-title-font: var(--font-display);
+  --theme-title-weight: 700;
+  --theme-title-size: 15px;
+  --theme-title-track: 0;
+  --theme-title-case: none;
+  --theme-control-radius: 0;
+  --theme-control-hover-bg: var(--theme-grey);
+  --theme-close-hover-bg: var(--theme-grey);
+  --theme-close-hover-fg: var(--theme-black);
+  --theme-button-border-width: 0;
+  --theme-button-border: transparent;
+  --theme-button-border-hover: transparent;
+  --theme-button-radius: 0;
+  --theme-button-bg: var(--theme-grey);
+  --theme-button-bg-hover: var(--theme-grey);
+  --theme-button-bg-active: var(--theme-grey);
+  --theme-button-fg: var(--theme-black);
+  --theme-button-font: "Arimo", Arial, Helvetica, sans-serif;
+  --theme-button-weight: 400;
+  --theme-button-track: 0;
+  --theme-button-case: none;
+  --theme-button-shadow: var(--theme-bevel-out);
+  --theme-button-shadow-active: var(--theme-bevel-in);
+  --theme-button-press: none;
+  --theme-primary-border: transparent;
+  --theme-primary-bg: var(--theme-grey);
+  --theme-primary-bg-hover: var(--theme-grey);
+  --theme-primary-fg: var(--theme-black);
+  --theme-danger-border: transparent;
+  --theme-danger-fg: #b00000;
+  --theme-inverse-border: transparent;
+  --theme-inverse-fg: var(--theme-white);
+  --theme-accent-ink: var(--theme-black);
+  --theme-field-border-width: 0;
+  --theme-field-border: transparent;
+  --theme-field-radius: 0;
+  --theme-field-bg: var(--theme-white);
+  --theme-field-shadow: var(--theme-sunken);
+  --theme-focus: transparent;
+  --theme-focus-ring: var(--theme-black);
+  --theme-focus-offset: -4px;
+  --theme-popup-border: 0 solid transparent;
+  --theme-popup-radius: 0;
+  --theme-popup-bg: var(--theme-grey);
+  --theme-dialog-radius: 0;
+  --theme-row-radius: 0;
+  --theme-highlight-bg: var(--theme-navy);
+  --theme-highlight-fg: var(--theme-white);
+  --theme-tooltip-bg: #ffffe1;
+  --theme-tooltip-fg: var(--theme-black);
+  --theme-badge-radius: 0;
+  --theme-badge-font: "Arimo", Arial, Helvetica, sans-serif;
+  --theme-taskbar-rule: 2px solid var(--theme-white);
+  --theme-entry-radius: 0;
+  --theme-entry-focus-border: transparent;
+  --theme-entry-focus-bg: var(--theme-grey-light);
+  --theme-entry-focus-fg: var(--theme-black);
+  --theme-launcher-radius: 0;
+  --theme-shortcut-fg: var(--theme-white);
+  --theme-current-bg: var(--theme-navy);
+  --theme-current-fg: var(--theme-white);
+  --theme-current-mark: none;
+  --theme-tile-border: 0 solid transparent;
+  --theme-tile-border-hover: transparent;
+  --theme-tile-radius: 0;
+  --theme-tile-bg: var(--theme-grey);
+  --theme-tile-shadow: var(--theme-bevel-out);
+  --theme-tile-shadow-hover: var(--theme-bevel-out);
+  --theme-tile-chosen-bg: var(--theme-grey-light);
+
+  --c-bg: #c0c0c0;
+  --c-bg-sidebar: #c0c0c0;
+  --c-bg-chat: #ffffff;
+  --c-bg-composer: #ffffff;
+  --c-bg-code: #ffffff;
+  --c-bg-user-bubble: #ffffcc;
+  --c-bubble-other: #ffffff;
+  --c-fill-faint: rgb(0 0 0 / 0.04);
+  --c-fill-hover: rgb(0 0 0 / 0.08);
+  --c-fill-active: rgb(0 0 0 / 0.14);
+  --c-text-primary: #000000;
+  --c-text-secondary: #222222;
+  --c-text-faint: #555555;
+  --c-border: #808080;
+  --c-border-faint: #a0a0a0;
+  --c-border-strong: #000000;
+  --c-border-code: #808080;
+  --c-accent: #0000ee;
+  --c-accent-hover: #551a8b;
+  --c-accent-light: #d8d8ff;
+  --c-text-on-accent: #ffffff;
+  --c-surface: #c0c0c0;
+  --c-surface-secondary: #dfdfdf;
+  --c-inverse-surface: #000080;
+  --c-inverse-surface-hover: #1010a0;
+  --c-stop-button: #000080;
+  --c-stop-button-hover: #1010a0;
+  --c-danger: #b00000;
+  --c-danger-hover: #880000;
+  --c-danger-bg: #ffe0e0;
+  --c-danger-border: #b00000;
+  --c-warning: #806000;
+  --c-warning-bg: #ffffcc;
+  --c-success: #006000;
+  --c-success-bg: #e0ffe0;
+  --c-success-border: #008000;
+  --c-step-pending: #808080;
+  --c-step-done: #008000;
+  --c-shadow-raised: var(--theme-bevel-out);
+  --c-shadow-overlay: inset -1px -1px 0 #000000, inset 1px 1px 0 #dfdfdf, inset -2px -2px 0 #808080, inset 2px 2px 0 #ffffff, 2px 2px 0 rgb(0 0 0 / 0.5);
+
+  --font-sans: "Tinos", "Times New Roman", Times, serif;
+  --font-display: "Tinos", "Times New Roman", Times, serif;
+  --font-mono: "Cousine", "Courier New", Courier, monospace;
+  --font-size-body: 16px;
+  --font-size-row: 15px;
+  --font-size-helper: 13px;
+  --weight-regular: 400;
+  --weight-semibold: 700;
+  --weight-bold: 700;
+
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+
+  --desk-default-wallpaper: url("assets/wallpaper.svg");
+  --desk-backdrop: #000033;
+  --desk-title-bar-height: 30px;
+  --desk-window-radius: 0px;
+  --desk-taskbar-height: 40px;
+  --desk-taskbar-entry-size: 30px;
+  --desk-window-control-size: 22px;
+  --desk-window-shadow: 0 0 0 1px #000000, 3px 3px 0 1px rgb(0 0 0 / 0.45);
+  --desk-taskbar-surface: #c0c0c0;
+  --desk-taskbar-entry-shadow: none;
+  --desk-icon-radius: 0px;
+  --desk-icon-shadow: none;
+  --desk-icon-shadow-lifted: 2px 2px 0 #000000;
+  --desk-shortcut-label-shadow: drop-shadow(1px 1px 0 #000000);
+  --desk-avatar-color: #ffcc00;
+  --desk-avatar-shadow-color: #000000;
+  --desk-toast-radius: 0px;
+  --desk-phone-sheet-radius: 0px;
+  --desk-phone-tile-radius: 0px;
+  --dur-fast: 0ms;
+  --dur-base: 0ms;
+  --dur-slow: 0ms;
+
+  --term-background: #000000;
+  --term-foreground: #c0c0c0;
+  --term-cursor: #c0c0c0;
+  --term-selection: #000080;
+  --term-ansi-0: #000000;
+  --term-ansi-1: #800000;
+  --term-ansi-2: #008000;
+  --term-ansi-3: #808000;
+  --term-ansi-4: #000080;
+  --term-ansi-5: #800080;
+  --term-ansi-6: #008080;
+  --term-ansi-7: #c0c0c0;
+  --term-ansi-8: #808080;
+  --term-ansi-9: #ff0000;
+  --term-ansi-10: #00ff00;
+  --term-ansi-11: #ffff00;
+  --term-ansi-12: #0000ff;
+  --term-ansi-13: #ff00ff;
+  --term-ansi-14: #00ffff;
+  --term-ansi-15: #ffffff;
+}

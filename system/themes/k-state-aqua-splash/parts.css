@@ -1,0 +1,7 @@
+/* The K-State: Aqua Splash, part by part: everything the K-State draws, with the aqua as the colour that leads.
+   Aqua Splash is too light to read as text, so wherever the accent is lettering it is drawn a deeper aqua. */
+
+[data-part="badge"],
+[data-part="tooltip"] {
+  --c-accent: #2f7f83;
+}
