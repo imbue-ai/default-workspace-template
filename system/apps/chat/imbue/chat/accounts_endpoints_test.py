@@ -304,6 +304,13 @@ def test_a_key_paste_mints_an_account_and_lists_it(tmp_path: Path) -> None:
     assert len(read_index().accounts) == 1
 
 
+def _known_agent_manager(tmp_path: Path) -> AgentManager:
+    """An agent manager over chats under ``tmp_path`` whose agent list is already known."""
+    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
+    agent_manager.note_agent_list_known()
+    return agent_manager
+
+
 def _paste_key(client: FlaskClient, lane_id: str, api_key: str) -> str:
     started = client.post("/api/accounts", json={"lane_id": lane_id, "method_id": "api_key"})
     submitted = client.post(f"/api/accounts/flow/{started.get_json()['flow_id']}", json={"api_key": api_key})
@@ -314,8 +321,7 @@ def _paste_key(client: FlaskClient, lane_id: str, api_key: str) -> str:
 def test_the_first_account_connected_while_the_first_runs_provider_page_is_owed_is_listed_as_the_default(
     tmp_path: Path,
 ) -> None:
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
-    agent_manager.note_agent_list_known()
+    agent_manager = _known_agent_manager(tmp_path)
     service = AuthFlowService.create(
         home=None,
         work_dir=tmp_path / "work",
@@ -324,6 +330,7 @@ def test_the_first_account_connected_while_the_first_runs_provider_page_is_owed_
     )
     with _client_for(build_test_state(agent_manager=agent_manager, auth_flows=service)) as client:
         agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+        assert client.post("/api/first-run/provider-step/shown").status_code == 200
 
         first = _paste_key(client, "anthropic", "sk-ant-xyz")
         second = _paste_key(client, "openai", "sk-openai-123")
@@ -332,6 +339,59 @@ def test_the_first_account_connected_while_the_first_runs_provider_page_is_owed_
     assert listed["is_first_run_provider_step_pending"] is True
     assert listed["default"] == first
     assert listed["mru"] == second
+
+
+def test_a_provider_connected_on_the_first_runs_provider_page_leaves_it_up_until_the_owner_leaves_it(
+    tmp_path: Path,
+) -> None:
+    agent_manager = _known_agent_manager(tmp_path)
+    with _client_for(build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path))) as client:
+        agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+        assert client.get("/api/first-run/provider-step").get_json() == {"is_pending": True}
+        assert client.post("/api/first-run/provider-step/shown").status_code == 200
+
+        _paste_key(client, "opencode-go", "sk-opencode-go")
+
+        assert client.get("/api/first-run/provider-step").get_json() == {"is_pending": True}
+        assert client.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is True
+
+
+def test_a_provider_connected_before_the_first_runs_provider_page_was_shown_ends_the_step_for_every_device(
+    tmp_path: Path,
+) -> None:
+    """An agent signs a provider in before the owner has seen the provider page: no device is shown the page."""
+    agent_manager = _known_agent_manager(tmp_path)
+    state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path))
+    agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+    with _client_for(state) as agent:
+        _paste_key(agent, "opencode-go", "sk-opencode-go")
+    assert agent_manager.is_first_run_provider_step_pending() is True
+
+    with _client_for(state) as first_device:
+        assert first_device.get("/api/first-run/provider-step").get_json() == {"is_pending": False}
+    with _client_for(state) as second_device:
+        assert second_device.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is False
+        assert second_device.post("/api/first-run/provider-step/shown").status_code == 200
+        assert second_device.get("/api/first-run/provider-step").get_json() == {"is_pending": False}
+    assert agent_manager.is_first_run_provider_step_pending() is False
+
+
+def test_the_first_runs_provider_page_reporting_itself_shown_after_a_provider_was_connected_ends_the_step(
+    tmp_path: Path,
+) -> None:
+    """The page's report that it is shown can arrive before its read of the accounts: a provider connected before
+    either ends the step all the same, and no page is reported shown."""
+    shell = FakeShell()
+    agent_manager = _known_agent_manager(tmp_path)
+    state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path), shell=shell)
+    agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+    with _client_for(state) as client:
+        _paste_key(client, "opencode-go", "sk-opencode-go")
+        assert client.post("/api/first-run/provider-step/shown?client_id=client-1").status_code == 200
+
+        assert client.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is False
+    assert agent_manager.is_first_run_provider_step_pending() is False
+    assert shell.provider_activities == []
 
 
 def _reporting_service(tmp_path: Path, shell: FakeShell) -> AuthFlowService:
@@ -414,8 +474,7 @@ def test_the_first_runs_provider_page_is_reported_shown_and_left_with_the_accoun
     tmp_path: Path,
 ) -> None:
     shell = FakeShell()
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
-    agent_manager.note_agent_list_known()
+    agent_manager = _known_agent_manager(tmp_path)
     state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path), shell=shell)
     with _client_for(state) as client:
         # Not owed yet: a page nobody is shown reports nothing.
@@ -439,8 +498,7 @@ def test_the_provider_page_left_with_no_client_named_is_reported_with_none_and_a
     tmp_path: Path,
 ) -> None:
     shell = FakeShell()
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
-    agent_manager.note_agent_list_known()
+    agent_manager = _known_agent_manager(tmp_path)
     state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path), shell=shell)
     bob = RequestIdentity(owner=False, user_id="user-bob-4471", email="bob@example.com")
     visitor = {IDENTITY_HEADER: bob.model_dump_json(exclude_none=True)}
@@ -458,8 +516,7 @@ def test_the_provider_page_shown_is_answered_though_the_account_index_cannot_be_
     tmp_path: Path,
 ) -> None:
     shell = FakeShell()
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
-    agent_manager.note_agent_list_known()
+    agent_manager = _known_agent_manager(tmp_path)
     state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path), shell=shell)
     with _client_for(state) as client:
         agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
@@ -469,6 +526,19 @@ def test_the_provider_page_shown_is_answered_though_the_account_index_cannot_be_
         assert client.post("/api/first-run/provider-step/shown?client_id=client-1").status_code == 200
 
     assert shell.provider_activities == []
+
+
+def test_the_provider_step_is_answered_owed_though_the_account_index_cannot_be_read(tmp_path: Path) -> None:
+    agent_manager = _known_agent_manager(tmp_path)
+    state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path))
+    with _client_for(state) as client:
+        agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+        index_path().parent.mkdir(parents=True, exist_ok=True)
+        index_path().write_text("not an index", encoding="utf-8")
+
+        assert client.get("/api/first-run/provider-step").get_json() == {"is_pending": True}
+
+    assert agent_manager.is_first_run_provider_step_pending() is True
 
 
 def test_aborting_a_flow_leaves_no_account_behind(tmp_path: Path) -> None:

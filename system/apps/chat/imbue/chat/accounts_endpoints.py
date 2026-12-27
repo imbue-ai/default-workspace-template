@@ -233,7 +233,7 @@ def list_accounts() -> Response:
             accounts=rows,
             mru=index.mru,
             default=index.default_account,
-            is_first_run_provider_step_pending=get_state().agent_manager.is_first_run_provider_step_pending(),
+            is_first_run_provider_step_pending=get_state().agent_manager.settle_first_run_provider_step(),
         )
     )
 
@@ -271,7 +271,7 @@ def read_first_run_provider_step() -> Response:
     """``GET /api/first-run/provider-step``: whether the first run's provider page is still owed, which the shell
     asks as it serves its own page (the manifest's ``first_run_provider_step_path``)."""
     return model_response(
-        FirstRunProviderStepResponse(is_pending=get_state().agent_manager.is_first_run_provider_step_pending())
+        FirstRunProviderStepResponse(is_pending=get_state().agent_manager.settle_first_run_provider_step())
     )
 
 
@@ -286,11 +286,13 @@ def _report_first_run_provider_step(is_done: bool) -> None:
 
 def note_first_run_provider_step_shown() -> Response:
     """``POST /api/first-run/provider-step/shown``: the first run's provider page is on the owner's screen. Nothing
-    is recorded once the page is no longer owed, so a stale tab reports no page nobody is shown."""
+    is recorded once the page is no longer owed, so a stale tab reports no page nobody is shown. A provider already
+    connected when the page first reports itself was not picked on it, so the step ends here as the page's own read
+    of the accounts would end it."""
     refusal = forbid_unless_owner()
     if refusal is not None:
         return refusal
-    if get_state().agent_manager.is_first_run_provider_step_pending():
+    if get_state().agent_manager.settle_and_note_first_run_provider_step_shown():
         _report_first_run_provider_step(is_done=False)
     return model_response(OkResponse())
 

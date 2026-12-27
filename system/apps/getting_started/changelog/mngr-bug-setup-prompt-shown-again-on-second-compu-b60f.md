@@ -1,0 +1,1 @@
+- Showcase's Margin, Reel Maker and Dither entries say whether their repositories publish an app or a template, so the Getting Started page builds again.

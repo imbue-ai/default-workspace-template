@@ -194,6 +194,8 @@ from imbue.chat.compaction_status import write_compaction_request
 from imbue.chat.first_run import finish_provider_step
 from imbue.chat.first_run import is_provider_step_pending
 from imbue.chat.first_run import mark_provider_step_pending
+from imbue.chat.first_run import note_provider_step_shown
+from imbue.chat.first_run import was_provider_step_shown
 from imbue.chat.first_run_tree import FirstConversationState
 from imbue.chat.first_run_tree import FirstRunTree
 from imbue.chat.first_run_tree import FirstRunTreeStep
@@ -7363,9 +7365,51 @@ class AgentManager:
         """Whether the workspace still owes its owner the first run's "pick your AI" page (``first_run.py``)."""
         return is_provider_step_pending(self._chat_files_root)
 
+    def settle_first_run_provider_step(self) -> bool:
+        """Whether the first run's provider page is owed, as the pages that would put it up ask. A provider connected
+        before the page was ever on screen (an agent or a script signed one in) ends the step here, as Next would:
+        the owner has nothing to pick on it, on this device or any other."""
+        with self._lock:
+            has_ended = self._end_unshown_first_run_provider_step_locked()
+            is_pending = not has_ended and is_provider_step_pending(self._chat_files_root)
+        if has_ended:
+            self._after_first_run_provider_step_finished()
+        return is_pending
+
+    def settle_and_note_first_run_provider_step_shown(self) -> bool:
+        """The first run's provider page reports itself on the owner's screen: the step is settled as
+        ``settle_first_run_provider_step`` settles it and, while still owed, noted shown. Answers whether it was
+        noted."""
+        with self._lock:
+            has_ended = self._end_unshown_first_run_provider_step_locked()
+            is_noted = not has_ended and note_provider_step_shown(self._chat_files_root)
+        if has_ended:
+            self._after_first_run_provider_step_finished()
+        return is_noted
+
+    def _end_unshown_first_run_provider_step_locked(self) -> bool:
+        """With ``_lock`` held, finish a provider step that is owed, was never shown and has a provider connected.
+        Answers whether it did; an account index that cannot be read keeps the step owed."""
+        if not is_provider_step_pending(self._chat_files_root) or was_provider_step_shown(self._chat_files_root):
+            return False
+        try:
+            is_any_account_connected = bool(read_index().accounts)
+        except AccountError as e:
+            _loguru_logger.warning("Kept the first run's provider step owed: the accounts could not be read: {}", e)
+            return False
+        if not is_any_account_connected:
+            return False
+        finish_provider_step(self._chat_files_root)
+        _loguru_logger.info("Ended the first run's provider step: a provider was connected before the page was shown")
+        return True
+
     def finish_first_run_provider_step(self) -> None:
         """The owner left the first run's provider page: it is never shown again, and every page reads that."""
-        finish_provider_step(self._chat_files_root)
+        with self._lock:
+            finish_provider_step(self._chat_files_root)
+        self._after_first_run_provider_step_finished()
+
+    def _after_first_run_provider_step_finished(self) -> None:
         self._broadcaster.broadcast_accounts_updated()
         self._start_first_run_main_chat()
 

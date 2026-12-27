@@ -1070,8 +1070,12 @@ The message moves the chat's tree as one the user sent would, so a slash command
 start. The shell covers the desktop with the provider page while it is owed. It hears that from the chat
 root (`shell:first-run-provider-step`), and before any window of this app has loaded it asks the path the
 manifest names as `first_run_provider_step_path` (`GET /api/first-run/provider-step`, which answers
-`{"is_pending"}`) as it serves its own page, so the cover is up from that page's first drawing. The
-provider page (`frontend/src/views/FirstRunProvidersPage.ts`) is the last page of Imbue Studio's first run, so it
+`{"is_pending"}`) as it serves its own page, so the cover is up from that page's first drawing. The page is
+owed only while there is something to pick on it: when that path, `GET /api/accounts` or the page's own report
+that it is shown arrives while a provider is already connected and the page has never been on screen (an agent or
+a script signed one in), the step ends there as Next would end it, so no device shows the page and the main chat's
+agent starts. Once the page has reported itself shown, a provider connected on it leaves it up until Skip or Next.
+The provider page (`frontend/src/views/FirstRunProvidersPage.ts`) is the last page of Imbue Studio's first run, so it
 stands on that run's off-white ground in Courage whatever the workspace's colour or theme (`.first-run-page` in `style.css`
 sets the page's surface and text tokens to them). It offers the lanes as
 tiles while nothing is connected, with Skip, and holds Next hidden in its place. Once an account is
