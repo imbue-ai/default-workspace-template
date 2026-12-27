@@ -15,6 +15,7 @@ import m from "mithril";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
 import { reportTitlebarWanted } from "@imbue/workspace-ui/src/embed";
 import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
+import { chatAlert } from "../../model/ChatsActivity";
 import { appLaunchesOf, launchRowKindOf } from "../../model/launch";
 import { appByName, findWindow, isAppShownStopped } from "../../reducers/desktopState";
 import { defaultHighlightIndex, isRowEnabled } from "../../reducers/launcherRows";
@@ -365,6 +366,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
                 pill: phonePillOf(state),
                 chatName: chatApp?.display_name ?? null,
                 isChatShown: isChatShown(state),
+                chatAlert: chatAlert(),
                 count: openWindowCount(state),
                 avatar: state.avatar,
                 onHome: () => {

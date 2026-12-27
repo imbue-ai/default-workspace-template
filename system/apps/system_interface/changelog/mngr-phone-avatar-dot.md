@@ -1,0 +1,1 @@
+On a phone, the bar's chat control (the workspace's avatar) carries a dot while a chat needs you: amber while a chat waits on you (a permission request), red while one stopped on an error, amber first when both. The control's label says which ("Show Chat: the agent needs you"). The desktop is unchanged.
