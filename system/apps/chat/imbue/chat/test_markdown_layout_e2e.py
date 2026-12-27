@@ -252,6 +252,13 @@ _UNPAINTED_NARRATION_TABLE_CELLS_JS: Final[str] = """
   .map((cell) => cell.textContent.trim().slice(0, 40))
 """
 
+# The reply's numbered-list items whose number is drawn in tabular figures, the browser's default for a list marker.
+_TABULAR_LIST_NUMBERS_JS: Final[str] = """
+() => Array.from(document.querySelectorAll("[data-machine-bubble] ol > li"))
+  .filter((item) => getComputedStyle(item, "::marker").fontVariantNumeric !== "normal")
+  .map((item) => item.textContent.trim().slice(0, 40))
+"""
+
 _VIEWPORTS: Final[list[Any]] = [
     pytest.param(_PHONE_VIEWPORT, id="phone"),
     pytest.param(_DESKTOP_VIEWPORT, id="desktop"),
@@ -318,3 +325,14 @@ def test_a_running_steps_narration_and_opened_work_keep_every_markdown_element_i
         expect(chat.locator(".pv-expanded .markdown-table-scroll table")).to_have_count(2, timeout=15000)
         page.screenshot(path=str(tmp_path / "markdown-step-open.png"))
         _assert_every_piece_is_inside_its_box(frame, "the step's opened work")
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_a_replys_numbered_list_draws_its_numbers_in_the_texts_own_figures(tmp_path: Path, page: Page) -> None:
+    """A numbered list's numbers use the body face's ordinary figures, not the tabular ones browsers give a list
+    marker, so they sit inside the list's indent as its bullets do."""
+    session = _reply_session(_kitchen_sink(_write_wide_picture(tmp_path)))
+    with running_workspace(tmp_path, session_events=session) as server:
+        chat, frame = _open_chat(page, server.chat_url, _DESKTOP_VIEWPORT)
+        expect(chat.locator("[data-machine-bubble] ol > li")).to_have_count(2, timeout=15000)
+        assert frame.evaluate(_TABULAR_LIST_NUMBERS_JS) == []

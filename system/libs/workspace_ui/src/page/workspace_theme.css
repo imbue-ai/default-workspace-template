@@ -172,6 +172,11 @@
     border: none;
     border-top: 1px solid var(--color-border-subtle);
   }
+  /* Browsers draw a list's numbers in tabular figures, which Diatype sets as wide as its mono face, so they hang
+     out past the list's indent. */
+  ::marker {
+    font-variant-numeric: normal;
+  }
 
   /* A push button: <button>, or <button
      data-variant="primary|secondary|ghost|destructive|primary-inverse|secondary-inverse|ghost-inverse">;
