@@ -130,6 +130,8 @@ class ClaudeTranscriptLoader(StoreBackedTranscriptLoader):
     _missing_session_scans: MissingSessionScanSchedule
     _scan_missed_session_ids: set[str]
     _is_deleted_by_session: dict[str, bool]
+    # The history file's stamp when a read of it last found every session it names registered; None otherwise.
+    _settled_history_stamp: tuple[int, int, int, int] | None
     _cursor_by_session: dict[str, _FileCursor]
     _main_session_ids: list[str]
     _tool_name_by_call_id: dict[str, str]
@@ -158,6 +160,7 @@ class ClaudeTranscriptLoader(StoreBackedTranscriptLoader):
         # copy, whether each one had content there (so its file was deleted, not yet to be written).
         self._scan_missed_session_ids = set()
         self._is_deleted_by_session = {}
+        self._settled_history_stamp = None
 
         # All guarded by the base's lock (held through _refresh_locked).
         self._cursor_by_session = {}
@@ -224,7 +227,18 @@ class ClaudeTranscriptLoader(StoreBackedTranscriptLoader):
     def _discover_main_sessions_from_history_locked(self) -> None:
         """Register any not-yet-known main sessions listed in claude_session_id_history."""
         history_file = self._agent_state_dir / SESSION_ID_HISTORY_FILENAME
-        if not history_file.exists():
+        try:
+            history_stat = history_file.stat()
+        except OSError:
+            return
+        history_stamp = (
+            history_stat.st_ino,
+            history_stat.st_size,
+            history_stat.st_mtime_ns,
+            history_stat.st_ctime_ns,
+        )
+        # Every wake refreshes, and an unchanged history whose sessions are all registered has nothing to add.
+        if history_stamp == self._settled_history_stamp:
             return
         try:
             lines = history_file.read_text().splitlines()
@@ -261,6 +275,8 @@ class ClaudeTranscriptLoader(StoreBackedTranscriptLoader):
             # left to rebuild it.
             if insert_position == len(self._main_session_ids) - 1:
                 self._on_new_latest_main_session_locked()
+        is_settled = all(session_id in self._cursor_by_session for session_id in history_positions)
+        self._settled_history_stamp = history_stamp if is_settled else None
 
     def _main_session_insert_position_locked(self, session_id: str, history_positions: dict[str, int]) -> int:
         """The index in ``_main_session_ids`` that keeps history order.

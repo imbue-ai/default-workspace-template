@@ -11,6 +11,14 @@ from __future__ import annotations
 
 import threading
 
+from watchdog.events import DirCreatedEvent
+from watchdog.events import DirDeletedEvent
+from watchdog.events import DirModifiedEvent
+from watchdog.events import DirMovedEvent
+from watchdog.events import FileCreatedEvent
+from watchdog.events import FileDeletedEvent
+from watchdog.events import FileModifiedEvent
+from watchdog.events import FileMovedEvent
 from watchdog.events import FileSystemEvent
 from watchdog.events import FileSystemEventHandler
 
@@ -19,6 +27,19 @@ from watchdog.events import FileSystemEventHandler
 #     even when the contents weren't modified. We only want to wake the
 #     watcher loop on real writes / creates / moves / deletes.
 NON_CHANGE_EVENT_TYPES = frozenset({"opened", "closed", "closed_no_write"})
+
+# The events a watch is scheduled for, so the kernel never queues the open and close events of a read (any
+# process's, the watchers' own included) that ``WakeOnChangeHandler`` would only drop.
+CHANGE_EVENT_CLASSES: tuple[type[FileSystemEvent], ...] = (
+    FileCreatedEvent,
+    FileDeletedEvent,
+    FileModifiedEvent,
+    FileMovedEvent,
+    DirCreatedEvent,
+    DirDeletedEvent,
+    DirModifiedEvent,
+    DirMovedEvent,
+)
 
 # How long the watcher's poll loop sleeps between scans when no
 # watchdog event has woken it. Acts as a safety net if watchdog misses
