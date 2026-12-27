@@ -1,6 +1,7 @@
 """The workspace arming its own updates: the decision, and the minute that makes it against a staged workspace."""
 
 import json
+import math
 import os
 import shlex
 import shutil
@@ -202,8 +203,8 @@ def _stage_a_workspace_behind_its_channel(
     return RecordingFeed(_ON_THE_CHANNEL)
 
 
-def _tick(staged: StagedUpdateWorkspace, feed: RecordingFeed, now: float) -> None:
-    tick_self_arming(
+def _tick(staged: StagedUpdateWorkspace, feed: RecordingFeed, now: float) -> float:
+    return tick_self_arming(
         now=now,
         live_cron_dir=str(staged.live_cron_dir),
         agent_environment=AgentEnvironment(),
@@ -1349,3 +1350,93 @@ def _stage_signed_out(
     return stage_update_workspace(
         tmp_path_factory.mktemp("signed-out"), monkeypatch, is_signed_in=False
     )
+
+
+def test_a_minute_that_arms_nothing_is_due_again_when_the_channel_is_next_read(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    feed = _stage_a_workspace_behind_its_channel(staged)
+    feed.template_ref = _INSTALLED
+
+    assert _tick(staged, feed, _NOW) == _NOW + CHANNEL_READ_INTERVAL_SECONDS
+    # A minute between reads reads nothing, and is due at the same time.
+    assert _tick(staged, feed, _NOW + 1800) == _NOW + CHANNEL_READ_INTERVAL_SECONDS
+    assert feed.asked == [f"{STAGED_FEED_BASE_URL}/stable-workspace.json"]
+
+
+def test_a_minute_that_arms_nothing_is_due_again_when_the_checkouts_version_is_next_read(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    feed = _stage_a_workspace_behind_its_channel(staged)
+    feed.template_ref = _INSTALLED
+    installed_read_at = _NOW - 1800
+    assert read_installed_version(installed_read_at) == _INSTALLED
+
+    due_at = _tick(staged, feed, _NOW)
+
+    # The version read half an hour ago goes stale before the channel is read again.
+    assert due_at == installed_read_at + 60 * 60
+    assert due_at < _NOW + CHANNEL_READ_INTERVAL_SECONDS
+
+
+def test_a_workspace_with_no_update_settings_is_due_at_no_time(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    assert _tick(staged, RecordingFeed(_ON_THE_CHANNEL), _NOW) == math.inf
+
+
+def test_a_minute_held_to_a_clients_newest_version_is_due_when_that_client_stops_asking(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    feed = _stage_a_workspace_behind_its_channel(staged)
+    staged.write_state(
+        "client-ceiling.json", {"ceiling": _INSTALLED, "asserted_at": _NOW}
+    )
+
+    due_at = _tick(staged, feed, _NOW + 60)
+
+    assert staged.read_state("schedule.json") is None
+    assert due_at == _NOW + CLIENT_CEILING_HOLD_SECONDS
+
+
+@pytest.mark.parametrize(
+    "stage",
+    [
+        pytest.param(lambda staged: None, id="arms-this-minute"),
+        pytest.param(
+            lambda staged: staged.write_state(
+                "schedule.json", armed_schedule(_NOW - 60)
+            ),
+            id="a-schedule-stands",
+        ),
+        pytest.param(
+            lambda staged: staged.write_state(
+                "run.json", {"chat_agent_name": "update-by-hand", "started_at": 1.0}
+            ),
+            id="a-run-is-in-flight",
+        ),
+        pytest.param(
+            lambda staged: staged.write_state(
+                "settings.json", update_settings_document(feed_base_url="")
+            ),
+            id="no-feed",
+        ),
+    ],
+)
+def test_a_minute_with_work_left_for_the_next_is_due_at_once(
+    staged: StagedUpdateWorkspace, stage: Callable[[StagedUpdateWorkspace], None]
+) -> None:
+    feed = _stage_a_workspace_behind_its_channel(staged)
+    stage(staged)
+
+    assert _tick(staged, feed, _NOW) == _NOW
+
+
+def test_an_arm_that_is_refused_is_due_again_in_the_next_minute(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    staged = _stage_signed_out(tmp_path_factory, monkeypatch)
+    feed = _stage_a_workspace_behind_its_channel(staged)
+
+    assert _tick(staged, feed, _NOW) == _NOW
+    assert _tick(staged, feed, _NOW + 60) == _NOW + 60

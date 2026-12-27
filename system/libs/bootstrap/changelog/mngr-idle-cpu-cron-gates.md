@@ -1,0 +1,1 @@
+The update-apply recovery guard's cron line tests for the apply marker first and starts `update_self.py recover --if-stale` only while one is there: with none, that command returns at once and says nothing, so a workspace with no apply in flight no longer starts Python every five minutes for it.

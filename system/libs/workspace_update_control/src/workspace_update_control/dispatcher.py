@@ -56,7 +56,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from enum import StrEnum, auto
 from pathlib import Path
-from typing import Final, NamedTuple, TypedDict, assert_never
+from typing import Final, NamedTuple, TypedDict, TypeGuard, assert_never
 
 from workspace_update_control.protocol import (
     ARCHIVED_AT_LABEL,
@@ -201,8 +201,6 @@ _DETAIL_MAX_CHARS: Final[int] = 1000
 _SECONDS_PER_DAY: Final[int] = 24 * 60 * 60
 
 PROC_ROOT: Final[str] = "/proc"
-# The template's agent-pid registry: one ``<pid>.json`` per agent main process, naming its agent.
-AGENT_PIDS_DIR: Final[str] = "data/.state/oom_priority/agent_pids"
 # A run's lead and worker are held above every band the template gives its own services and below user
 # services and terminals, so the memory guard sheds them only after everything a user can lose and rebuild.
 _UPDATE_AGENT_OOM_SCORE_ADJ: Final[int] = 90
@@ -997,6 +995,16 @@ def _run_verdict(run: Mapping[str, object] | None) -> object:
     return run.get("verdict") if run is not None else None
 
 
+def is_run_open(run: Mapping[str, object] | None) -> TypeGuard[Mapping[str, object]]:
+    """Whether the record names a run with no verdict and its chat: the run the watchdog follows and the hold
+    protects."""
+    return (
+        run is not None
+        and _run_verdict(run) is None
+        and bool(run.get("chat_agent_name"))
+    )
+
+
 def run_started_at(run: Mapping[str, object] | None) -> float | None:
     return epoch_or_none(run.get("started_at")) if run is not None else None
 
@@ -1011,7 +1019,7 @@ def is_run_in_flight(
     A stopped lead counts while ``is_stopped_lead_revived``: the watchdog brings it back. A lead whose
     chat was deleted never does.
     """
-    if run is None or _run_verdict(run) is not None or not run.get("chat_agent_name"):
+    if not is_run_open(run):
         return False
     if agents is None:
         return True
@@ -2028,12 +2036,7 @@ def decide_watchdog_action(
     the run should carry on. Only the lead can tell a loop from bad luck, so the revival message
     leaves that judgment to it.
     """
-    if (
-        run is None
-        or _run_verdict(run) is not None
-        or not run.get("chat_agent_name")
-        or agents is None
-    ):
+    if not is_run_open(run) or agents is None:
         return WatchdogAction.NOTHING
     if run.get("apply_phase"):
         # The apply's own recovery owns a run that is landing.
@@ -2274,7 +2277,7 @@ def revive_stopped_lead(
 
 def _tick_watchdog(now: float, agent_environment: AgentEnvironment) -> None:
     run = read_json_object(RUN_RECORD_PATH)
-    if run is None or _run_verdict(run) is not None or not run.get("chat_agent_name"):
+    if not is_run_open(run):
         return
     agents = list_agents(agent_environment)
     if agents is None:
@@ -2523,11 +2526,7 @@ def _tick_update_agent_hold(proc_root: str, agent_pids_dir: str) -> None:
     registers afresh, and is held at the next tick.
     """
     run = read_json_object(RUN_RECORD_PATH)
-    open_run = (
-        run
-        if run is not None and _run_verdict(run) is None and run.get("chat_agent_name")
-        else None
-    )
+    open_run = run if is_run_open(run) else None
     worker_name = (
         str(open_run.get("worker_agent_name") or "") if open_run is not None else ""
     )
@@ -2578,10 +2577,14 @@ def _tick_update_agent_hold(proc_root: str, agent_pids_dir: str) -> None:
 
 def run_tick(
     now: float, proc_root: str, agent_pids_dir: str, agent_environment: AgentEnvironment
-) -> None:
-    """The dispatcher's minute, run by cron."""
+) -> bool:
+    """The dispatcher's minute, run by cron; whether its next minute has a run to watch or a schedule to start,
+    which turn on the agents' states and the clock rather than on the workspace's files alone."""
     _bound_dispatcher_log()
     # Ahead of the agents listing, which can take minutes on a workspace short of memory.
     _tick_update_agent_hold(proc_root, agent_pids_dir)
     _tick_watchdog(now, agent_environment)
     _tick_schedule(now, agent_environment)
+    return is_run_open(read_json_object(RUN_RECORD_PATH)) or os.path.exists(
+        SCHEDULE_FILE_PATH
+    )

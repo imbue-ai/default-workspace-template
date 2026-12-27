@@ -37,11 +37,12 @@ _BARE_CALLS: tuple[tuple[Path, tuple[str, ...]], ...] = (
 )
 
 # Imported without letting the __main__ block act (a run would collect a real bug report, be a
-# minute of the update dispatcher in the workspace running the suite, or write that dispatcher's
-# cron line), which still resolves every import a real run makes at startup.
+# minute of the update dispatcher or its gate in the workspace running the suite, or write that
+# dispatcher's cron line), which still resolves every import a real run makes at startup.
 _BARE_IMPORTS = (
     SYSTEM_SCRIPTS / "collect_bug_report_diagnostics.py",
     SYSTEM_SCRIPTS / "update_dispatcher_tick.py",
+    SYSTEM_SCRIPTS / "update_dispatcher_tick_gate.py",
     SYSTEM_SCRIPTS / "install_update_dispatcher_cron.py",
 )
 
