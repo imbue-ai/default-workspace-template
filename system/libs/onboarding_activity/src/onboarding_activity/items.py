@@ -6,8 +6,9 @@ Both read the items, their order, their words and the done rule from here, so th
 disagree.
 
 An item is done when its marker is set (``done_marker``), except building an app, which is done
-when the app registry holds an app the user built. This package cannot read the registry (it is
-stdlib-only), so the caller reads it and hands the answer to ``is_item_done``.
+when the app registry holds an app of the user's own: one they built, or one they installed from
+someone else's repository. This package cannot read the registry (it is stdlib-only), so the
+caller reads it and hands the answer to ``is_item_done``.
 """
 
 from enum import StrEnum
@@ -63,14 +64,14 @@ def done_marker(item: OnboardingItem) -> Marker | None:
 
 
 def is_item_done(
-    item: OnboardingItem, has_user_built_app: bool, directory: Path | None = None
+    item: OnboardingItem, has_user_app: bool, directory: Path | None = None
 ) -> bool:
     """Whether the workspace's owner has done the item; raises MarkerUnreadableError when the
     item's marker could not be read, which is not the same as the item not being done.
 
-    ``has_user_built_app`` is whether the app registry holds an app the user built, and
+    ``has_user_app`` is whether the app registry holds an app the user built or installed, and
     ``directory`` the marker directory, by default the workspace's own."""
     marker = done_marker(item)
     if marker is None:
-        return has_user_built_app
+        return has_user_app
     return is_marked(marker, directory)

@@ -5,6 +5,8 @@ from datetime import timezone
 from pathlib import Path
 
 import pytest
+from app_manifest.testing import write_app_manifest
+from app_manifest.testing import write_installed_app_record
 from onboarding_activity.items import OnboardingItem
 from onboarding_activity.markers import MARKER_DIR_ENV
 from onboarding_activity.markers import Marker
@@ -233,6 +235,21 @@ def test_the_facts_are_read_from_the_markers_and_the_registry(tmp_path: Path) ->
 
     assert everything_done.items_not_done == ()
     assert everything_done.app_build_started.marked_at is not None
+
+
+def test_building_an_app_is_suggested_until_an_app_installed_from_someone_elses_repository_can_be_opened(
+    tmp_path: Path,
+) -> None:
+    write_workspace_with_a_user_built_app(tmp_path)
+    write_app_manifest(tmp_path, "notes", 'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\n', True)
+    write_installed_app_record(tmp_path, "notes", "notes")
+    registry = write_plain_app_registry(tmp_path / "data" / ".state" / "apps.toml", "chat")
+
+    assert _is_offered(OnboardingItem.BUILD_APP, read_new_chat_facts(tmp_path, registry))
+
+    write_plain_app_registry(registry, "chat", "notes")
+
+    assert not _is_offered(OnboardingItem.BUILD_APP, read_new_chat_facts(tmp_path, registry))
 
 
 def test_connecting_data_is_suggested_until_a_permission_request_is_filed(tmp_path: Path) -> None:

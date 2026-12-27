@@ -1,0 +1,1 @@
+The `build_app` onboarding item is done when the app registry holds an app the user built or installed from someone else's repository. `is_item_done` takes that answer as `has_user_app` (was `has_user_built_app`).

@@ -1,0 +1,1 @@
+The new-chat suggestion "Build an app" is no longer offered once the workspace holds an app installed from someone else's repository, as it is not once the workspace holds an app built in it. The onboarding checklist checks its "Build an app" by the same rule.

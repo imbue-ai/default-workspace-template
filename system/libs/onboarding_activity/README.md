@@ -61,7 +61,7 @@ whose values are their ids on the wire:
 | Item | Label (`item_label`) | Done when |
 |---|---|---|
 | `tour` | Take a quick tour | `tour_finished` is set |
-| `build_app` | Build an app | the app registry holds an app the user built |
+| `build_app` | Build an app | the app registry holds an app the user built or installed |
 | `connect_data` | Connect your data | `permission_request_filed` is set |
 | `phone_access` | Access Studio on mobile | `phone_layout_used` is set |
 | `new_chat` | Work in parallel | `second_chat_started` is set |
@@ -72,9 +72,9 @@ but `tour`.
 - `item_label(item)` is what the item says wherever it is shown.
 - `done_marker(item)` is the marker that is set once the item is done, or `None`
   for `build_app`, which the registry decides.
-- `is_item_done(item, has_user_built_app, directory=None)` says whether the
+- `is_item_done(item, has_user_app, directory=None)` says whether the
   owner has done the item. The package cannot read the app registry, so the
-  caller reads it (`app_manifest.user_apps.has_user_built_app`) and passes the
+  caller reads it (`app_manifest.user_apps.has_user_app`) and passes the
   answer; it is used for `build_app` alone. A marker that could not be read
   raises `MarkerUnreadableError`, as `is_marked` does, so a caller can tell an
   item that is not done from one it could not look at.

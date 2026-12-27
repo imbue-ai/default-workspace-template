@@ -97,6 +97,19 @@ def write_app_record(repo_root: Path, name: str, package: str, references: Mappi
     return write_record(repo_root, record)
 
 
+def write_installed_app_record(repo_root: Path, name: str, package: str) -> Path:
+    """Create the record that makes ``system/apps/<package>`` a user app the workspace installed from someone
+    else's repository."""
+    record = AppRecord(
+        name=AppName(name),
+        package=package,
+        port=_RECORD_PORT,
+        origin=AppOrigin.INSTALLED,
+        upstream_url=f"https://github.com/someone/{name}",
+    )
+    return write_record(repo_root, record)
+
+
 def write_app_skill(repo_root: Path, package: str, skill: str) -> Path:
     """Create a skill the app in ``system/apps/<package>`` carries, and the link ``app-install``
     generates for it in the skills directory; returns the link."""

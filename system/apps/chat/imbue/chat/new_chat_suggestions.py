@@ -21,7 +21,7 @@ from typing import Final
 from typing import assert_never
 
 from app_manifest.errors import AppManifestError
-from app_manifest.user_apps import has_user_built_app
+from app_manifest.user_apps import has_user_app
 from loguru import logger as _loguru_logger
 from onboarding_activity.items import OnboardingItem
 from onboarding_activity.items import done_marker
@@ -159,15 +159,16 @@ def read_marker(marker: Marker) -> MarkerReading:
         return UNREADABLE_MARKER
 
 
-def _is_item_known_not_done(item: OnboardingItem, is_app_built: bool | None) -> bool:
+def _is_item_known_not_done(item: OnboardingItem, is_user_app_held: bool | None) -> bool:
     """Whether the owner has not done the item; False too when that could not be read (logged for a marker).
 
-    ``is_app_built`` is whether the registry holds an app the user built, None when it could not be read."""
-    if is_app_built is None and done_marker(item) is None:
+    ``is_user_app_held`` is whether the registry holds an app the user built or installed, None when it could not
+    be read."""
+    if is_user_app_held is None and done_marker(item) is None:
         # The registry alone says whether this item is done, and it could not be read.
         return False
     try:
-        return not is_item_done(item, is_app_built is True)
+        return not is_item_done(item, is_user_app_held is True)
     except MarkerUnreadableError as error:
         logger.warning("Could not read whether the onboarding item {} is done: {}", item.value, error)
         return False
@@ -177,11 +178,11 @@ def read_new_chat_facts(repo_root: Path, registry: Path) -> NewChatFacts:
     """What the suggestions read, from the workspace's markers and the app registry at ``registry``, for the
     workspace checked out at ``repo_root``."""
     try:
-        is_app_built: bool | None = has_user_built_app(repo_root, registry)
+        is_user_app_held: bool | None = has_user_app(repo_root, registry)
     except AppManifestError as error:
-        logger.warning("Could not read whether the workspace holds an app its user built: {}", error)
-        is_app_built = None
+        logger.warning("Could not read whether the workspace holds an app its user built or installed: {}", error)
+        is_user_app_held = None
     return NewChatFacts(
-        items_not_done=tuple(item for item in OnboardingItem if _is_item_known_not_done(item, is_app_built)),
+        items_not_done=tuple(item for item in OnboardingItem if _is_item_known_not_done(item, is_user_app_held)),
         app_build_started=read_marker(Marker.APP_BUILD_STARTED),
     )

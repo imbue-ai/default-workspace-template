@@ -54,7 +54,7 @@ def test_an_item_is_done_once_its_marker_is_set_whatever_the_registry_holds(
     ] == [item]
 
 
-def test_building_an_app_is_done_when_the_registry_holds_an_app_the_user_built(
+def test_building_an_app_is_done_when_the_registry_holds_an_app_of_the_users_own(
     tmp_path: Path,
 ) -> None:
     for marker in Marker:

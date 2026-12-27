@@ -29,11 +29,11 @@ def marker_directory(tmp_path: Path) -> Path:
 
 
 def _client(
-    static_directory: Path, marker_directory: Path, has_user_built_app: bool = False, contract_path: Path | None = None
+    static_directory: Path, marker_directory: Path, has_user_app: bool = False, contract_path: Path | None = None
 ) -> FlaskClient:
     return create_app(
         static_directory,
-        lambda: read_checklist_items(lambda: has_user_built_app, marker_directory),
+        lambda: read_checklist_items(lambda: has_user_app, marker_directory),
         contract_path if contract_path is not None else static_directory / "no-contract.js",
     ).test_client()
 
@@ -92,7 +92,7 @@ def test_the_items_route_answers_the_five_items_in_order_none_done_on_a_new_work
 def test_the_items_route_reads_what_is_done_again_on_every_request(
     static_directory: Path, marker_directory: Path
 ) -> None:
-    client = _client(static_directory, marker_directory, has_user_built_app=True)
+    client = _client(static_directory, marker_directory, has_user_app=True)
 
     def done() -> list[str]:
         return [item["id"] for item in client.get("/api/items").get_json()["items"] if item["is_done"]]

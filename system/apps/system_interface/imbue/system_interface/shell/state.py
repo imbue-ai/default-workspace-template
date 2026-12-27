@@ -22,6 +22,7 @@ from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
 from app_manifest.registry import RegistryLaunchPath
 from app_manifest.registry import RegistryRow
+from app_manifest.user_apps import has_user_app
 from app_manifest.user_apps import user_built_app_names
 from loguru import logger
 from onboarding_activity.items import OnboardingItem
@@ -1186,17 +1187,17 @@ class ShellState(MutableModel):
         with self._onboarding_facts_lock:
             recorded = self.onboarding_facts.read()
             try:
-                built_app_names: tuple[AppName, ...] | None = user_built_app_names(
-                    self.repo_root, self.inventory.registry_path
-                )
+                built_app_names = user_built_app_names(self.repo_root, self.inventory.registry_path)
+                is_user_app_held: bool | None = has_user_app(self.repo_root, self.inventory.registry_path)
             except AppManifestError as e:
-                logger.warning("Could not read which apps the user built: {}", e)
-                built_app_names = None
-            new_app_names = [name for name in built_app_names or () if str(name) not in recorded.built_app_names]
+                logger.warning("Could not read which apps the user built or installed: {}", e)
+                built_app_names = ()
+                is_user_app_held = None
+            new_app_names = [name for name in built_app_names if str(name) not in recorded.built_app_names]
             new_item_ids = [
                 item
                 for item in OnboardingItem
-                if item.value not in recorded.done_item_ids and self._is_item_done(item, built_app_names)
+                if item.value not in recorded.done_item_ids and self._is_item_done(item, is_user_app_held)
             ]
             if not new_app_names and not new_item_ids:
                 return
@@ -1220,12 +1221,15 @@ class ShellState(MutableModel):
             except (OSError, ShellStateError) as e:
                 logger.opt(exception=e).warning("Failed to record the onboarding facts that became true")
 
-    def _is_item_done(self, item: OnboardingItem, built_app_names: Sequence[AppName] | None) -> bool:
-        """Whether the onboarding item is done; False, for the next look to settle, when that cannot be read."""
-        if done_marker(item) is None and built_app_names is None:
+    def _is_item_done(self, item: OnboardingItem, is_user_app_held: bool | None) -> bool:
+        """Whether the onboarding item is done; False, for the next look to settle, when that cannot be read.
+
+        ``is_user_app_held`` is whether the registry holds an app the user built or installed, None when it could
+        not be read."""
+        if done_marker(item) is None and is_user_app_held is None:
             return False
         try:
-            return is_item_done(item, bool(built_app_names))
+            return is_item_done(item, is_user_app_held is True)
         except MarkerUnreadableError as e:
             logger.warning("Could not read whether the onboarding item {} is done: {}", item.value, e)
             return False

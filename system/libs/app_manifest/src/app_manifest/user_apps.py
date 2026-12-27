@@ -1,5 +1,5 @@
-"""Whether the workspace holds an app its user built, as opposed to one the template came with or one installed
-from someone else's repository."""
+"""Which of the apps a workspace holds are its user's: the ones built in it, and the ones installed from someone
+else's repository, as opposed to the ones the template came with."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -60,6 +60,12 @@ def _user_built_app_names(repo_root: Path) -> Iterator[AppName]:
         yield manifest.name
 
 
+def _read_openable_app_names(registry: Path) -> set[AppName]:
+    """The apps the registry at ``registry`` holds that a person can open, by name: the rows that are neither
+    ``system`` nor ``internal``."""
+    return {row.name for row in read_registry(registry) if not row.system and not row.internal}
+
+
 def user_built_app_names(repo_root: Path, registry: Path) -> tuple[AppName, ...]:
     """The apps the user of the workspace at ``repo_root`` built that the registry at ``registry`` holds, by name.
 
@@ -75,16 +81,26 @@ def user_built_app_names(repo_root: Path, registry: Path) -> tuple[AppName, ...]
 
     Raises AppManifestError when the registry, the root ``pyproject.toml`` or an app record cannot be read.
     """
-    openable_names = {row.name for row in read_registry(registry) if not row.system and not row.internal}
+    openable_names = _read_openable_app_names(registry)
     if not openable_names:
         return ()
     return tuple(sorted({name for name in _user_built_app_names(repo_root) if name in openable_names}))
 
 
-def has_user_built_app(repo_root: Path, registry: Path) -> bool:
-    """Whether the registry at ``registry`` holds an app the user of the workspace at ``repo_root`` built
-    (``user_built_app_names``).
+def has_user_app(repo_root: Path, registry: Path) -> bool:
+    """Whether the registry at ``registry`` holds an app of the user's own in the workspace at ``repo_root``: one
+    they built (``user_built_app_names``), or one installed from someone else's repository.
+
+    An installed app is one whose record's origin says so, and it counts as a built one does, from the moment its
+    user can open it: while the registry holds a row under the name its record keeps, which is its manifest's,
+    that is neither ``system`` nor ``internal``.
 
     Raises AppManifestError when the registry, the root ``pyproject.toml`` or an app record cannot be read.
     """
-    return bool(user_built_app_names(repo_root, registry))
+    openable_names = _read_openable_app_names(registry)
+    if not openable_names:
+        return False
+    is_installed_app_openable = any(
+        record.name in openable_names for record in load_all_records(repo_root) if record.origin is AppOrigin.INSTALLED
+    )
+    return is_installed_app_openable or any(name in openable_names for name in _user_built_app_names(repo_root))

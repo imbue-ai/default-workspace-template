@@ -1462,7 +1462,7 @@ until its item is done:
 
 | Id | Label | Action | Done when |
 |---|---|---|---|
-| `build_app` | Build an app | `build_app_request` | the registry holds an app the user built |
+| `build_app` | Build an app | `build_app_request` | the registry holds an app the user built or installed |
 | `connect_data` | Connect your data | `connect_data_request` | `permission_request_filed` is set |
 | `phone_access` | Access Studio on mobile | `phone_access` | `phone_layout_used` is set |
 | `new_chat` | Work in parallel | `new_chat_coach` | `second_chat_started` is set |
@@ -1498,11 +1498,12 @@ proved it is gone (a deleted chat, a phone put away). The chat app sets two of t
   filed in a chat the app follows no transcript of is not seen.
 
 The shell sets `tour_finished` and `phone_layout_used`, and the build-app skill's scaffolder sets
-`app_build_started` on every run. An app the user built is what `app_manifest.has_user_built_app`
-says it is: a registry row that is neither `system` nor `internal`, registered by a package the
-root `pyproject.toml` does not list as its own or by a directory an app record says this workspace
-built (a wrapped server, which has no package), which leaves out the template's apps, a new
-app's mock frame, and a preview.
+`app_build_started` on every run. An app the user built or installed is what
+`app_manifest.has_user_app` says it is: a registry row that is neither `system` nor `internal`,
+registered by a package the root `pyproject.toml` does not list as its own or by a directory an app
+record names, whether the record says this workspace built it (a wrapped server, which has no
+package) or installed it from someone else's repository (a published app, added from the Showcase
+or by its link). That leaves out the template's apps, a new app's mock frame, and a preview.
 
 `GET /api/suggestions/new-chat?chat_id=<chat-id>` answers `{"suggestions": [...]}`: every
 suggestion that is offered, in the table's order, each as
