@@ -6,8 +6,10 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from imbue.chat.agent_discovery import SweepMngrConfig
 from imbue.chat.autocompact import ChatAutoCompactor
 from imbue.chat.autocompact import SLOW_SWEEP_WARNING_SECONDS
+from imbue.chat.autocompact import compact_stale_opted_in_agents
 from imbue.chat.testing import use_mngr_settings
 from imbue.mngr.errors import MngrError
 from imbue.mngr.utils.polling import poll_until
@@ -185,7 +187,10 @@ def test_an_invalid_mode_in_the_settings_file_logs_and_requests_nothing(
     """mngr's loader rejects an unknown mode with a pydantic error, which must not end the sweep thread."""
     use_mngr_settings('[plugins.autocompact]\nmode = "bogus"\n', tmp_path, monkeypatch)
 
-    compactor = ChatAutoCompactor.build(list_opted_in_chat_agent_names=lambda: ["chat-alpha"])
+    compactor = ChatAutoCompactor.build(
+        list_opted_in_chat_agent_names=lambda: ["chat-alpha"],
+        compact=lambda names: compact_stale_opted_in_agents(names, SweepMngrConfig()),
+    )
 
     assert compactor.sweep() == []
     warning_logs = [log for log in loguru_records if log.startswith("WARNING") and "chat-alpha" in log]
