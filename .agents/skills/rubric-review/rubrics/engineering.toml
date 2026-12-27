@@ -1,0 +1,62 @@
+name = "engineering"
+title = "Engineering"
+scale = "verdict"
+purpose = """
+Code quality, tests, and safety for the work this round added. Every criterion
+is a pass or a flag -- there is no partial credit for a suite that nearly runs.
+"""
+method = """
+Iterate with the relevant tests for speed, then run the full suite once at the
+end **without** any coverage-skip flags. Run the *real* commands and record the
+numbers: the exact command, and the passed/failed counts.
+"""
+catches = [
+  "A new capability (tags, edit) added without tests -- add normalize, add, and update-in-place cases including the missing-id and bad-input paths.",
+  "Rendering demo or marketing states by pointing env-overridable file paths at a fixture directory, so the live shared state is never touched (EN7).",
+  "A sibling creation drifting: a preview app's embedded copy going stale after the real copy changed (EN8).",
+]
+
+[[criterion]]
+id = "EN1"
+title = "New logic has unit tests"
+best = "Every new pure or business function is covered."
+
+[[criterion]]
+id = "EN2"
+title = "Behaviour verified end to end"
+best = "The feature is driven in real usage (browser or CLI), not just unit-tested."
+
+[[criterion]]
+id = "EN3"
+title = "Full suite passes"
+best = "The whole project suite is green, **without** coverage-skip flags."
+
+[[criterion]]
+id = "EN4"
+title = "Lint and quality gates clean"
+best = "Ratchets and linters pass; no new violations."
+
+[[criterion]]
+id = "EN5"
+title = "Input validation"
+best = "Untrusted input is validated; the API returns correct 4xx codes."
+
+[[criterion]]
+id = "EN6"
+title = "Reuse, no duplication"
+best = "Shared helpers over copy-paste; new paths mirror existing ones."
+
+[[criterion]]
+id = "EN7"
+title = "Data safety"
+best = "Tests and demos never mutate live data; paths are env-overridable so a throwaway instance can run on a copy."
+
+[[criterion]]
+id = "EN8"
+title = "Sibling consistency"
+best = "Anything that mirrors this (a preview, a doc, a second app) is updated too."
+
+[[criterion]]
+id = "EN9"
+title = "No evasions"
+best = "No flaky tests left, no ratchet dodges, no type-system escape hatches."
