@@ -20,10 +20,11 @@
 # next agent-context commit instead.
 #
 # The routines tick is the one code-owned cron entry that goes through it
-# (an entry `routines migrate-cron` leaves with cron is pointed at it too):
+# (an entry `routines migrate-cron` leaves with cron is pointed at it too), on
+# the minutes tick_gate.py does not skip. Its entry sets the host dir first:
 #
 #   MNGR_HOST_DIR=/home/user/.mngr
-#   * * * * *   root   /home/user/workspace/system/libs/routines/with_agent_env.sh uv run --no-sync routines tick >> /var/log/supervisor/routines-tick.log 2>&1
+#   * * * * * root { <gate>; [ $? -eq 3 ] || /home/user/workspace/system/libs/routines/with_agent_env.sh uv run --no-sync routines tick; } >> ...
 #
 # The host dir is not the same path on every host (a container keeps it at
 # /home/user/.mngr; other providers put it elsewhere), and the env files that
@@ -62,7 +63,7 @@ set +a
 
 # cron hands its jobs a bare PATH (typically /usr/bin:/bin), so anything installed
 # under /usr/local/bin -- latchkey included -- is invisible to a scheduled job
-# unless the wrapper names it. The same list bootstrap gives the recovery cron entry.
+# unless the wrapper names it. The same list bootstrap gives its cron entries.
 export PATH="/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin${PATH:+:$PATH}"
 cd /home/user/workspace
 exec "$@"

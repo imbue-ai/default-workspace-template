@@ -27,6 +27,7 @@ TICK_LOCK_FILENAME: Final[str] = "tick.lock"
 LEDGER_LOCK_FILENAME: Final[str] = "ledger.lock"
 HOUSEKEEPING_FILENAME: Final[str] = "housekeeping.json"
 UPDATE_PAUSE_FILENAME: Final[str] = "update-pause.json"
+NEXT_DUE_FILENAME: Final[str] = "next-due.json"
 
 # Names another checkout; absent, the repo root is the current directory, which supervisord, cron (through the
 # env wrapper) and the agents all set to the workspace checkout.
@@ -65,6 +66,11 @@ class RoutinesPaths(FrozenModel):
     @property
     def update_pause_path(self) -> Path:
         return self.state_dir / UPDATE_PAUSE_FILENAME
+
+    @property
+    def next_due_path(self) -> Path:
+        """When the tick next has work, written by each tick for ``tick_gate.py``."""
+        return self.state_dir / NEXT_DUE_FILENAME
 
     @property
     def apps_dir(self) -> Path:
