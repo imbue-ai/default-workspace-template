@@ -6260,6 +6260,7 @@ def test_the_checklists_connect_your_data_entry_asks_the_main_chat_for_help_and_
         checklist = _page_of_window(page, checklist_id)
         connect_data = checklist.locator('button[data-checklist-item="connect_data"]')
         expect(connect_data).to_have_text(_CHECKLIST_LABELS[2], timeout=15000)
+        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
         _wait_for_window_in_front(page, checklist_id)
 
         connect_data.click()
@@ -6295,6 +6296,7 @@ def test_the_checklists_build_an_app_entry_asks_the_main_chat_for_help_and_shows
         checklist_id = _open_the_checklist_from_the_launcher(page, server)
         build_app = _page_of_window(page, checklist_id).locator('button[data-checklist-item="build_app"]')
         expect(build_app).to_have_text(_CHECKLIST_LABELS[1], timeout=15000)
+        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
         _wait_for_window_in_front(page, checklist_id)
 
         build_app.click()
