@@ -1155,6 +1155,38 @@ def test_a_resume_mid_delivery_delivers_what_is_still_held_and_touches_neither_a
     assert workspace.delivered == [(successor, "one more", "m-late")]
 
 
+def test_a_handoff_to_an_unready_daemon_preserves_its_prompt_and_held_sends(tmp_path: Path) -> None:
+    workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    _track_archived_retiring_and_running_successor(workspace, first, successor)
+    mid_delivery = _write_record_mid_delivery(workspace, successor)
+    assert mid_delivery.handoff is not None
+    transition = mid_delivery.handoff.model_copy_update(
+        to_update(mid_delivery.handoff.field_ref().is_prompt_delivered, False)
+    )
+    workspace.store.write(mid_delivery.with_converging(transition))
+
+    not_ready = _ScriptedDelivery(SendOutcome.NOT_READY)
+    _runner(workspace, deliver=not_ready).run(workspace.chat_id, "h-1")
+
+    failed = workspace.record()
+    assert failed.agents == mid_delivery.agents
+    assert failed.handoff is not None
+    assert failed.handoff.phase is HandoffPhase.FAILED
+    assert failed.handoff.prompt == transition.prompt
+    assert failed.handoff.held_sends == transition.held_sends
+    assert not failed.handoff.is_prompt_delivered
+    assert not_ready.tries == 5
+
+    workspace.store.write(failed.with_converging(transition))
+    _runner(workspace).run(workspace.chat_id, "h-1")
+
+    assert workspace.record().handoff is None
+    assert workspace.delivered == [
+        (successor, "the stored prompt", prompt_message_id("h-1")),
+        (successor, "one more", "m-late"),
+    ]
+
+
 def test_a_resume_mid_delivery_keeps_the_held_sends_while_the_successor_is_untracked(tmp_path: Path) -> None:
     """A resume that runs before the observe stream lists the appended successor has nothing to deliver
     to: the sends stay on the record, in the switching phase, for the next resume."""
@@ -1240,6 +1272,15 @@ def test_a_held_send_refused_while_the_input_is_blocked_is_tried_again_until_it_
     assert run.is_delivered
     assert deliver.tries == 3
     assert run.waits == [5.0, 10.0]
+    assert run.undelivered == []
+
+
+def test_a_held_send_waits_for_a_starting_daemon() -> None:
+    deliver = _ScriptedDelivery(SendOutcome.NOT_READY, SendOutcome.OK)
+    run = _deliver_held(deliver)
+    assert run.is_delivered
+    assert deliver.tries == 2
+    assert run.waits == [5.0]
     assert run.undelivered == []
 
 

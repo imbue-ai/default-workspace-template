@@ -1324,27 +1324,28 @@ class HandoffRunner:
     def _deliver_prompt(self, chat_id: ChatId, handoff_id: str) -> None:
         """Hand the successor its handoff prompt as its first message, once.
 
-        The prompt goes through the send path rather than ``mngr create --message`` so the
-        model pick lands before the first turn; a refusal is logged like a held send's, since
-        the successor still has the transcript and the ``AGENTS.md`` backstop. The record
-        remembers the delivery so a resume does not repeat it.
+        The prompt goes through the send path so the model pick lands before the first turn.
+        If the successor is still starting after the retry window, keep the prompt and held
+        sends on the record for the next attempt. Other refusals are logged as for held sends.
         """
         _, handoff = self._current(chat_id, handoff_id)
         if handoff.prompt is None or handoff.is_prompt_delivered:
             return
         successor_info = _require_successor_info(self._deps, chat_id, handoff.next_agent_id)
         self._deps.ensure_watcher(successor_info)
-        deliver_held_send(
-            _held_send_delivery(self._deps),
-            successor_info,
-            HeldSend(
-                message_id=prompt_message_id(handoff_id),
-                text=handoff.prompt,
-                origin=HeldSendOrigin.SCRIPT,
-                received_at=self._deps.now(),
-            ),
-            chat_id,
+        delivery = _held_send_delivery(self._deps)
+        held = HeldSend(
+            message_id=prompt_message_id(handoff_id),
+            text=handoff.prompt,
+            origin=HeldSendOrigin.SCRIPT,
+            received_at=self._deps.now(),
         )
+        answer = _retry_held_send(delivery, successor_info, held, chat_id)
+        if answer is SendOutcome.NOT_READY:
+            if delivery.is_stopping():
+                raise HandoffCancelledError("the chat app is shutting down; the handoff resumes on the next start")
+            raise HandoffStepError("The new agent is still starting. Try the switch again to send your message.")
+        _report_held_send_outcome(delivery, successor_info, held, chat_id, answer)
         self._update_handoff(
             chat_id,
             handoff_id,
@@ -1362,24 +1363,43 @@ def deliver_held_send(delivery: HeldSendDelivery, agent_info: AgentInfo, held: H
     A send Stop took back, or one the agent took before a dialog blocked it, is not reported: the
     first is in the composer already and the second reached the agent.
     """
+    answer = _retry_held_send(delivery, agent_info, held, chat_id)
+    return _report_held_send_outcome(delivery, agent_info, held, chat_id, answer)
+
+
+def _retry_held_send(
+    delivery: HeldSendDelivery, agent_info: AgentInfo, held: HeldSend, chat_id: ChatId
+) -> SendOutcome | SendFailedError:
+    """Retry temporary refusals with the original message ID."""
     for delay_seconds in _HELD_SEND_RETRY_DELAYS_SECONDS:
         answer = _try_held_send(delivery.deliver, agent_info, held)
-        if (
-            not (isinstance(answer, SendFailedError) and _is_held_send_refusal_passing(answer))
-            or delivery.is_stopping()
-        ):
-            break
+        is_retryable = answer is SendOutcome.NOT_READY or (
+            isinstance(answer, SendFailedError) and _is_held_send_refusal_passing(answer)
+        )
+        if not is_retryable or delivery.is_stopping():
+            return answer
         logger.info(
             "Chat {}: held send {} to agent {} was refused ({}); trying again in {}s",
             chat_id,
             held.message_id,
             agent_info.id,
-            answer.kind,
+            answer.kind if isinstance(answer, SendFailedError) else answer.value,
             delay_seconds,
         )
         delivery.sleep(delay_seconds)
-    else:
-        answer = _try_held_send(delivery.deliver, agent_info, held)
+        if delivery.is_stopping():
+            return answer
+    return _try_held_send(delivery.deliver, agent_info, held)
+
+
+def _report_held_send_outcome(
+    delivery: HeldSendDelivery,
+    agent_info: AgentInfo,
+    held: HeldSend,
+    chat_id: ChatId,
+    answer: SendOutcome | SendFailedError,
+) -> bool:
+    """Report the final outcome and return whether the harness confirmed delivery."""
     if isinstance(answer, SendFailedError):
         logger.warning(
             "Handoff of chat {}: held send {} to agent {} was refused: {}",
