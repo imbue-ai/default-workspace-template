@@ -1,0 +1,1 @@
+Opening the chat list no longer jumps to the bottom to explain the Lounge. The one-time bubble at the Lounge's row used to scroll the list to that row, which on a phone with many chats took you away from the chats you opened the list for. It now appears only when the row is already in view (`frontend/src/root/loungeHints.ts`).
