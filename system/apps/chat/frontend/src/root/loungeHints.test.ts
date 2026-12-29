@@ -59,7 +59,7 @@ beforeEach(() => {
   window.localStorage.clear();
   resetLoungeHintsForTests();
   state = { loungeChatId: LOUNGE_ID, shownChatId: "agent-main", isRootInView: true };
-  // jsdom lays nothing out, and so has no scrolling to do.
+  // jsdom has no scrollIntoView; the hint must never call it.
   scrolledIntoView = vi.fn();
   Element.prototype.scrollIntoView = scrolledIntoView as unknown as Element["scrollIntoView"];
 });
@@ -70,9 +70,9 @@ afterEach(() => {
 });
 
 describe("the hint at the Lounge's row", () => {
-  it("points at the row, brought into the list's view, and records that this browser has seen it", async () => {
+  it("points at the row and records that this browser has seen it", async () => {
     mountRow("agent-main");
-    const loungeRow = mountRow(LOUNGE_ID);
+    mountRow(LOUNGE_ID);
 
     await draw(makeHint());
 
@@ -81,11 +81,31 @@ describe("the hint at the Lounge's row", () => {
       "The Lounge is a room for chatting with the other people in this workspace. " +
         "Messages here don't go to an agent unless you @mention one.",
     );
-    expect(scrolledIntoView.mock.contexts).toEqual([loungeRow]);
-    expect(scrolledIntoView).toHaveBeenCalledWith({ block: "nearest" });
     expect(hasSeenLoungeHint("row")).toBe(true);
     // The hint at the composer is the Lounge's own page's to show.
     expect(hasSeenLoungeHint("composer")).toBe(false);
+  });
+
+  it("leaves a row below what the list shows alone, never scrolling to it, until it is in view", async () => {
+    const list = document.createElement("div");
+    list.className = "chat-rail-list";
+    document.body.appendChild(list);
+    const loungeRow = mountRow(LOUNGE_ID, list);
+    list.getBoundingClientRect = () => new DOMRect(0, 50, 300, 500);
+    // Half of the row is below the list's edge.
+    loungeRow.getBoundingClientRect = () => new DOMRect(0, 530, 300, 40);
+    const hint = makeHint();
+
+    await draw(hint);
+    expect(hintTexts()).toEqual([]);
+    expect(hasSeenLoungeHint("row")).toBe(false);
+
+    // The user scrolled to the end of the list.
+    loungeRow.getBoundingClientRect = () => new DOMRect(0, 510, 300, 40);
+    await draw(hint);
+    expect(hintTexts()).toEqual([LOUNGE_ROW_HINT_TEXT]);
+    expect(hasSeenLoungeHint("row")).toBe(true);
+    expect(scrolledIntoView).not.toHaveBeenCalled();
   });
 
   it("shows once, on this root or the next one this browser loads", async () => {

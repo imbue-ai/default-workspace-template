@@ -5125,6 +5125,44 @@ def test_the_phone_layout_keeps_the_chat_list_in_a_drawer_over_the_chat(
     expect(drawer).to_have_count(0)
 
 
+@pytest.mark.timeout(90, func_only=False)
+def test_opening_the_phone_drawer_leaves_a_long_list_at_its_top_with_the_lounge_below_the_fold(
+    tmp_path: Path, page: Page
+) -> None:
+    """A Lounge nobody has written in sits at the end of the list. Opening the drawer neither scrolls to it nor points
+    its hint at it, and the hint stays owed; the Lounge explains itself at its composer once it is opened."""
+    other_chats = [(f"agent-{index:032x}", f"Chat-{index}") for index in range(1, 31)]
+    with _running_e2e_server(tmp_path, additional_agents=[*other_chats, (_LOUNGE_ID, "Lounge")]) as server:
+        seed_agent_state(server.chat_state.agent_manager, _LOUNGE_ID, name="Lounge", harness=HarnessType.ROOM)
+        _open_phone_chat_root(page, server)
+        expect(_shown_chat_of_root(page).locator(".message-list").first).to_be_visible(timeout=15000)
+
+        page.locator("[data-chat-header-list]").click()
+        lounge_row = page.locator(f'[data-chat-drawer] .chat-rail-row[data-chat-id="{_LOUNGE_ID}"]')
+        expect(lounge_row).to_have_count(1)
+        # The hint waits for the drawer's slide, so it would be up two frames after the slide's end.
+        page.locator(".chat-drawer-panel").evaluate(
+            """async (panel) => {
+                await Promise.allSettled(panel.getAnimations().map((animation) => animation.finished));
+                for (let i = 0; i < 2; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+            }"""
+        )
+        page.screenshot(path=str(tmp_path / "phone-drawer-long-list.png"))
+
+        assert _box(lounge_row)["top"] > _PHONE_VIEWPORT["height"]
+        assert page.locator("[data-chat-drawer] .chat-rail-list").evaluate("(list) => list.scrollTop") == 0
+        expect(page.locator(".coach-mark")).to_have_count(0)
+        assert page.evaluate(_LOUNGE_HINTS_SEEN_JS, _LOUNGE_HINT_KEYS) == [False, False]
+
+        lounge_row.scroll_into_view_if_needed()
+        lounge_row.hover()
+        lounge_row.click()
+
+        expect(_shown_chat_of_root(page).locator(".coach-mark .coach-mark-text")).to_have_text(
+            _LOUNGE_COMPOSER_HINT_TEXT, timeout=15000
+        )
+
+
 @pytest.mark.timeout(60, func_only=False)
 def test_a_narrow_window_under_a_mouse_opens_the_rail_in_the_drawer_at_its_dragged_width(
     e2e_server: RunningWorkspace, page: Page

@@ -5,7 +5,9 @@
  *
  * Shown once per browser (``models/loungeHints.ts``), and only where the row can be seen: it waits for the shell to
  * show the root, for a dialog over the root to go, and in the phone layout for the user to open the list's drawer,
- * which it never opens itself. It never takes another coach mark's place, one that is up or one still on its way to
+ * which it never opens itself. It never scrolls the list either: a Lounge nobody has written in sits at the end, and
+ * bringing it into view would take the user away from the chats they opened the list for, so a row out of the list's
+ * view is left alone until a draw finds it in view. It never takes another coach mark's place, one that is up or one still on its way to
  * the New chat button (in the phone layout that one opens the drawer this hint's row is in), and waits for that one
  * to go; one asked for while it is up takes its place, as any mark does. A Lounge that is the chat on screen is
  * explained at its composer instead, by its own page (``views/LoungeHint.ts``), which records this hint as seen too.
@@ -21,6 +23,18 @@ export const LOUNGE_ROW_HINT_TEXT =
   "Messages here don't go to an agent unless you @mention one.";
 // A row of the chat list (``ChatRail.ts``), the rail's or the drawer's, which names its chat in ``data-chat-id``.
 const RAIL_ROW_SELECTOR = ".chat-rail-row";
+// The part of the list that scrolls (``ChatRail.ts``).
+const RAIL_LIST_SELECTOR = ".chat-rail-list";
+
+/** Whether the whole height of ``row`` is within what its list shows now. Only the height: the drawer's slide moves
+ *  the row and its list sideways together. */
+function isInListView(row: HTMLElement): boolean {
+  const list = row.closest(RAIL_LIST_SELECTOR);
+  if (list === null) return true;
+  const rowBox = row.getBoundingClientRect();
+  const listBox = list.getBoundingClientRect();
+  return rowBox.top >= listBox.top && rowBox.bottom <= listBox.bottom;
+}
 
 /** What the chat root tells the hint. */
 export interface LoungeRowHintDeps {
@@ -49,7 +63,7 @@ export function makeLoungeRowHint(deps: LoungeRowHintDeps, root: ParentNode = do
     const loungeChatId = deps.loungeChatId();
     if (loungeChatId === null || loungeChatId === deps.shownChatId()) return null;
     for (const row of root.querySelectorAll<HTMLElement>(RAIL_ROW_SELECTOR)) {
-      if (row.dataset.chatId === loungeChatId) return row;
+      if (row.dataset.chatId === loungeChatId) return isInListView(row) ? row : null;
     }
     return null;
   }
@@ -61,8 +75,6 @@ export function makeLoungeRowHint(deps: LoungeRowHintDeps, root: ParentNode = do
     // Read again: the root went on drawing while the row came to rest.
     const rested = rowToPointAt();
     if (rested === null) return;
-    // A Lounge nobody has written in sits at the end of the list, which can be below what the list shows.
-    rested.scrollIntoView({ block: "nearest" });
     up = showCoachMark({
       anchor: rested,
       text: LOUNGE_ROW_HINT_TEXT,

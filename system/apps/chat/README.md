@@ -2648,7 +2648,8 @@ the chat root's (`root/loungeHints.ts`), at the Lounge's row the first time the 
 with the Lounge in it: "The Lounge is a room for chatting with the other people in this
 workspace. Messages here don't go to an agent unless you @mention one." It waits for the
 shell to show the root, for a dialog over the root to go, and in the phone layout for the
-user to open the list's drawer, which it does not open itself. The second is the Lounge's own
+user to open the list's drawer, which it does not open itself. It never scrolls the list: a
+row out of the list's view gets no hint until a draw finds it in view. The second is the Lounge's own
 page's (`views/LoungeHint.ts`), at its composer the first time the Lounge is on screen: "Type
 @ to mention a person or an agent. An agent only replies when mentioned." It goes as any coach
 mark does, and when something is typed or a message is sent. A Lounge opened before its row's
