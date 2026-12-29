@@ -17,6 +17,11 @@ they can watch. A source the wizard adds gets a render step too, which fails
 here (SKILL.md's "When datalib fits" says why); the Manage row shows that
 failure, and the download beside it runs.
 
+On a config with no grid and search index, which is what `--ingest-only`
+leaves, the app shows the sources, their syncs and the logs, and has no search
+box, Library tree or documents. A line under its toolbar says so; it is not a
+fault.
+
 ```bash
 uv run --no-sync workspace-layout open datalib
 ```
