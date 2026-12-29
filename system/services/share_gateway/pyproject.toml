@@ -32,6 +32,11 @@ dev = [
 # Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
 [tool.ty]
 
+# Workspaces run on Linux; without this ty would judge platform-specific stdlib calls
+# (os.waitid, ...) by whichever machine runs the check.
+[tool.ty.environment]
+python-platform = "linux"
+
 [tool.ruff]
 line-length = 119
 
