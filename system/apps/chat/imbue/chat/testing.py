@@ -1275,7 +1275,7 @@ def put_stand_in_pi_on_path(
     data_dir = bin_dir / "node_modules" / "@earendil-works" / "pi-ai" / "dist" / "providers" / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
     (data_dir / f"{provider}.json").write_text(
-        json.dumps({"openai-completions": {model_id: {"reasoning": True} for model_id in model_ids}})
+        json.dumps({"openai-completions": {model_id: {"id": model_id, "reasoning": True} for model_id in model_ids}})
     )
     listing = "".join(f"{provider} {model_id}\\n" for model_id in model_ids)
     script = bin_dir / "pi"

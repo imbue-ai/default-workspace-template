@@ -131,6 +131,11 @@ def _supported_thinking_levels(model: dict[str, Any]) -> tuple[str, ...]:
     return tuple(supported)
 
 
+def _is_chat_model(model: dict[str, Any]) -> bool:
+    """pi-ai's rule: a model with no ``type`` is a chat model."""
+    return model.get("type") in (None, "chat")
+
+
 def find_provider_data_dir(pi_executable: Path) -> Path | None:
     """pi's bundled provider data dir, resolved from the ``pi`` binary itself.
 
@@ -149,20 +154,24 @@ def find_provider_data_dir(pi_executable: Path) -> Path | None:
 
 
 def build_catalog(data_dir: Path) -> HarnessCatalog:
-    """pi's full catalog from ``<pi-ai>/dist/providers/data/*.json``.
+    """pi's catalog of chat models from ``<pi-ai>/dist/providers/data/*.json``.
 
-    One file per provider, each shaped ``{api_name: {model_id: model}}``. The provider
-    id is the filename stem (equal to the ``provider`` field on every model). Each
-    model's efforts are its supported thinking levels, verbatim strings.
+    One file per provider, each shaped ``{api_name: {key: model}}``. The provider
+    id is the filename stem (equal to the ``provider`` field on every model) and the
+    model id is the model's own ``id`` field. Each model's efforts are its supported
+    thinking levels, verbatim strings.
     """
     entries: list[tuple[str, tuple[str, ...]]] = []
     for path in sorted(data_dir.glob("*.json")):
         provider_id = path.stem
-        for models_by_id in read_json_dict(path).values():
-            if not isinstance(models_by_id, dict):
+        for models_by_key in read_json_dict(path).values():
+            if not isinstance(models_by_key, dict):
                 continue
-            for model_id, model in models_by_id.items():
-                if isinstance(model, dict):
+            for model in models_by_key.values():
+                if not isinstance(model, dict) or not _is_chat_model(model):
+                    continue
+                model_id = model.get("id")
+                if isinstance(model_id, str):
                     entries.append((f"{provider_id}/{model_id}", _supported_thinking_levels(model)))
     return HarnessCatalog(
         options=to_options(tuple(entries)),
