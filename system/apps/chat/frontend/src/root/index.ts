@@ -667,7 +667,7 @@ function onceListedAndAccountsLoaded(accountsLoaded: Promise<void>, take: () => 
 
 function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
   const shell = connectToShell({
-    capabilities: { navigation: true, closeChord: false },
+    capabilities: { navigation: true, closeChord: false, reconnects: true },
     onTheme: (theme, revision, isPreview, workspaceColor) =>
       void wearThemeFromMessage({ theme, revision, isPreview, workspaceColor }),
     onHandshake: (received) => {

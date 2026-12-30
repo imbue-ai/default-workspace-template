@@ -1,0 +1,1 @@
+Coming back to the workspace on a phone no longer reloads the page you were on a few seconds later, when that page reconnects by itself, as the chat does. Other apps are still reloaded, so they never show old data.

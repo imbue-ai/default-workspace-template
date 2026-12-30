@@ -349,6 +349,14 @@ describe("ShellSocket", () => {
     expect(StubWebSocket.instances).toHaveLength(1);
   });
 
+  it("reopens at once a socket whose loss is reported just after the revival, as a phone does", () => {
+    current().open();
+    socket.reviveNow();
+    current().close();
+    vi.advanceTimersByTime(0);
+    expect(StubWebSocket.instances).toHaveLength(2);
+  });
+
   it("replaces an open socket that does not answer in time, as one the network dropped would", () => {
     current().open();
     const silent = current();

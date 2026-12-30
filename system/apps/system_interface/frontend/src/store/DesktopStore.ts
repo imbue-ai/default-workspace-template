@@ -534,6 +534,8 @@ export interface PageDriver {
   requestClose(windowId: string): void;
   /** Whether the window's page declared it owns the close chord (``closeChord: true``). */
   ownsCloseChord(windowId: string): boolean;
+  /** Whether the window's page declared it opens its own connections again (``reconnects: true``). */
+  reconnectsItself(windowId: string): boolean;
   /** Send every page that has loaded its handshake again, for a change it carries. */
   greetAll(): void;
   /** The shell is showing a page by itself, in a window of one of ``apps``; ``shown`` settles with the windows that
@@ -880,7 +882,7 @@ export class DesktopStore {
   /** A window an agent op showed this phone before the desktops update that brings it landed. */
   private pendingPhoneShowId: string | null = null;
   /** Whether the page was out of sight since the socket last connected: a reconnect then reloads the phone's page,
-   *  whose own connection most likely went down with the shell's. */
+   *  whose own connection most likely went down with the shell's, unless the page reconnects itself. */
   private isHiddenSinceConnect = false;
   /** Why nothing has answered the startup read of the desktops and apps, shown in the backdrop until a read does. */
   private bootFailure: Failure | null = null;
@@ -2219,12 +2221,17 @@ export class DesktopStore {
       // Before a startup read has answered there is nothing to resynchronise: that read lands the window.
       if (!this.isBooted) return;
       void this.resyncAfterReconnect();
-      const shown = shownWindowOf(this.state);
-      if (wasHidden && this.isPhoneLayout() && shown !== null) this.pageDriver?.reload(shown.id);
+      if (wasHidden && this.isPhoneLayout()) this.reloadShownPageUnlessItReconnects();
       return;
     }
     this.hasSocketConnected = true;
     this.reportMove("");
+  }
+
+  private reloadShownPageUnlessItReconnects(): void {
+    const shown = shownWindowOf(this.state);
+    if (shown === null || this.pageDriver === null) return;
+    if (!this.pageDriver.reconnectsItself(shown.id)) this.pageDriver.reload(shown.id);
   }
 
   /** The client record is the shell's word after a reconnect: another window of this client may have switched

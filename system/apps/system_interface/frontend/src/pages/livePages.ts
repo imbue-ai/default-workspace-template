@@ -228,6 +228,8 @@ interface LivePage {
   isNavigationCapable: boolean;
   /** Whether the page owns the close chord: it gets ``shell:close-request`` and its window stays open. */
   isCloseChordCapable: boolean;
+  /** Whether the page opens its own connections again when it comes back into sight, and needs no reload for it. */
+  isReconnectCapable: boolean;
   /** Whether the page has sent ``shell:capabilities`` since its load: it binds the contract and reports its own
    *  input, so focus landing in it says nothing more (the app-usage-signals spec, section 6.4). */
   hasCapabilities: boolean;
@@ -711,6 +713,10 @@ export class LivePagesLayer implements PageDriver {
 
   ownsCloseChord(windowId: string): boolean {
     return this.pages.get(windowId)?.isCloseChordCapable === true;
+  }
+
+  reconnectsItself(windowId: string): boolean {
+    return this.pages.get(windowId)?.isReconnectCapable === true;
   }
 
   /** Put one shown page over its window's content box as it is now, leaving its stacking and
@@ -1243,6 +1249,7 @@ export class LivePagesLayer implements PageDriver {
       pendingReport: null,
       isNavigationCapable: false,
       isCloseChordCapable: false,
+      isReconnectCapable: false,
       hasCapabilities: false,
       lastFocusReportedAt: 0,
       lastFocusPromptTick: null,
@@ -1262,6 +1269,7 @@ export class LivePagesLayer implements PageDriver {
     frame.addEventListener("load", () => {
       page.isNavigationCapable = false;
       page.isCloseChordCapable = false;
+      page.isReconnectCapable = false;
       page.hasCapabilities = false;
       page.lastSentVisibility = null;
       // Before the greeting, which a page answers by saying again what still holds.
@@ -1449,6 +1457,7 @@ export class LivePagesLayer implements PageDriver {
     if (page === undefined) return;
     page.isNavigationCapable = payload.navigation === true;
     page.isCloseChordCapable = payload.closeChord === true;
+    page.isReconnectCapable = payload.reconnects === true;
     page.hasCapabilities = true;
     this.greet(page);
     // A page that loads the contract after its own load (a dynamic ``import()``) missed the visibility the load told

@@ -2416,6 +2416,16 @@ describe("the contract", () => {
     expect(api.calls).toContain("closeWindow:home:win-1");
   });
 
+  it("knows a page that reconnects itself, and forgets that on its next load", () => {
+    load("win-1");
+    expect(layer.reconnectsItself("win-1")).toBe(false);
+    messageFromPage("win-1", { type: SHELL_CAPABILITIES, navigation: false, closeChord: false, reconnects: true });
+    expect(layer.reconnectsItself("win-1")).toBe(true);
+
+    load("win-1");
+    expect(layer.reconnectsItself("win-1")).toBe(false);
+  });
+
   it("only tells a page that owns the close chord, and forgets that on its next load", async () => {
     const spy = spyOnFrame("win-1");
     load("win-1");

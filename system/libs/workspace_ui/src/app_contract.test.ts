@@ -250,7 +250,7 @@ describe("connectToShell", () => {
     const parent = framed();
     connection = connectToShell({});
     expect(parent.postMessage.mock.calls).toEqual([
-      [{ type: SHELL_CAPABILITIES, navigation: false, closeChord: false }, "*"],
+      [{ type: SHELL_CAPABILITIES, navigation: false, closeChord: false, reconnects: false }, "*"],
     ]);
 
     connection.disconnect();
@@ -259,7 +259,7 @@ describe("connectToShell", () => {
       capabilities: { navigation: true, closeChord: false },
     });
     expect(parent.postMessage.mock.calls[1]).toEqual([
-      { type: SHELL_CAPABILITIES, navigation: true, closeChord: false },
+      { type: SHELL_CAPABILITIES, navigation: true, closeChord: false, reconnects: false },
       "*",
     ]);
     navigating.disconnect();
@@ -269,10 +269,17 @@ describe("connectToShell", () => {
       capabilities: { navigation: false, closeChord: true },
     });
     expect(parent.postMessage.mock.calls[2]).toEqual([
-      { type: SHELL_CAPABILITIES, navigation: false, closeChord: true },
+      { type: SHELL_CAPABILITIES, navigation: false, closeChord: true, reconnects: false },
       "*",
     ]);
     closing.disconnect();
+
+    const reconnecting = connectToShell({ capabilities: { navigation: false, closeChord: false, reconnects: true } });
+    expect(parent.postMessage.mock.calls[3]).toEqual([
+      { type: SHELL_CAPABILITIES, navigation: false, closeChord: false, reconnects: true },
+      "*",
+    ]);
+    reconnecting.disconnect();
   });
 
   it("refuses a navigate handler without the capability, and the capability without a handler", () => {
@@ -844,7 +851,7 @@ describe("a framed page's link clicks", () => {
     live.disconnect();
     click('<a href="http://localhost:5173/">local</a>');
     expect(parent.postMessage.mock.calls).toEqual([
-      [{ type: SHELL_CAPABILITIES, navigation: false, closeChord: false }, "*"],
+      [{ type: SHELL_CAPABILITIES, navigation: false, closeChord: false, reconnects: false }, "*"],
     ]);
     expect(opened).not.toHaveBeenCalled();
     expect(cancelled).toEqual([false, false, false]);

@@ -210,7 +210,7 @@ export class ShellSocket implements DesktopSocket {
 
   reviveNow(): void {
     if (this.handlers === null) return;
-    this.reconnectBackoff.reset();
+    this.reconnectBackoff.resume();
     const ws = this.ws;
     if (ws !== null && ws.readyState === WebSocket.OPEN) {
       this.checkLive(ws);
