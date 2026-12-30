@@ -29,6 +29,7 @@ import {
   isRetryArmed,
   renderProviderErrorCard,
 } from "./provider-error-card";
+import { isCompactOnItsWay } from "./failed-turn-remedies";
 import {
   type FailureFamily,
   hasRepliedSince,
@@ -203,7 +204,9 @@ function errorCardSignature(event: AssistantMessageEvent, chatId: string): strin
     if (event.is_auth_error) return bound;
     const events = getEventsForChat(chatId);
     const replied = hasRepliedSince(events, event) ? "replied" : "-";
-    if (event.api_error_kind === CONTEXT_TOO_LONG_KIND) return `${bound}|${replied}|${canChatCompact(chatId)}`;
+    if (event.api_error_kind === CONTEXT_TOO_LONG_KIND) {
+      return `${bound}|${replied}|${canChatCompact(chatId)}|${isCompactOnItsWay(chatId) ? "compacting" : "-"}`;
+    }
     if (event.api_error_kind !== USAGE_LIMIT_KIND) return `${bound}|${replied}`;
     const offered = messagesToSendAgain(events, event, isUsageLimitFailure);
     return [

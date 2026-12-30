@@ -32,6 +32,8 @@ export interface ComposerNoticeRemedies {
   readonly request: AgentFixRequest;
   /** Offer no agent: the ask would go through what failed. */
   readonly isAgentWithheld: boolean;
+  /** What carries the ask, where that is not the page's shell (a chat that is already running). */
+  readonly asker?: ComposerNoticeAttrs["connection"];
 }
 
 export interface ComposerNoticeAttrs {
@@ -95,7 +97,7 @@ export const ComposerNotice: m.Component<ComposerNoticeAttrs> = {
           remedies === null
             ? null
             : m(FailureRemedies, {
-                connection,
+                connection: remedies.asker ?? connection,
                 failure: remedies.failure,
                 request: remedies.request,
                 isAgentWithheld: remedies.isAgentWithheld,
