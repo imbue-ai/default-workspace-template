@@ -12,6 +12,7 @@ import type { Failure } from "@imbue/workspace-ui/src/models/failure";
 import { describeRequestFailure, isUnansweredRequest } from "@imbue/workspace-ui/src/models/request-error";
 import { ensureParticipantsKnowAuthors } from "./Participants";
 import { framingChatRoot } from "../embedApi";
+import { FILL_CHUNK_LIMIT } from "./transcriptScroll/fillPlanner";
 
 export interface SubagentMetadata {
   agent_type: string;
@@ -584,6 +585,25 @@ class TranscriptStore {
     });
   }
 
+  /**
+   * Take a newer page that continues the held window: it lands over the window's end, whose events it replaces (one
+   * may have been updated since it was read). What the window holds before the page stays, so a reader up there keeps
+   * their place. False, changing nothing, when the page does not start at the event the window holds there.
+   */
+  continueWith(page: TranscriptEvent[], offset: number, total: number): boolean {
+    const keptCount = offset - this.#firstOffset;
+    if (page.length === 0 || keptCount < 0 || keptCount >= this.#events.length) {
+      return false;
+    }
+    // The window can hold fewer events than its indexes span (one the stream never delivered), and the transcript
+    // can be another by now, so the index alone does not decide.
+    if (this.#events[keptCount].event_id !== page[0].event_id) {
+      return false;
+    }
+    this.reset([...this.#events.slice(0, keptCount), ...page], this.#firstOffset, total);
+    return true;
+  }
+
   /** An older page came back empty: the window already starts at the beginning. */
   markReachedStart(total?: number): void {
     this.#commit(() => {
@@ -927,11 +947,48 @@ export function noteHistoryMissing(chatId: string, result: EventsResponse): void
   }
 }
 
-function placeWindow(chatId: string, result: EventsResponse): void {
-  const offset = result.offset ?? 0;
-  const total = result.total ?? offset + result.events.length;
+// How far back into the held window a read that bridges a gap starts, so it meets events the window holds, and reads
+// again those updated since.
+const BRIDGE_OVERLAP_COUNT = 50;
+
+/**
+ * Place a snapshot of the newest events, keeping the window the page already holds whenever the snapshot can be
+ * joined to it: a reconnect must not take the transcript out from under someone reading further up. More events than
+ * the snapshot carries may have landed since the window's end, or since a gap just before it (the stream goes on
+ * delivering while a failed snapshot waits to be read again); those are read first. A snapshot that cannot be joined
+ * replaces the window.
+ */
+async function placeSnapshot(chatId: string, attempt: number, snapshot: EventsResponse): Promise<void> {
   const store = storeFor(chatId);
-  store.reset(result.events, offset, total);
+  const { offset, total } = placementOf(snapshot);
+  if (store.continueWith(snapshot.events, offset, total)) {
+    return;
+  }
+  if (store.eventCount > 0 && offset > store.firstOffset) {
+    const heldEnd = store.firstOffset + store.eventCount;
+    const bridgeOffset = Math.max(store.firstOffset, heldEnd - BRIDGE_OVERLAP_COUNT);
+    const bridge = await requestEventsAtOffset(chatId, bridgeOffset, FILL_CHUNK_LIMIT);
+    const placement = placementOf(bridge);
+    // A newer load speaks for the window by now.
+    if (!isNewestLoadAttempt(chatId, attempt)) {
+      return;
+    }
+    if (store.continueWith(bridge.events, placement.offset, placement.total)) {
+      return;
+    }
+  }
+  placeWindow(chatId, snapshot);
+}
+
+/** Where a page of events sits in the whole transcript, and how long that is. */
+function placementOf(result: EventsResponse): { offset: number; total: number } {
+  const offset = result.offset ?? 0;
+  return { offset, total: result.total ?? offset + result.events.length };
+}
+
+function placeWindow(chatId: string, result: EventsResponse): void {
+  const { offset, total } = placementOf(result);
+  storeFor(chatId).reset(result.events, offset, total);
 }
 
 export function fetchEvents(chatId: string): Promise<TranscriptEvent[]> {
@@ -1000,15 +1057,18 @@ async function loadSnapshot(chatId: string): Promise<TranscriptEvent[]> {
     const result = await readTailSnapshot(chatId);
     // Fenced for the same reason the outcome writes below are, and it matters
     // more here: a superseded attempt can still *succeed*, just late, and
-    // `placeWindow` replaces the window wholesale. Letting an older snapshot land
+    // `placeSnapshot` can replace the window wholesale. Letting an older snapshot land
     // on top of a newer one reverts the transcript and drops whatever the stream
-    // appended in between, with no way back -- placeWindow also resets
+    // appended in between, with no way back -- a replaced window also resets
     // firstOffset and hasMoreAfter, so neither backfill nor forward paging can
     // reach the lost events again.
     if (!isNewestLoadAttempt(chatId, attempt)) {
       return result.events;
     }
-    placeWindow(chatId, result);
+    await placeSnapshot(chatId, attempt, result);
+    if (!isNewestLoadAttempt(chatId, attempt)) {
+      return result.events;
+    }
     noteHistoryMissing(chatId, result);
     loadStateByChat.set(chatId, IDLE_LOAD_STATE);
     loadedChatIds.add(chatId);
@@ -1031,16 +1091,21 @@ async function loadSnapshot(chatId: string): Promise<TranscriptEvent[]> {
   }
 }
 
+/** A page of the chat's events starting at a global offset; nothing is applied. */
+function requestEventsAtOffset(chatId: string, offset: number, limit: number): Promise<EventsResponse> {
+  return m.request<EventsResponse>({
+    method: "GET",
+    url: apiUrl("/api/chats/:chatId/events"),
+    params: { chatId, offset: String(Math.max(0, offset)), limit: String(limit) },
+    config: applyEventsRequestTimeout,
+  });
+}
+
 /** Jump the window to an arbitrary global offset in one request (e.g. a scrollbar
  *  drag far from the loaded window), replacing the held events. */
 export async function fetchWindowAtOffset(chatId: string, offset: number, limit: number): Promise<void> {
   try {
-    const result = await m.request<EventsResponse>({
-      method: "GET",
-      url: apiUrl("/api/chats/:chatId/events"),
-      params: { chatId, offset: String(Math.max(0, offset)), limit: String(limit) },
-      config: applyEventsRequestTimeout,
-    });
+    const result = await requestEventsAtOffset(chatId, offset, limit);
     placeWindow(chatId, result);
     noteHistoryMissing(chatId, result);
   } catch (error) {
