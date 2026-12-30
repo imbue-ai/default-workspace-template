@@ -19,6 +19,7 @@ import {
   type TranscriptEvent,
 } from "./Response";
 import { shownReplyDraft } from "./ReplyDrafts";
+import { FakeEventSource } from "./eventSourceFixture";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -31,20 +32,6 @@ function deferred<T>(): Deferred<T> {
     resolve = res;
   });
   return { promise, resolve };
-}
-
-class FakeEventSource {
-  static instances: FakeEventSource[] = [];
-  onmessage: ((event: { data: string }) => void) | null = null;
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  closed = false;
-  constructor(public url: string) {
-    FakeEventSource.instances.push(this);
-  }
-  close(): void {
-    this.closed = true;
-  }
 }
 
 function makeEvent(id: string, content: string): TranscriptEvent {

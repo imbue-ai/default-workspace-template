@@ -1,0 +1,1 @@
+A chat reconnects at once when you come back to it on a phone, and replaces a connection that has gone silent, such as after switching from wifi to cellular. The view of a subagent's conversation reconnects too, which it never did before.

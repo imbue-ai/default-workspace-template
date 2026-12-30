@@ -3,7 +3,7 @@
  * Connects to the backend's SSE stream and appends new events.
  *
  * Streams are keyed by chatId so multiple chat panels can subscribe
- * independently; each chat gets its own EventSource.
+ * independently; each chat gets its own stream.
  */
 
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
@@ -22,11 +22,10 @@ import {
 } from "./Response";
 import { parseJsonMessage } from "@imbue/workspace-ui/src/models/ws-json";
 import { addChatActivityListener, addChatsUpdatedListener } from "./Chats";
+import { LiveStream } from "./LiveStream";
 import { applyReplyDraftFrame, clearReplyDraft, isReplyDraftFrame } from "./ReplyDrafts";
 
-const activeStreams = new Map<string, EventSource>();
-// The streams the server has registered (their `open` fired): from then on it delivers every new event.
-const openStreams = new Set<EventSource>();
+const activeStreams = new Map<string, LiveStream>();
 // Set so an error-triggered reconnect timeout can tell an intentional close
 // from a transient error.
 const explicitlyDisconnectedChats = new Set<string>();
@@ -71,47 +70,40 @@ export function connectToStream(chatId: string): void {
   explicitlyDisconnectedChats.delete(chatId);
 
   console.info(`[si-sse] opening stream for chat ${chatId}`);
-  const eventSource = new EventSource(apiUrl(`/api/chats/${encodeURIComponent(chatId)}/stream`));
-  activeStreams.set(chatId, eventSource);
-
-  eventSource.onopen = () => {
-    console.info(`[si-sse] stream open for chat ${chatId}`);
-    // A successful (re)connection resets this agent's backoff.
-    getBackoff(chatId).reset();
-    openStreams.add(eventSource);
-    if (inFlightSnapshotBuffersByChat.has(chatId)) return;
-    void catchUpLiveTail(chatId);
-  };
-
-  eventSource.onmessage = (messageEvent: MessageEvent) => {
-    const raw = parseJsonMessage<{ type?: string }>(messageEvent.data);
-    if (raw === null) {
-      return;
-    }
-    // A draft is not a transcript event: it is held beside the transcript, never in it.
-    if (isReplyDraftFrame(raw)) {
-      applyReplyDraftFrame(chatId, raw);
-      return;
-    }
-    const event = raw as TranscriptEvent;
-    const pending = inFlightSnapshotBuffersByChat.get(chatId);
-    if (pending !== undefined) {
-      pending.push(event);
-    } else {
-      appendEvents(chatId, [event]);
-    }
-  };
-
-  eventSource.onerror = () => {
-    openStreams.delete(eventSource);
-    if (activeStreams.get(chatId) === eventSource) {
-      eventSource.close();
+  const stream = new LiveStream(apiUrl(`/api/chats/${encodeURIComponent(chatId)}/stream`), {
+    onOpen: () => {
+      console.info(`[si-sse] stream open for chat ${chatId}`);
+      // A successful (re)connection resets this agent's backoff.
+      getBackoff(chatId).reset();
+      if (inFlightSnapshotBuffersByChat.has(chatId)) return;
+      void catchUpLiveTail(chatId);
+    },
+    onMessage: (data) => {
+      const raw = parseJsonMessage<{ type?: string }>(data);
+      if (raw === null) {
+        return;
+      }
+      // A draft is not a transcript event: it is held beside the transcript, never in it.
+      if (isReplyDraftFrame(raw)) {
+        applyReplyDraftFrame(chatId, raw);
+        return;
+      }
+      const event = raw as TranscriptEvent;
+      const pending = inFlightSnapshotBuffersByChat.get(chatId);
+      if (pending !== undefined) {
+        pending.push(event);
+      } else {
+        appendEvents(chatId, [event]);
+      }
+    },
+    onLost: () => {
       activeStreams.delete(chatId);
       clearReplyDraft(chatId);
-      console.warn(`[si-sse] stream error for chat ${chatId}`);
+      console.warn(`[si-sse] stream lost for chat ${chatId}`);
       scheduleReconnectWithSnapshot(chatId);
-    }
-  };
+    },
+  });
+  activeStreams.set(chatId, stream);
 }
 
 /**
@@ -130,14 +122,37 @@ function scheduleReconnectWithSnapshot(chatId: string): void {
   console.info(`[si-sse] scheduling reconnect for chat ${chatId} in ${delayMs}ms`);
   pendingReconnectTimersByChat.set(
     chatId,
-    setTimeout(() => {
-      pendingReconnectTimersByChat.delete(chatId);
-      const wasExplicitlyDisconnected = explicitlyDisconnectedChats.delete(chatId);
-      if (!wasExplicitlyDisconnected) {
-        void reconnectWithSnapshot(chatId);
-      }
-    }, delayMs),
+    setTimeout(() => runPendingReconnect(chatId), delayMs),
   );
+}
+
+function runPendingReconnect(chatId: string): void {
+  clearTimeout(pendingReconnectTimersByChat.get(chatId));
+  pendingReconnectTimersByChat.delete(chatId);
+  const wasExplicitlyDisconnected = explicitlyDisconnectedChats.delete(chatId);
+  if (!wasExplicitlyDisconnected) {
+    void reconnectWithSnapshot(chatId);
+  }
+}
+
+/**
+ * The page is back in sight. A phone closes a page's connections while it is away, so a stream that is overdue is
+ * given up, a reconnect that was waiting its turn happens now, and the streams that held are asked for what they
+ * may have missed.
+ */
+function resumeStreams(): void {
+  for (const chatId of [...activeStreams.keys(), ...pendingReconnectTimersByChat.keys()]) {
+    getBackoff(chatId).resume();
+  }
+  for (const stream of [...activeStreams.values()]) {
+    stream.checkSilence();
+  }
+  for (const chatId of [...activeStreams.keys()]) {
+    void catchUpLiveTail(chatId);
+  }
+  for (const chatId of [...pendingReconnectTimersByChat.keys()]) {
+    runPendingReconnect(chatId);
+  }
 }
 
 /**
@@ -174,8 +189,7 @@ export async function loadSnapshotWithStream(chatId: string): Promise<void> {
 }
 
 function isStreamOpen(chatId: string): boolean {
-  const eventSource = activeStreams.get(chatId);
-  return eventSource !== undefined && openStreams.has(eventSource);
+  return activeStreams.get(chatId)?.isOpen === true;
 }
 
 async function reconnectWithSnapshot(chatId: string): Promise<void> {
@@ -206,12 +220,8 @@ export function disconnectFromStream(chatId: string): void {
   // Drop the backoff so a later fresh connectToStream starts from the base
   // delay rather than inheriting a stale grown delay.
   backoffByChat.delete(chatId);
-  const eventSource = activeStreams.get(chatId);
-  if (eventSource !== undefined) {
-    eventSource.close();
-    openStreams.delete(eventSource);
-    activeStreams.delete(chatId);
-  }
+  activeStreams.get(chatId)?.close();
+  activeStreams.delete(chatId);
   clearReplyDraft(chatId);
 }
 
@@ -298,11 +308,7 @@ function installCatchUpTriggers(): void {
   });
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") {
-        for (const chatId of activeStreams.keys()) {
-          void catchUpLiveTail(chatId);
-        }
-      }
+      if (document.visibilityState === "visible") resumeStreams();
     });
   }
 }

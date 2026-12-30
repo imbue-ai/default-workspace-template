@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { computeBackoffDelay, ReconnectBackoff, RECONNECT_BASE_MS, RECONNECT_CAP_MS } from "./backoff";
+import { describe, expect, it, vi } from "vitest";
+import {
+  computeBackoffDelay,
+  ReconnectBackoff,
+  RECONNECT_BASE_MS,
+  RECONNECT_CAP_MS,
+  RESUME_WINDOW_MS,
+} from "./backoff";
 
 describe("computeBackoffDelay", () => {
   it("grows exponentially and caps, with no jitter at random=0.5", () => {
@@ -28,5 +34,27 @@ describe("ReconnectBackoff", () => {
     expect(backoff.nextDelay()).toBe(RECONNECT_BASE_MS * 4);
     backoff.reset();
     expect(backoff.nextDelay()).toBe(RECONNECT_BASE_MS);
+  });
+
+  it("lets one retry go at once after a resume, then backs off from the base", () => {
+    const backoff = new ReconnectBackoff(() => 0.5);
+    backoff.nextDelay();
+    backoff.nextDelay();
+    backoff.resume();
+    expect(backoff.nextDelay()).toBe(0);
+    expect(backoff.nextDelay()).toBe(RECONNECT_BASE_MS);
+    expect(backoff.nextDelay()).toBe(RECONNECT_BASE_MS * 2);
+  });
+
+  it("backs off as ever from a loss long after a resume, whose connection held", () => {
+    vi.useFakeTimers();
+    try {
+      const backoff = new ReconnectBackoff(() => 0.5);
+      backoff.resume();
+      vi.advanceTimersByTime(RESUME_WINDOW_MS);
+      expect(backoff.nextDelay()).toBe(RECONNECT_BASE_MS);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -361,7 +361,18 @@ follows it on `GET /api/chats/<chat-id>/stream`, which carries each new event
 once and buffers nothing, so the route stays the source of truth: when the
 chat's turn ends, and when the page is shown again, the page asks the route
 what follows its last event, appends what the stream did not deliver, and
-reloads the transcript when an event is missing further up. The stream also
+reloads the transcript when an event is missing further up. A reload joins
+the messages the page already holds wherever the two meet, so the reader
+keeps their place.
+
+A phone closes a page's connections while it is away, and a network change
+can leave one that reads as open and carries nothing. So the stream speaks as
+soon as it opens and sends a `keepalive` event whenever it has said nothing
+for 8 seconds, and the page (`LiveStream.ts`) replaces one that goes silent
+for longer. When the page is shown again it reconnects whatever was lost at
+once, and pings the chat list's socket, replacing it when no `pong` comes.
+
+The stream also
 carries `assistant_draft` frames (`reply_drafts.py`): Claude writes a reply to
 its session file only once the text block is finished, so while a page
 streams a chat and reports it shown and focused (its presence, below), and a

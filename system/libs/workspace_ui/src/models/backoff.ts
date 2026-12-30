@@ -9,6 +9,9 @@
 
 export const RECONNECT_BASE_MS = 1000;
 export const RECONNECT_CAP_MS = 30000;
+/** How long after a ``resume`` a loss still counts as the time away's. A later one is the server's or the network's,
+ *  and backs off as ever. */
+export const RESUME_WINDOW_MS = 10_000;
 const JITTER_RATIO = 0.2;
 
 /**
@@ -30,10 +33,14 @@ export function computeBackoffDelay(attempt: number, random: () => number = Math
  */
 export class ReconnectBackoff {
   private attempt = 0;
+  private immediateUntil = 0;
 
   constructor(private readonly random: () => number = Math.random) {}
 
   nextDelay(): number {
+    const isImmediate = Date.now() < this.immediateUntil;
+    this.immediateUntil = 0;
+    if (isImmediate) return 0;
     const delay = computeBackoffDelay(this.attempt, this.random);
     this.attempt += 1;
     return delay;
@@ -41,5 +48,14 @@ export class ReconnectBackoff {
 
   reset(): void {
     this.attempt = 0;
+    this.immediateUntil = 0;
+  }
+
+  /** Start over, and let the next retry go at once if it comes soon. For a page back in sight: a phone closes a
+   *  page's connections while it is away and reports the loss just after the return, which says nothing about the
+   *  server. */
+  resume(): void {
+    this.attempt = 0;
+    this.immediateUntil = Date.now() + RESUME_WINDOW_MS;
   }
 }

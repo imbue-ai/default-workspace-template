@@ -8,6 +8,8 @@ import { getShellConnection } from "../shellConnection";
 import { plainFailureLinesOf, shownFailureOfLines } from "./failure-lines";
 import type { FailureLines } from "./failure-lines";
 import { parseJsonMessage } from "@imbue/workspace-ui/src/models/ws-json";
+import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
+import { LiveStream } from "../models/LiveStream";
 import {
   buildConversationRows,
   isSubagentRunning,
@@ -38,6 +40,17 @@ function subagentRoute(chatId: string, agentId: string, sessionId: string, leaf:
   return `/api/chats/${parts.map(encodeURIComponent).join("/")}`;
 }
 
+function requestSubagentEvents(
+  chatId: string,
+  agentId: string,
+  subagentSessionId: string,
+): Promise<SubagentEventsResponse> {
+  return m.request<SubagentEventsResponse>({
+    method: "GET",
+    url: apiUrl(subagentRoute(chatId, agentId, subagentSessionId, "events")),
+  });
+}
+
 export function SubagentView(): m.Component<SubagentViewAttrs> {
   let events: TranscriptEvent[] = [];
   // Persistent dedup set so each live SSE delta is O(1), not an O(n) rebuild.
@@ -47,7 +60,11 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
   let loadingError: FailureLines | null = null;
   // The chat or its agent is gone, so there is nothing to load again.
   let isGone = false;
-  let eventSource: EventSource | null = null;
+  let stream: LiveStream | null = null;
+  const reconnectBackoff = new ReconnectBackoff();
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let resumeWhenVisible: (() => void) | null = null;
+  let isRemoved = false;
 
   // Memoized rows. buildConversationRows walks the whole subagent transcript, so
   // it is recomputed only when the event set or idleness changes -- not on every
@@ -92,10 +109,7 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
     isGone = false;
 
     try {
-      const result = await m.request<SubagentEventsResponse>({
-        method: "GET",
-        url: apiUrl(subagentRoute(chatId, agentId, subagentSessionId, "events")),
-      });
+      const result = await requestSubagentEvents(chatId, agentId, subagentSessionId);
       events = [];
       eventIds.clear();
       addEvents(result.events);
@@ -112,37 +126,74 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
     }
   }
 
-  function connectToStream(chatId: string, agentId: string, subagentSessionId: string): void {
-    if (eventSource !== null) {
+  function connectToStream(attrs: SubagentViewAttrs, isReconnect: boolean): void {
+    if (stream !== null) {
       return;
     }
 
-    const url = apiUrl(subagentRoute(chatId, agentId, subagentSessionId, "stream"));
-    eventSource = new EventSource(url);
+    const url = apiUrl(subagentRoute(attrs.chatId, attrs.agentId, attrs.subagentSessionId, "stream"));
+    stream = new LiveStream(url, {
+      onOpen: () => {
+        if (isReconnect) void catchUp(attrs);
+      },
+      onMessage: (data) => {
+        const event = parseJsonMessage<TranscriptEvent>(data);
+        if (event === null) {
+          return;
+        }
+        if (addEvents([event])) {
+          m.redraw();
+        }
+      },
+      onLost: () => {
+        stream = null;
+        scheduleReconnect(attrs);
+      },
+    });
+  }
 
-    eventSource.onmessage = (messageEvent: MessageEvent) => {
-      const event = parseJsonMessage<TranscriptEvent>(messageEvent.data);
-      if (event === null) {
-        return;
-      }
-      if (addEvents([event])) {
-        m.redraw();
-      }
-    };
+  /** Read what the stream missed while it was down, placed before anything it has delivered since. */
+  async function catchUp(attrs: SubagentViewAttrs): Promise<void> {
+    const caughtUpStream = stream;
+    try {
+      const { chatId, agentId, subagentSessionId } = attrs;
+      const result = await requestSubagentEvents(chatId, agentId, subagentSessionId);
+      const readIds = new Set(result.events.map((event) => event.event_id));
+      const deliveredSince = events.filter((event) => !readIds.has(event.event_id));
+      events = [];
+      eventIds.clear();
+      addEvents([...result.events, ...deliveredSince]);
+      reconnectBackoff.reset();
+      m.redraw();
+    } catch (error) {
+      console.warn(`[si-sse] catch-up read failed for side conversation ${attrs.subagentSessionId}`, error);
+      // The stream was lost meanwhile, or the view closed.
+      if (stream === null || stream !== caughtUpStream) return;
+      stream.close();
+      stream = null;
+      scheduleReconnect(attrs);
+    }
+  }
 
-    eventSource.onerror = () => {
-      if (eventSource !== null) {
-        eventSource.close();
-        eventSource = null;
-      }
-    };
+  function scheduleReconnect(attrs: SubagentViewAttrs): void {
+    if (reconnectTimer !== null) return;
+    reconnectTimer = setTimeout(() => reconnectNow(attrs), reconnectBackoff.nextDelay());
+  }
+
+  function reconnectNow(attrs: SubagentViewAttrs): void {
+    cancelReconnect();
+    connectToStream(attrs, true);
+  }
+
+  function cancelReconnect(): void {
+    if (reconnectTimer !== null) clearTimeout(reconnectTimer);
+    reconnectTimer = null;
   }
 
   function disconnectFromStream(): void {
-    if (eventSource !== null) {
-      eventSource.close();
-      eventSource = null;
-    }
+    cancelReconnect();
+    stream?.close();
+    stream = null;
   }
 
   function renderWindowedList(chatId: string): m.Vnode {
@@ -176,9 +227,10 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
     ]);
   }
 
-  function load({ chatId, agentId, subagentSessionId }: SubagentViewAttrs): void {
+  function load(attrs: SubagentViewAttrs): void {
+    const { chatId, agentId, subagentSessionId } = attrs;
     void fetchSubagentEvents(chatId, agentId, subagentSessionId).then(() => {
-      if (loadingError === null) connectToStream(chatId, agentId, subagentSessionId);
+      if (loadingError === null && !isRemoved) connectToStream(attrs, false);
       m.redraw();
     });
   }
@@ -205,9 +257,19 @@ export function SubagentView(): m.Component<SubagentViewAttrs> {
     oninit(vnode) {
       engine.setChat(null);
       load(vnode.attrs);
+      // A phone closes a page's connections while it is away.
+      resumeWhenVisible = () => {
+        if (document.visibilityState !== "visible") return;
+        reconnectBackoff.resume();
+        stream?.checkSilence();
+        if (reconnectTimer !== null) reconnectNow(vnode.attrs);
+      };
+      document.addEventListener("visibilitychange", resumeWhenVisible);
     },
 
     onremove() {
+      isRemoved = true;
+      if (resumeWhenVisible !== null) document.removeEventListener("visibilitychange", resumeWhenVisible);
       disconnectFromStream();
       engine.detach();
     },

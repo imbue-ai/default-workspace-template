@@ -10,6 +10,7 @@ import { apiUrl, wsUrl } from "@imbue/workspace-ui/src/base-path";
 import { getChatKind, getTerminalOriginLabel } from "../document-meta";
 import { deriveAppOrigin } from "@imbue/workspace-ui/src/origin";
 import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
+import { SilenceDeadline } from "./silenceDeadline";
 import type { ModelChoice, ModelIdentity } from "./ModelSettings";
 import type { CompactionCause, UserMessageEvent } from "./Response";
 import { parseJsonMessage } from "@imbue/workspace-ui/src/models/ws-json";
@@ -284,6 +285,8 @@ type WsEvent =
       held_sends?: HeldSend[];
     }
   | { type: "accounts_updated" }
+  // The answer to a ``ping``.
+  | { type: "pong" }
   | { type: "settings_updated" }
   | { type: "suggestions_updated"; chat_id: string }
   | { type: "held_send_failed"; chat_id: string; message_id: string; detail: string; kind: string };
@@ -362,15 +365,54 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let connected = false;
 
 const reconnectBackoff = new ReconnectBackoff();
+/** How long a socket has to open: one started as a phone changes networks can hang for minutes. */
+const SOCKET_OPEN_DEADLINE_MS = 10_000;
+/** How long the open socket has to answer a page back in sight; the server reads its pings about once a second. */
+const PONG_DEADLINE_MS = 4000;
+const socketDeadline = new SilenceDeadline(() => {
+  console.warn("[chat-ws] no answer from the socket: replacing it");
+  dropSocket();
+  connect();
+});
+
+/** Let go of the socket without waiting for its close, which a dead connection can take minutes to report. */
+function dropSocket(): void {
+  socketDeadline.clear();
+  if (ws === null) return;
+  ws.onopen = null;
+  ws.onmessage = null;
+  ws.onclose = null;
+  ws.onerror = null;
+  ws.close();
+  ws = null;
+  connected = false;
+}
+
+/** The page is back in sight, and a phone closes a page's connections while it is away: make the socket live now,
+ *  reopening one that is not open and asking an open one to answer, since a dead one can still read as open. */
+function reviveSocket(): void {
+  reconnectBackoff.resume();
+  if (ws !== null && connected) {
+    ws.send(JSON.stringify({ type: "ping" }));
+    socketDeadline.expectWithin(PONG_DEADLINE_MS);
+    return;
+  }
+  if (reconnectTimer !== null) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  dropSocket();
+  connect();
+}
 
 function connect(): void {
   if (ws !== null) return;
   const url = wsUrl("/api/ws");
   console.info(`[chat-ws] connecting to ${url}`);
   ws = new WebSocket(url);
+  socketDeadline.expectWithin(SOCKET_OPEN_DEADLINE_MS);
 
   ws.onopen = () => {
     connected = true;
+    socketDeadline.clear();
     console.info("[chat-ws] connected");
     reconnectBackoff.reset();
     // A change to the account list, to the settings, or to someone's pending mentions, while the socket was down
@@ -401,6 +443,7 @@ function connect(): void {
     );
     ws = null;
     connected = false;
+    socketDeadline.clear();
     scheduleReconnect();
     m.redraw();
   };
@@ -450,6 +493,10 @@ function handleEvent(event: WsEvent): void {
       break;
     case "mentions_updated":
       notifyMentionsUpdated();
+      break;
+    case "pong":
+      // Only the answer counts: a message that arrived before the page slept can be handed over after the return.
+      socketDeadline.clear();
       break;
     case "held_send_failed":
       for (const listener of heldSendFailedListeners) {
@@ -606,6 +653,9 @@ export function whenChatRegistered(chatId: string): Promise<void> {
 
 export function initChats(): void {
   connect();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") reviveSocket();
+  });
 }
 
 export function isConnected(): boolean {
