@@ -623,9 +623,10 @@ through the contract module (`shell:open`, `shell:focused`, `shell:location`,
 `shell:capabilities`, `shell:start-with-text`, `shell:ask-agent`,
 `shell:report-bug`, ...); a page that reports the path it is showing gets it
 stored on its window and reopens there, one that declared `navigation`
-is sent `shell:navigate` when an agent points its window elsewhere, and one
+is sent `shell:navigate` when an agent points its window elsewhere, one
 that declared `closeChord` keeps its window on the close chord (it is only sent
-`shell:close-request`; the browser closes one of its own tabs that way).
+`shell:close-request`; the browser closes one of its own tabs that way), and
+one that declared `reconnects` is not reloaded when a phone comes back to it.
 
 ### Who is here
 

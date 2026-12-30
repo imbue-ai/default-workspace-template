@@ -1646,6 +1646,7 @@ describe("windows", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: (id) => void requested.push(id),
       ownsCloseChord: () => false,
+      reconnectsItself: () => false,
       greetAll: () => undefined,
       leaveKeyboardWhileShowing: () => undefined,
     });
@@ -1666,6 +1667,7 @@ describe("windows", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: (id) => void requested.push(id),
       ownsCloseChord: () => false,
+      reconnectsItself: () => false,
       greetAll: () => undefined,
       leaveKeyboardWhileShowing: () => undefined,
     });
@@ -1684,6 +1686,7 @@ describe("windows", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: (id) => void requested.push(id),
       ownsCloseChord: (id) => id === "win-1",
+      reconnectsItself: () => false,
       greetAll: () => undefined,
       leaveKeyboardWhileShowing: () => undefined,
     });
@@ -1732,6 +1735,7 @@ describe("windows", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: () => undefined,
       ownsCloseChord: () => false,
+      reconnectsItself: () => false,
       greetAll: () => undefined,
       leaveKeyboardWhileShowing: () => undefined,
     });
@@ -1753,6 +1757,7 @@ describe("windows", () => {
       greetAll: () => undefined,
       requestClose: () => undefined,
       ownsCloseChord: () => false,
+      reconnectsItself: () => false,
       leaveKeyboardWhileShowing: () => undefined,
     });
     socket.deliver().onAppsUpdated([appRecord("docs", { theming: "on" }), appRecord("notes")]);
@@ -3684,6 +3689,7 @@ describe("a page the shell asks for by a message's type", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: () => undefined,
       ownsCloseChord: () => false,
+      reconnectsItself: () => false,
       greetAll: () => undefined,
       leaveKeyboardWhileShowing: (apps, shown) => {
         relayedWhenAsked.push(api.relayedMessages.length);
@@ -5569,6 +5575,7 @@ describe("the phone layout", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: () => undefined,
       ownsCloseChord: () => false,
+      reconnectsItself: () => false,
       greetAll: () => undefined,
       leaveKeyboardWhileShowing: () => undefined,
     });
@@ -5578,6 +5585,31 @@ describe("the phone layout", () => {
     store.onVisibilityChange(false);
     socket.deliver().onConnected();
     expect(reloaded).toEqual(["win-1"]);
+  });
+
+  it("leaves a shown page that reconnects itself alone when the socket comes back", async () => {
+    const store = await phoneStore(["win-1"]);
+    const reloaded: string[] = [];
+    store.setPageDriver({
+      reload: (id) => void reloaded.push(id),
+      reloadApp: () => undefined,
+      resendTheme: () => undefined,
+      broadcastKeybindingsChanged: () => undefined,
+      requestClose: () => undefined,
+      ownsCloseChord: () => false,
+      reconnectsItself: (id) => id === "win-1",
+      greetAll: () => undefined,
+      leaveKeyboardWhileShowing: () => undefined,
+    });
+    socket.deliver().onConnected();
+    store.onVisibilityChange(false);
+    socket.deliver().onConnected();
+    expect(reloaded).toEqual([]);
+
+    store.showOnPhone({ kind: "window", windowId: "win-2" });
+    store.onVisibilityChange(false);
+    socket.deliver().onConnected();
+    expect(reloaded).toEqual(["win-2"]);
   });
 
   it("does not reload the shown page on a later reconnect when the socket held while the page was away", async () => {
@@ -5591,6 +5623,7 @@ describe("the phone layout", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: () => undefined,
       ownsCloseChord: () => false,
+      reconnectsItself: () => false,
       leaveKeyboardWhileShowing: () => undefined,
     });
     socket.deliver().onConnected();

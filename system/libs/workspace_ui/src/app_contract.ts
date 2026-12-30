@@ -403,11 +403,14 @@ export interface ShellHandshake {
  * declares `navigation: true` and gives `onNavigate`; a shell then asks it to move rather than
  * reloading its frame. A page that owns the close chord (a browser closing one of its own
  * tabs) declares `closeChord: true` and gives `onCloseRequest`; a shell then only sends
- * `shell:close-request` and leaves the window open.
+ * `shell:close-request` and leaves the window open. A page that opens its own connections again
+ * when it comes back into sight declares `reconnects: true`; a phone's shell, which reloads the
+ * page it shows when the connections were lost while it was away, then leaves the page alone.
  */
 export interface ShellCapabilities {
   navigation: boolean;
   closeChord: boolean;
+  reconnects?: boolean;
 }
 
 /** What an open does when a page of this app at the same path is already showing. */
@@ -942,7 +945,11 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     boundWindow.open = routedOpen;
     if (mediaDevices !== undefined && askingGetUserMedia !== undefined) mediaDevices.getUserMedia = askingGetUserMedia;
   }
-  send(SHELL_CAPABILITIES, { navigation: capabilities.navigation, closeChord: capabilities.closeChord });
+  send(SHELL_CAPABILITIES, {
+    navigation: capabilities.navigation,
+    closeChord: capabilities.closeChord,
+    reconnects: capabilities.reconnects === true,
+  });
   return {
     isFramed,
     hasShell: () => hasShell,

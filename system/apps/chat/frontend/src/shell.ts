@@ -263,6 +263,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
   // A chat page wears its desktop's theme: told by the shell when it frames the page itself, read off the chat
   // root when the root frames it (the shell never messages those).
   const connection = connectToShell({
+    capabilities: { navigation: false, closeChord: false, reconnects: true },
     onHandshake,
     onShown,
     onHidden,
