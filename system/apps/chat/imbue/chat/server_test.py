@@ -2780,18 +2780,25 @@ def test_set_model_rejects_unknown_model(tmp_path: Path) -> None:
     assert messenger.sent == []
 
 
-def test_set_model_rejects_fast_on_a_model_without_fast(tmp_path: Path) -> None:
-    """Fast on a model that does not support it is a 400 and no command is sent."""
+@pytest.mark.parametrize("model_id", ["opus[1m]", "sonnet[1m]"])
+def test_set_model_rejects_fast_on_a_model_without_fast(tmp_path: Path, model_id: str) -> None:
+    """Fast on an offered model that does not support it is a 400 and no command is sent.
+
+    The refusal is what keeps the chat on the model picked: claude answers ``/fast`` in a
+    session on Opus 5.6 or Sonnet 5.6 by moving it to Opus 5.5, billed to usage credits.
+    """
     agent_id = "agent-00000000000000000000000000000006"
     agent_info = _model_agent_info(agent_id, tmp_path)
     manager, messenger = _manager_with_resolver(agent_info)
     client = create_application(build_test_state(agent_manager=manager)).test_client()
     with patch("imbue.chat.server._find_active_agent", return_value=agent_info):
         response = client.post(
-            f"/api/chats/{agent_id}/model", json={"model_id": "sonnet", "effort": "medium", "fast": True}
+            f"/api/chats/{agent_id}/model", json={"model_id": model_id, "effort": "medium", "fast": True}
         )
 
     assert response.status_code == 400
+    # The reason tells this refusal from the one an id outside the catalog gets.
+    assert "does not support fast mode" in response.get_data(as_text=True)
     assert messenger.sent == []
 
 

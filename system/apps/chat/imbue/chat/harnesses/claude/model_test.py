@@ -14,6 +14,7 @@ from imbue.chat.harnesses.model import ModelAxis
 from imbue.chat.harnesses.model import ModelIdentity
 from imbue.chat.harnesses.model import ModelOption
 from imbue.chat.harnesses.model import match_option
+from imbue.chat.harnesses.model import resolve_model_choice
 from imbue.imbue_common.frozen_model import FrozenModel
 
 
@@ -312,6 +313,23 @@ def test_binary_model_ids_resolve_to_their_own_family() -> None:
         assert matched is not None
         family = matched.label.split()[0].lower()
         assert family in model_id, f"{model_id} resolved to {matched.label}, a different family"
+
+
+def test_a_fast_flag_saved_before_opus_5_6_is_dropped_on_it_and_kept_on_opus_5_5() -> None:
+    # A chat that ran Opus fast on the previous pin has fastMode in its launch settings. Restarted
+    # on 2.1.355 it comes back on Opus 5.6, which runs at standard speed, so the bar must say so;
+    # one still on Opus 5.5 really is running fast.
+    on_new_opus = resolve_model_choice(
+        ModelIdentity(model_id="claude-opus-5-6[1m]", effort="high", fast=True), CLAUDE_CATALOG.options
+    )
+    assert on_new_opus.matched is not None
+    assert (on_new_opus.matched.label, on_new_opus.identity.fast) == ("Opus 5.6", False)
+
+    on_previous_opus = resolve_model_choice(
+        ModelIdentity(model_id="claude-opus-5-5[1m]", effort="high", fast=True), CLAUDE_CATALOG.options
+    )
+    assert on_previous_opus.matched is not None
+    assert (on_previous_opus.matched.label, on_previous_opus.identity.fast) == ("Opus 5.5", True)
 
 
 def test_live_statusline_model_ids_match_their_catalog_option() -> None:
