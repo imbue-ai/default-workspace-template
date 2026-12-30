@@ -14,6 +14,7 @@ import { catchUpLiveTail, loadSnapshotWithStream } from "./StreamingMessage";
 import {
   getConversationLoadState,
   getEventsForChat,
+  getFirstOffset,
   getLastEventId,
   isHistoryMissing,
   type TranscriptEvent,
@@ -154,6 +155,107 @@ describe("snapshot retry after reconnect", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+/** The route's answer holding events ``first`` to ``last`` of a transcript ``total`` long, event n being ``e<n>``. */
+function pageOf(
+  first: number,
+  last: number,
+  total: number,
+): { events: TranscriptEvent[]; offset: number; total: number } {
+  const events = Array.from({ length: last - first + 1 }, (_, i) => makeEvent(`e${first + i}`, `event ${first + i}`));
+  return { events, offset: first, total };
+}
+
+function numberedIds(first: number, last: number): string[] {
+  return pageOf(first, last, last + 1).events.map((event) => event.event_id);
+}
+
+/** A chat whose page holds events 0 to 99, its stream having just died; the snapshot of its reconnect is ``snapshot``. */
+async function reconnectedChatHoldingAHundred(...answers: object[]): Promise<string> {
+  const chatId = `agent-${agentCounter++}`;
+  mockRequest.mockResolvedValueOnce(pageOf(0, 99, 100));
+  await loadSnapshotWithStream(chatId);
+  for (const answer of answers) mockRequest.mockResolvedValueOnce(answer);
+  latestSource().onerror?.();
+  await vi.advanceTimersByTimeAsync(2000);
+  return chatId;
+}
+
+describe("the window a reconnect leaves", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps the older events a reader may be on, and takes the snapshot's version of the newest", async () => {
+    const snapshot = pageOf(55, 104, 105);
+    snapshot.events[0] = makeEvent("e55", "updated while the page was away");
+    const chatId = await reconnectedChatHoldingAHundred(snapshot);
+
+    expect(eventIdsOf(chatId)).toEqual(numberedIds(0, 104));
+    expect(getFirstOffset(chatId)).toBe(0);
+    expect(getEventsForChat(chatId)[55]).toMatchObject({ content: "updated while the page was away" });
+  });
+
+  it("reads what landed between the window and the snapshot when more did than the snapshot carries", async () => {
+    const chatId = await reconnectedChatHoldingAHundred(pageOf(250, 299, 300), pageOf(50, 299, 300));
+
+    expect(mockRequest).toHaveBeenLastCalledWith(
+      expect.objectContaining({ params: expect.objectContaining({ offset: "50" }) }),
+    );
+    expect(eventIdsOf(chatId)).toEqual(numberedIds(0, 299));
+  });
+
+  it("takes the snapshot alone when the transcript is no longer the one the page holds", async () => {
+    const rewritten = { events: [makeEvent("other-1", "a different transcript")], offset: 60, total: 61 };
+    const chatId = await reconnectedChatHoldingAHundred(rewritten, rewritten);
+
+    expect(eventIdsOf(chatId)).toEqual(["other-1"]);
+    expect(getFirstOffset(chatId)).toBe(60);
+  });
+
+  it("takes the snapshot alone when another transcript's begins just where the window ends", async () => {
+    const other = { events: [makeEvent("other-1", "a different transcript")], offset: 100, total: 101 };
+    const chatId = await reconnectedChatHoldingAHundred(other, other);
+
+    expect(eventIdsOf(chatId)).toEqual(["other-1"]);
+    expect(getFirstOffset(chatId)).toBe(100);
+  });
+
+  it("fills a gap the stream delivered past while a failed snapshot waited to be read again", async () => {
+    const chatId = `agent-${agentCounter++}`;
+    mockRequest.mockResolvedValueOnce(pageOf(0, 99, 100));
+    await loadSnapshotWithStream(chatId);
+    mockRequest.mockRejectedValueOnce(new Error("the network is not back yet"));
+    latestSource().onerror?.();
+    await vi.advanceTimersByTimeAsync(1300);
+    for (const event of pageOf(149, 150, 151).events) latestSource().onmessage?.({ data: JSON.stringify(event) });
+    mockRequest.mockResolvedValueOnce(pageOf(101, 150, 151));
+    mockRequest.mockResolvedValueOnce(pageOf(52, 150, 151));
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(eventIdsOf(chatId)).toEqual(numberedIds(0, 150));
+    expect(getFirstOffset(chatId)).toBe(0);
+  });
+
+  it("takes the snapshot alone when an event is missing further up than it reaches", async () => {
+    const chatId = `agent-${agentCounter++}`;
+    const holed = pageOf(0, 99, 100);
+    holed.events.splice(10, 1);
+    mockRequest.mockResolvedValueOnce({ ...holed, total: 99 });
+    await loadSnapshotWithStream(chatId);
+    mockRequest.mockResolvedValueOnce(pageOf(50, 99, 100));
+    mockRequest.mockResolvedValueOnce(pageOf(49, 99, 100));
+    latestSource().onerror?.();
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(eventIdsOf(chatId)).toEqual(numberedIds(50, 99));
+    expect(getFirstOffset(chatId)).toBe(50);
   });
 });
 
