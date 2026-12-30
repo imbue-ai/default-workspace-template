@@ -727,11 +727,18 @@ def _get_events(chat_id: str) -> Response:
     )
 
 
+# A named event, which only a listener for it hears: a page's message handler never takes it for a transcript event.
+_SSE_KEEPALIVE_FRAME: Final[str] = "event: keepalive\ndata: {}\n\n"
+# How long a stream may say nothing. The page gives one up after ``STREAM_SILENCE_DEADLINE_MS`` (``LiveStream.ts``).
+_SSE_KEEPALIVE_SECONDS: Final[float] = 8.0
+
+
 def _stream_filtered_events(
     chat_id: str,
     event_queues: AgentEventQueues,
     event_queue: "queue.Queue[dict[str, Any] | None]",
     should_forward: Callable[[dict[str, Any]], bool],
+    keepalive_seconds: float,
 ) -> Iterator[str]:
     """Yield SSE frames for queued events that pass ``should_forward``.
 
@@ -739,29 +746,32 @@ def _stream_filtered_events(
     only in which events they keep: the main stream drops subagent-session
     events (they belong to the per-subagent stream, and would otherwise render
     the subagent's own prompt and tool calls inline in the parent thread),
-    while the subagent stream keeps only its own session. Filtered-out events
-    do not reset the keepalive counter. A ``None`` from the queue (shutdown
-    sentinel) ends the stream.
+    while the subagent stream keeps only its own session. A ``None`` from the
+    queue (shutdown sentinel) ends the stream.
+
+    The page gives up a stream that says nothing (``LiveStream``), so the stream speaks as soon as it is
+    registered, which also sends the response's headers, and its keepalive is a named event: a page can hear one,
+    where an SSE comment is invisible to it. Filtered-out events do not put the keepalive off.
     """
-    keepalive_counter = 0
     _loguru_logger.info("SSE stream opened for chat {} (conn {})", chat_id, id(event_queue))
     close_reason = "event-queues shutdown"
     try:
+        yield _SSE_KEEPALIVE_FRAME
+        last_sent_at = time.monotonic()
         while not event_queues.is_shutdown:
             try:
                 event = event_queue.get(timeout=1)
                 if event is None:
                     close_reason = "queue shutdown sentinel"
                     break
-                if not should_forward(event):
-                    continue
-                keepalive_counter = 0
-                yield f"data: {json.dumps(event)}\n\n"
+                frame = f"data: {json.dumps(event)}\n\n" if should_forward(event) else None
             except queue.Empty:
-                keepalive_counter += 1
-                if keepalive_counter >= 8:
-                    keepalive_counter = 0
-                    yield ": keepalive\n\n"
+                frame = None
+            if frame is None and time.monotonic() - last_sent_at >= keepalive_seconds:
+                frame = _SSE_KEEPALIVE_FRAME
+            if frame is not None:
+                yield frame
+                last_sent_at = time.monotonic()
     except GeneratorExit:
         close_reason = "client disconnected"
     finally:
@@ -787,7 +797,9 @@ def _sse_response(
     ``finally``.
     """
     response = Response(
-        _stream_filtered_events(chat_id, state.event_queues, event_queue, should_forward),
+        _stream_filtered_events(
+            chat_id, state.event_queues, event_queue, should_forward, keepalive_seconds=_SSE_KEEPALIVE_SECONDS
+        ),
         mimetype="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -4049,6 +4061,11 @@ def _ws_endpoint(websocket: Any) -> None:
     _run_ws_broadcast_loop(websocket=websocket, agent_manager=get_state().agent_manager)
 
 
+# As the page's ``JSON.stringify`` writes it.
+_WS_PING_MESSAGE: Final[str] = '{"type":"ping"}'
+_WS_PONG_MESSAGE: Final[str] = '{"type":"pong"}'
+
+
 def _run_ws_broadcast_loop(websocket: Any, agent_manager: AgentManager) -> None:
     """Stream the broadcaster's messages to ``websocket`` until the page disconnects.
 
@@ -4088,9 +4105,10 @@ def _run_ws_broadcast_loop(websocket: Any, agent_manager: AgentManager) -> None:
             )
         shutdown = False
         while not shutdown:
-            # The pages send nothing; anything that arrives is drained and ignored.
-            while websocket.receive(timeout=0) is not None:
-                pass
+            # All a page sends is a ping, once back in sight, to learn whether its socket survived the time away.
+            while (incoming := websocket.receive(timeout=0)) is not None:
+                if incoming == _WS_PING_MESSAGE:
+                    websocket.send(_WS_PONG_MESSAGE)
             try:
                 message = client_queue.get(timeout=1.0)
             except queue.Empty:

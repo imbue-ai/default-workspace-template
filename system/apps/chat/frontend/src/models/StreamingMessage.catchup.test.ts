@@ -13,6 +13,7 @@ vi.mock("@imbue/workspace-ui/src/base-path", () => ({
 }));
 
 import { chatSnapshotFixture } from "./chatSnapshotFixture";
+import { FakeEventSource } from "./eventSourceFixture";
 import type { TranscriptEvent } from "./Response";
 
 class FakeSocket {
@@ -25,16 +26,6 @@ class FakeSocket {
   constructor(public readonly url: string) {
     FakeSocket.latest = this;
   }
-
-  close(): void {}
-}
-
-class FakeEventSource {
-  onmessage: ((event: { data: string }) => void) | null = null;
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-
-  constructor(public readonly url: string) {}
 
   close(): void {}
 }
@@ -103,15 +94,6 @@ describe("the catch-up triggers", () => {
   });
 });
 
-class OpenableEventSource extends FakeEventSource {
-  static latest: OpenableEventSource | null = null;
-
-  constructor(url: string) {
-    super(url);
-    OpenableEventSource.latest = this;
-  }
-}
-
 // A snapshot can be read before the server registers the page's stream (the chat root reads it as it creates the
 // frame), so whatever the two land in, the page asks once both have.
 describe("the catch-up once the snapshot and the open stream have both landed", () => {
@@ -119,14 +101,14 @@ describe("the catch-up once the snapshot and the open stream have both landed", 
     vi.resetModules();
     mockRequest.mockReset();
     vi.stubGlobal("WebSocket", FakeSocket);
-    vi.stubGlobal("EventSource", OpenableEventSource);
+    vi.stubGlobal("EventSource", FakeEventSource);
     (await import("./Chats")).initChats();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
     FakeSocket.latest = null;
-    OpenableEventSource.latest = null;
+    FakeEventSource.instances = [];
   });
 
   it("asks when the stream opens after the snapshot landed", async () => {
@@ -135,7 +117,7 @@ describe("the catch-up once the snapshot and the open stream have both landed", 
     mockRequest.mockResolvedValue({ events: [], offset: 1, total: 1 });
     expect(catchUpCursors()).toEqual([]);
 
-    OpenableEventSource.latest?.onopen?.();
+    FakeEventSource.latest().onopen?.();
 
     expect(catchUpCursors()).toEqual(["turn-1"]);
   });
@@ -144,7 +126,7 @@ describe("the catch-up once the snapshot and the open stream have both landed", 
     let landSnapshot: (value: unknown) => void = () => undefined;
     mockRequest.mockReturnValueOnce(new Promise((resolve) => (landSnapshot = resolve)));
     const loaded = (await import("./StreamingMessage")).loadSnapshotWithStream(CHAT_ID);
-    OpenableEventSource.latest?.onopen?.();
+    FakeEventSource.latest().onopen?.();
     expect(catchUpCursors()).toEqual([]);
 
     mockRequest.mockResolvedValue({ events: [], offset: 1, total: 1 });

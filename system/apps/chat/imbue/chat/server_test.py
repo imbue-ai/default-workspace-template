@@ -182,6 +182,7 @@ from imbue.chat.send_ledger import SendStillUnderWayError
 from imbue.chat.server import COMPACT_WHILE_STOPPED_DETAIL
 from imbue.chat.server import NAME_TAKEN_RENAME_REFUSAL_KIND
 from imbue.chat.server import _DEFAULT_TAIL_COUNT
+from imbue.chat.server import _SSE_KEEPALIVE_FRAME
 from imbue.chat.server import _agent_switch_options
 from imbue.chat.server import _attributed_send
 from imbue.chat.server import _bubble_new_chats_first_message
@@ -1273,8 +1274,8 @@ def test_opening_a_stopped_chats_stream_keeps_the_watcher_through_a_release_whil
     seed_agent_state(manager, "stopped-agent", name="stopped-agent", state="STOPPED")
     manager.release = state.release_unviewed_stopped_transcripts
     try:
-        # Called in an app context rather than through the test client, which reads the first frame (the
-        # first keepalive, seconds away) before it returns.
+        # Called in an app context rather than through the test client, which reads the first frame before it
+        # returns.
         with create_application(state).app_context():
             response = _stream_events("stopped-agent")
 
@@ -1299,7 +1300,6 @@ def test_a_stopped_chat_is_released_as_soon_as_its_last_stream_closes() -> None:
             response = _stream_events("stopped-agent")
         frames = response.response
         assert isinstance(frames, Generator)
-        state.event_queues.broadcast("stopped-agent", {"type": "probe"})
         next(frames)
         assert set(state.watchers) == {"stopped-agent"}
 
@@ -6176,11 +6176,41 @@ def test_stream_filtered_events_forwards_only_matching_events() -> None:
         session_id = event.get("session_id")
         return session_id is None or session_id == "main-1"
 
-    frames = list(_stream_filtered_events("agent-1", event_queues, event_queue, is_main_session_event))
+    frames = list(
+        _stream_filtered_events("agent-1", event_queues, event_queue, is_main_session_event, keepalive_seconds=8.0)
+    )
     forwarded_ids = [json.loads(frame[len("data: ") :])["event_id"] for frame in frames if frame.startswith("data: ")]
 
     assert forwarded_ids == ["main-evt", "no-session"]
     assert "sub-evt" not in forwarded_ids
+
+
+def test_a_stream_speaks_as_soon_as_it_is_registered() -> None:
+    """The page takes a stream that says nothing for a dead one, and the response's headers leave with its first
+    frame, so an idle chat's stream cannot wait for its first keepalive to open."""
+    event_queues = AgentEventQueues()
+    event_queue = event_queues.register("agent-1")
+    frames = _stream_filtered_events("agent-1", event_queues, event_queue, lambda event: True, keepalive_seconds=8.0)
+
+    started_at = time.monotonic()
+    first_frame = next(frames)
+
+    assert first_frame == _SSE_KEEPALIVE_FRAME
+    assert time.monotonic() - started_at < 1.0
+
+
+def test_a_stream_whose_every_event_is_filtered_out_still_sends_its_keepalive() -> None:
+    """A busy side conversation fills the main stream's queue with events it drops: to its page the stream is silent."""
+    event_queues = AgentEventQueues()
+    event_queue = event_queues.register("agent-1")
+    event_queue.put({"event_id": "sub-evt"})
+    event_queue.put(None)
+
+    frames = list(
+        _stream_filtered_events("agent-1", event_queues, event_queue, lambda event: False, keepalive_seconds=0.0)
+    )
+
+    assert frames == [_SSE_KEEPALIVE_FRAME, _SSE_KEEPALIVE_FRAME]
 
 
 def test_destroy_rejects_is_primary_agent(client: FlaskClient, app: Flask) -> None:
@@ -6617,6 +6647,21 @@ def test_websocket_snapshot_exposes_each_agent_project_label(app: Flask) -> None
     assert agents_message["type"] == "chats_updated"
     project_by_chat_id = {chat["chat_id"]: chat["project"] for chat in agents_message["chats"]}
     assert project_by_chat_id == {"chat-1": "alpha", "chat-2": None}
+
+
+@pytest.mark.timeout(15)
+def test_websocket_answers_a_ping(app: Flask) -> None:
+    """A page back from the background pings its socket to learn whether it survived."""
+    with serve_app(app) as served:
+        ws = open_ws(served, "/api/ws")
+        try:
+            assert json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT))["type"] == "chats_updated"
+            ws.send(json.dumps({"type": "ping"}, separators=(",", ":")))
+            answer = json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT))
+        finally:
+            close_ws(ws)
+
+    assert answer == {"type": "pong"}
 
 
 @pytest.mark.timeout(15)
