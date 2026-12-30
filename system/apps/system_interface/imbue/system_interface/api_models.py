@@ -17,11 +17,9 @@ from workspace_layout.primitives import ParticipantKey
 
 from imbue.app_sdk.identity import RequestIdentity
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.system_interface.shell.data_types import MAX_INPUT_AGE_SECONDS
 from imbue.system_interface.shell.data_types import WindowInputReport
 
-# The oldest input age a heartbeat may report: a page's age is at most its own lifetime, and the bound keeps the
-# moment the shell stamps from it inside what a datetime can hold (an age of Infinity or 1e300 would overflow).
-MAX_INPUT_AGE_SECONDS: Final[float] = 100 * 365 * 24 * 60 * 60
 # The heartbeat fields that never refuse it: a value off its shape drops these, and only these, from the body.
 _INPUT_REPORT_FIELDS: Final[frozenset[str]] = frozenset({"client_id", "input_windows"})
 

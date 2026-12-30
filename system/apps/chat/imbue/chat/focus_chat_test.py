@@ -51,6 +51,7 @@ def test_a_focus_chat_shows_the_chat_root_on_the_chat_counting_its_own_page_and_
             showing=(WindowPath(f"/{_CHAT_ID}"),),
             repoint=(WindowPage("/"),),
             client_id=ClientId("client-1"),
+            is_asked_by_person=True,
         )
     ]
 
@@ -78,6 +79,7 @@ def test_a_focus_chat_with_no_chat_shows_the_chat_root_as_it_stands_moving_no_wi
             showing=(WindowPath("/?chat=agent-listed-7a1"), WindowPath("/?chat=agent-welcome-7a2")),
             repoint=(),
             client_id=ClientId("client-1"),
+            is_asked_by_person=True,
         )
     ]
 

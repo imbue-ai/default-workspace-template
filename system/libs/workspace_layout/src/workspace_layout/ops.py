@@ -256,6 +256,11 @@ class ShowArgs(OpTarget):
     repoint: tuple[WindowPage, ...] = Field(
         default=(), description="The pages whose windows the shell may point at the path"
     )
+    is_asked_by_person: bool = Field(
+        default=False,
+        description="Whether the person's own click asked for the show (a notification, a checklist entry), so what "
+        "it puts up counts as seen; an app's or agent's show of its own is held until they click or type in it",
+    )
 
 
 class OpenArgs(OpTarget):

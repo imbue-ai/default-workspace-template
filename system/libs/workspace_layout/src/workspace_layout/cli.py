@@ -52,7 +52,8 @@ Subcommands:
     show <app> --path P [--showing P ...] [--repoint PAGE ...]
                                         Put a page of an app on screen: raise a window already showing it, else point
                                         an on-screen window at one of the --repoint pages, else the app's pinned
-                                        window, else open a new one.
+                                        window, else open a new one. A window still holding an earlier show nobody
+                                        has clicked or typed in since is never pointed elsewhere.
     focus <window>                      Restore and raise a window.
     minimize <window>                   Put a window out of sight (its frame is kept).
     restore <window>                    Bring a minimized, maximized, or fullscreen window back to its frame.

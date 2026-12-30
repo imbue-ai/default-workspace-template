@@ -101,7 +101,7 @@ import type { WindowArrival } from "../model/avatarVisit";
 import { pageActivityOf } from "../model/onboardingActivity";
 import { windowPageUrl } from "../model/pageUrl";
 import { workspaceColorFor } from "../model/themes";
-import { notePageInput } from "../model/Presence";
+import { notePageInput, noteReachedFocus } from "../model/Presence";
 import type { AppRecord, Desktop, WindowRecord } from "../model/records";
 import { navigationsToFollow } from "../reducers/following";
 import type { PageReport } from "../reducers/following";
@@ -233,6 +233,9 @@ interface LivePage {
   hasCapabilities: boolean;
   /** When focus landing in the page was last reported, for the throttle; 0 before any. */
   lastFocusReportedAt: number;
+  /** When focus that reached the page unprompted was last reported, throttled apart from the rest so a raise just
+   *  reported never hides the reach after it; 0 before any. */
+  lastReachReportedAt: number;
   /** The watcher tick the shell last posted the page, with no landing waiting in it, a message it may answer by
    *  taking the focus in; null before any. */
   lastFocusPromptTick: number | null;
@@ -1031,7 +1034,7 @@ export class LivePagesLayer implements PageDriver {
    *  focus, note the landing. */
   private noteFocusLandingInActiveFrame(): void {
     const page = this.activePage();
-    if (page !== undefined && !this.isAnswerToPrompt(page)) this.noteFocusLandingIn(page);
+    if (page !== undefined && !this.isAnswerToPrompt(page)) this.noteReachLandingIn(page);
   }
 
   /** The page of an unfocused window the document's focus has landed in, where the layer acts on a landing. */
@@ -1094,6 +1097,17 @@ export class LivePagesLayer implements PageDriver {
     if (now - page.lastFocusReportedAt < INPUT_REPORT_INTERVAL_MS) return;
     page.lastFocusReportedAt = now;
     notePageInput(page.windowId, page.app, "focus");
+  }
+
+  /** Report focus landing unprompted in a page that binds no contract, at most once per throttle interval per
+   *  page: unlike a raise's, it says a person reached the window. */
+  private noteReachLandingIn(page: LivePage): void {
+    if (page.hasCapabilities) return;
+    const now = Date.now();
+    if (now - page.lastReachReportedAt < INPUT_REPORT_INTERVAL_MS) return;
+    page.lastReachReportedAt = now;
+    page.lastFocusReportedAt = now;
+    noteReachedFocus(page.windowId, page.app);
   }
 
   private follow(windowsById: ReadonlyMap<string, { window: WindowRecord; desktop: Desktop }>): void {
@@ -1245,6 +1259,7 @@ export class LivePagesLayer implements PageDriver {
       isCloseChordCapable: false,
       hasCapabilities: false,
       lastFocusReportedAt: 0,
+      lastReachReportedAt: 0,
       lastFocusPromptTick: null,
       greetedDesktopId: null,
       greetedIsViewing: false,

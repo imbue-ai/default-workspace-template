@@ -226,7 +226,9 @@ def build_browser_blueprint(service: ScreenService) -> Blueprint:
             shell_url=shell_base_url(), requester=None, timeout_seconds=_SHELL_SHOW_TIMEOUT_SECONDS
         )
         try:
-            shown = shell.show(ShowArgs(app=APP_NAME, path=WindowPath(SCREEN_PAGE_PATH), client=client_id))
+            shown = shell.show(
+                ShowArgs(app=APP_NAME, path=WindowPath(SCREEN_PAGE_PATH), client=client_id, is_asked_by_person=True)
+            )
         except ShellOpError as e:
             logger.warning("Opened {} in browser {} but could not show the Screen's window: {}", url, browser.name, e)
             return _refusal(

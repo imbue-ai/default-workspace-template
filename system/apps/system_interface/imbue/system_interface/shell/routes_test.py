@@ -3138,6 +3138,191 @@ def test_show_opens_a_window_at_the_path_when_the_app_has_no_pinned_window(
     assert _show_messages(client_queue) == [({"window": answer["window_id"], "is_detached": False}, "c1", "buddy")]
 
 
+# What a second show puts up while the first one's window is still unattended (contracts.md section 4.4a).
+_LATER_SHOW_PATH = "/?doc=agent-9"
+
+
+def _show_path(client: FlaskClient, path: str) -> Any:
+    """An app's show of ``path`` for c1 that names no page to repoint, as the chat app's auto-open sends it."""
+    return _op(client, "show", {"app": "buddy", "path": path, "client": "c1"}, _BUDDY_REQUESTER)
+
+
+def _heartbeat_reporting(client: FlaskClient, report: dict[str, Any], seconds_ago: float) -> None:
+    """A heartbeat of c1's page, its newest input ``seconds_ago``, reporting ``report`` of one window."""
+    beat = client.post(
+        "/api/presence/heartbeat",
+        json={"input_age_seconds": seconds_ago, "client_id": "c1", "input_windows": [report]},
+        headers=identity_headers(_BOB_IDENTITY),
+    )
+    assert beat.status_code == 200
+
+
+def _clicked_in(client: FlaskClient, window_id: str, seconds_ago: float, is_window_dated: bool = True) -> None:
+    """A heartbeat of c1's page reporting a click in ``window_id`` ``seconds_ago``; a page from before the per-window
+    age (not ``is_window_dated``) dates it only by the heartbeat's own age."""
+    report: dict[str, Any] = {"window_id": window_id, "app": "buddy", "kind": "input"}
+    if is_window_dated:
+        report["input_age_seconds"] = seconds_ago
+    _heartbeat_reporting(client, report, seconds_ago)
+
+
+def _save_c1_layout(client: FlaskClient, window_id: str, is_brought_forward: bool) -> None:
+    """Save c1's layout as its page does after the person's gesture: ``window_id`` brought to the front, or else moved
+    where it stands in the stack."""
+    layout = client.get("/api/placements/home?client=c1").get_json()
+    placement = next(placement for placement in layout["placements"] if placement["window_id"] == window_id)
+    others = [placement for placement in layout["placements"] if placement["window_id"] != window_id]
+    if is_brought_forward:
+        placements = [*others, {**placement, "is_minimized": False}]
+    else:
+        moved = {**placement, "frame": {**placement["frame"], "x": placement["frame"]["x"] / 2 + 0.01}}
+        placements = [moved if entry["window_id"] == window_id else entry for entry in layout["placements"]]
+    saved = client.post(
+        "/api/placements/home",
+        json={
+            "client_id": "c1",
+            "save_id": "save-00000000000000bb",
+            "base_updated_at": layout["updated_at"],
+            "placements": placements,
+        },
+    )
+    assert saved.status_code == 200 and saved.get_json()["updated_at"] is not None
+
+
+# CLEANUP: drop the undated case with the shell's fallback for pages that send no per-window age (shell/state.py).
+@pytest.mark.parametrize("is_window_dated", [True, False])
+def test_a_show_never_repoints_the_window_an_earlier_show_put_up_until_the_person_clicks_in_it(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, is_window_dated: bool
+) -> None:
+    """An app's show puts its path in the pinned window; a second show while nobody has touched that window opens a
+    window of its own rather than replacing what the first put up. A click in the pinned window from before the first
+    show changes nothing; one after it does, and the next show takes the pinned window again. A page that dates no
+    window's input is dated by its heartbeat's newest input instead."""
+    app = _pinned_shell(tmp_path, broadcaster, pin=("/", "plain", "independent", "bar"))
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    pinned_id = next(window["id"] for window in _desktop_windows(client) if window["is_pinned"])
+    first = _show_path(client, _SHOW_PATH).get_json()
+    assert (first["shown"], first["window_id"]) == ("pinned", pinned_id)
+
+    second = _show_path(client, _LATER_SHOW_PATH).get_json()
+
+    assert second["shown"] == "opened"
+    assert second["window_id"] != pinned_id
+    window_paths = second["layout"]["window_paths"]
+    assert window_paths[pinned_id]["path"] == _SHOW_PATH
+    assert _paths_by_window(client)[second["window_id"]] == _LATER_SHOW_PATH
+
+    _clicked_in(client, pinned_id, seconds_ago=3600.0, is_window_dated=is_window_dated)
+    third = _show_path(client, "/?doc=agent-10").get_json()
+    assert third["shown"] == "opened"
+    assert third["layout"]["window_paths"][pinned_id]["path"] == _SHOW_PATH
+
+    _clicked_in(client, pinned_id, seconds_ago=0.0, is_window_dated=is_window_dated)
+    fourth = _show_path(client, "/?doc=agent-11").get_json()
+    assert (fourth["shown"], fourth["window_id"]) == ("pinned", pinned_id)
+    assert fourth["layout"]["window_paths"][pinned_id]["path"] == "/?doc=agent-11"
+
+
+def test_a_raise_for_an_app_holds_the_window_too_and_the_hold_outlives_a_restart_of_the_shell(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """A show that only raises a window already showing its path has still put that path in front of the person:
+    the window is held the same way, and the hold is on disk, so a shell restarted in between (an update restarts
+    it) still opens a later show in a window of its own."""
+    app = _pinned_shell(tmp_path, broadcaster, pin=("/", "plain", "independent", "bar"))
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    pinned_id = next(window["id"] for window in _desktop_windows(client) if window["is_pinned"])
+    navigated = _op(client, "navigate", {"window": "pinned", "path": _SHOW_PATH, "client": "c1"}, _BUDDY_REQUESTER)
+    assert navigated.status_code == 200
+    assert _show_path(client, _SHOW_PATH).get_json()["shown"] == "raised"
+
+    restarted = _pinned_shell(tmp_path, broadcaster, pin=("/", "plain", "independent", "bar"))
+    restarted_client = restarted.test_client()
+    _register_client(restarted, "c1", "home")
+    later = _show_path(restarted_client, _LATER_SHOW_PATH).get_json()
+
+    assert later["shown"] == "opened"
+    assert later["layout"]["window_paths"][pinned_id]["path"] == _SHOW_PATH
+
+
+def test_the_person_bringing_a_held_window_forward_releases_it_and_moving_it_where_it_stands_does_not(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The person bringing the held window to the front of their own layout (its taskbar entry, its chrome) has seen
+    what the show put there: the next show takes the window again. Moving it without bringing it forward, as when it
+    is in front already, releases nothing."""
+    app = _pinned_shell(tmp_path, broadcaster, pin=("/", "plain", "independent", "bar"))
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    pinned_id = next(window["id"] for window in _desktop_windows(client) if window["is_pinned"])
+    assert _show_path(client, _SHOW_PATH).get_json()["shown"] == "pinned"
+
+    _save_c1_layout(client, pinned_id, is_brought_forward=False)
+    second = _show_path(client, _LATER_SHOW_PATH).get_json()
+    assert second["shown"] == "opened"
+    assert second["layout"]["window_paths"][pinned_id]["path"] == _SHOW_PATH
+
+    _save_c1_layout(client, pinned_id, is_brought_forward=True)
+    third = _show_path(client, "/?doc=agent-10").get_json()
+    assert (third["shown"], third["window_id"]) == ("pinned", pinned_id)
+
+
+@pytest.mark.parametrize("is_reached", [False, True])
+def test_focus_landing_in_a_page_that_reports_no_input_releases_its_window_only_when_it_reached_it(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, is_reached: bool
+) -> None:
+    """A page that binds no contract only ever reports focus. Focus landing as the shell raised the window says
+    nobody reached it, and the hold stays; focus landing with no raise or message of the shell's behind it is the
+    person reaching the window, and releases it."""
+    app = _pinned_shell(tmp_path, broadcaster, pin=("/", "plain", "independent", "bar"))
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    pinned_id = next(window["id"] for window in _desktop_windows(client) if window["is_pinned"])
+    assert _show_path(client, _SHOW_PATH).get_json()["shown"] == "pinned"
+    report: dict[str, Any] = {"window_id": pinned_id, "app": "buddy", "kind": "focus"}
+    if is_reached:
+        report = {**report, "is_reached": True, "input_age_seconds": 0.0}
+
+    _heartbeat_reporting(client, report, seconds_ago=0.0)
+    later = _show_path(client, _LATER_SHOW_PATH).get_json()
+
+    assert (later["shown"] == "pinned") is is_reached
+
+
+@pytest.mark.parametrize("asked_by", ["own_page", "app_for_the_person"])
+def test_a_show_the_person_asked_for_holds_no_window(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, asked_by: str
+) -> None:
+    """A shell page's show is the person's own click, and so is an app's show that says the person asked for it (the
+    chat app's, for a notification they opened): what it puts in the pinned window counts as seen, and an app's show
+    right after it takes the pinned window as before."""
+    app = _pinned_shell(tmp_path, broadcaster, pin=("/", "plain", "independent", "bar"))
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    pinned_id = next(window["id"] for window in _desktop_windows(client) if window["is_pinned"])
+    if asked_by == "own_page":
+        asked = client.post(
+            "/api/clients/c1/show",
+            json={"app": "buddy", "path": _SHOW_PATH},
+            headers=_PAGE_HEADERS,
+            environ_base=_NOT_LOOPBACK,
+        )
+    else:
+        asked = _op(
+            client,
+            "show",
+            {"app": "buddy", "path": _SHOW_PATH, "client": "c1", "is_asked_by_person": True},
+            _BUDDY_REQUESTER,
+        )
+    assert asked.get_json()["shown"] == "pinned"
+
+    later = _show_path(client, _LATER_SHOW_PATH).get_json()
+
+    assert (later["shown"], later["window_id"]) == ("pinned", pinned_id)
+
+
 def _pull_out(
     client: FlaskClient, window_id: str, client_id: str = "c1", desktop_id: str = "home", is_ghost_hidden: bool = False
 ) -> None:

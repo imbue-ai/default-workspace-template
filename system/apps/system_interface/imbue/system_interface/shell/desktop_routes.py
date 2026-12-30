@@ -416,7 +416,7 @@ def show_page(client_id: str) -> ResponseReturnValue:
     arguments = ShowArgs(
         app=body.app, path=body.path, showing=body.showing, repoint=body.repoint, client=ClientId(client_id)
     )
-    return _show(shell, arguments, _resolve_target(shell, arguments, None), None)
+    return _show(shell, arguments, _resolve_target(shell, arguments, None), None, is_for_attention=False)
 
 
 # Section 5.4: placements
@@ -1161,9 +1161,11 @@ def _show_page(
     repoint: AbstractSet[WindowPage],
     target: _DesktopOpTarget,
     requester: OpRequester | None,
+    is_for_attention: bool,
 ) -> ShowResult:
     """Put the path of the app on the target client's screen, choosing the window by the rule ``choose_show_target``
-    spells."""
+    spells; ``is_for_attention`` when an app or an agent put it there for the person to see, rather than the person's
+    own click asking for it."""
     client_id = target.client_id
     shown = shell.show_window(
         client_id,
@@ -1175,6 +1177,7 @@ def _show_page(
         is_every_desktop_searched=True,
         is_minimized=False,
         requester=requester,
+        is_for_attention=is_for_attention,
     )
     desktop = shown.desktop
     # Switched after the raise, so the layout the client fetches on arriving already has the window on top; a window
@@ -1207,11 +1210,22 @@ def _show_page(
 
 
 def _show(
-    shell: ShellState, arguments: ShowArgs, target: _DesktopOpTarget, requester: OpRequester | None
+    shell: ShellState,
+    arguments: ShowArgs,
+    target: _DesktopOpTarget,
+    requester: OpRequester | None,
+    is_for_attention: bool,
 ) -> ResponseReturnValue:
     """The ``show`` op: put the path of the app on the target client's screen and answer which way it went."""
     result = _show_page(
-        shell, arguments.app, arguments.path, set(arguments.showing), set(arguments.repoint), target, requester
+        shell,
+        arguments.app,
+        arguments.path,
+        set(arguments.showing),
+        set(arguments.repoint),
+        target,
+        requester,
+        is_for_attention,
     )
     notes = _PopOutNotes(
         is_raised_in_own_window=result.is_raised_in_own_window, has_no_desktop_window=result.has_no_desktop_window
@@ -1243,7 +1257,7 @@ def show_page_for_client(
     Raises the op's own errors (a ShellError) when the page cannot be shown.
     """
     target = _resolve_target(shell, OpTarget(client=client_id), requester)
-    result = _show_page(shell, app, page, set(showing), set(), target, requester)
+    result = _show_page(shell, app, page, set(showing), set(), target, requester, is_for_attention=False)
     if is_reloaded_when_raised and result.raised_at == page:
         _announce_window_refresh(shell, result.window_id, client_id, requester)
     return result
@@ -1396,7 +1410,13 @@ def dispatch_desktop_op(shell: ShellState, body: OpBody) -> ResponseReturnValue:
             _switch_as_asked(shell, target)
             return _applied(shell, body, target, None, _PopOutNotes())
         case ShowBody(args=arguments):
-            return _show(shell, arguments, _resolve_target(shell, arguments, requester), requester)
+            return _show(
+                shell,
+                arguments,
+                _resolve_target(shell, arguments, requester),
+                requester,
+                is_for_attention=not arguments.is_asked_by_person,
+            )
         case WindowOpBody(args=arguments):
             target = _resolve_target(shell, arguments, requester)
             window_id, notes = _op_window(shell, body.op, arguments, target, requester)

@@ -95,7 +95,9 @@ def test_open_url_opens_the_page_in_front_and_shows_the_screen_to_the_client_tha
     assert answer.status_code == 200, answer.get_json()
     assert answer.get_json() == {"browser": "browser-1", "window_id": FAKE_WINDOW_ID, "shown": "raised"}
     assert fake_cdp_connector.clients[0].created == ["http://localhost:3000/app"]
-    assert loopback_shell.posted_ops() == [("show", {"app": "screen", "path": "/", "client": "c-link"})]
+    assert loopback_shell.posted_ops() == [
+        ("show", {"app": "screen", "path": "/", "client": "c-link", "is_asked_by_person": True})
+    ]
 
 
 def test_open_url_holds_the_page_while_an_agent_drives_and_the_viewer_can_cancel_it(

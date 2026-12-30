@@ -205,7 +205,11 @@ raised a popped-out window in its own window, brought one back, left an
 `show <app> --path P [--showing P ...] [--repoint PAGE ...]` runs the shell's
 `show` op: it raises a window already at the path (or at a `--showing` path),
 else points an on-screen window on one of the `--repoint` pages at it, else the
-app's pinned window, else opens one.
+app's pinned window, else opens one. Neither the `--repoint` step nor the
+pinned one points a window that still holds an earlier app's or agent's show
+nobody has clicked or typed in since (desktop contracts.md section 4.4a): the
+show opens a window of its own instead. An app's show that sets
+`is_asked_by_person` (the person's own click asked for it) holds no window.
 
 The command imports only the standard library and this library's
 dependency-free modules (`transport`, `agent_identity`, `shell_url`, `errors`,

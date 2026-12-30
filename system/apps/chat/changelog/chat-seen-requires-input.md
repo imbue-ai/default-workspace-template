@@ -1,0 +1,1 @@
+The chat app's shows from a notification the person opened (focus-chat) and from the new-chat pointer say the person asked for them, so the shell counts what they put on screen as seen. An auto-opened chat's show does not, so the window it lands in is held until the person clicks or types in it, and a later chat's show cannot replace it unseen.
