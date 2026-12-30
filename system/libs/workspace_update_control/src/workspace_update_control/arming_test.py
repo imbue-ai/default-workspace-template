@@ -1349,3 +1349,27 @@ def _stage_signed_out(
     return stage_update_workspace(
         tmp_path_factory.mktemp("signed-out"), monkeypatch, is_signed_in=False
     )
+
+
+def test_a_check_within_the_hour_finds_a_new_release_that_the_next_minute_arms_and_puts_the_hourly_read_off(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    feed = _stage_a_workspace_behind_its_channel(staged)
+    feed.template_ref = _INSTALLED
+    _tick(staged, feed, _NOW)
+    feed.template_ref = _ON_THE_CHANNEL
+    checked_at = _NOW + 10 * 60
+
+    _tick(staged, feed, checked_at - 60)
+    assert _armed_target(staged) is None
+    answer = control.check_channel_version(now=checked_at, fetch_channel_file=feed)
+    _tick(staged, feed, checked_at + 60)
+
+    assert answer["outcome"] == "CHECKED"
+    assert _armed_target(staged) == _ON_THE_CHANNEL
+    assert len(feed.asked) == 2
+    # The dispatcher's next read is an hour after the check, not an hour after its own last read.
+    _tick(staged, feed, _NOW + CHANNEL_READ_INTERVAL_SECONDS)
+    assert len(feed.asked) == 2
+    _tick(staged, feed, checked_at + CHANNEL_READ_INTERVAL_SECONDS)
+    assert len(feed.asked) == 3

@@ -12,8 +12,8 @@ where supervisord runs the shell and where the cron line changes to.
 
 - `control` -- one function per operation of the shell's update routes
   (`/api/workspace/update...`): start an update now, arm the schedule, refresh the
-  client's values in an armed schedule, cancel it, skip a version, and record a
-  dismissal.
+  client's values in an armed schedule, cancel it, skip a version, record a
+  dismissal, and check for an update (read the channel's version now).
   A client may name the values an update runs with (the newest version it knows, a
   version the user typed, the window in UTC, whether it holds backup credentials),
   and one it leaves out is the workspace's own: the version its release channel is
@@ -64,7 +64,8 @@ where supervisord runs the shell and where the cron line changes to.
   leaves one of them out keeps what is stored, and one that sends null clears it
   (`take_update_settings`).
 - `channel` -- the version the release channel is on, read off the feed
-  (`<feed>/<channel>-workspace.json`) at most once an hour and kept with how the last read
+  (`<feed>/<channel>-workspace.json`) at most once an hour, or at once when a user checks for an
+  update (the next hourly read then comes an hour after the check), and kept with how the last read
   went, and the newest version a client from before all this last named, which
   bounds the channel's for `CLIENT_CEILING_HOLD_SECONDS` after that client last
   asked.

@@ -93,6 +93,11 @@ OUTCOME_STARTING: Final[str] = "STARTING"
 OUTCOME_NO_CHANNEL_VERSION: Final[str] = "NO_CHANNEL_VERSION"
 # A request named no update window and the workspace holds no update settings to take one from.
 OUTCOME_NO_UPDATE_SETTINGS: Final[str] = "NO_UPDATE_SETTINGS"
+# What a check for an update came to: the channel's version was read off the feed, the feed could not be read (the
+# last version read stands), or the update settings name no feed to read it from.
+OUTCOME_CHECKED: Final[str] = "CHECKED"
+OUTCOME_CHANNEL_UNREADABLE: Final[str] = "CHANNEL_UNREADABLE"
+OUTCOME_NO_RELEASE_FEED: Final[str] = "NO_RELEASE_FEED"
 # The workspace's own arm found a schedule armed already and left it as it stands. No route answers this: an
 # arm a client asks for replaces whatever is armed.
 OUTCOME_ALREADY_ARMED: Final[str] = "ALREADY_ARMED"

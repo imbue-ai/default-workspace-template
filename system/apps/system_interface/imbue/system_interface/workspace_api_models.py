@@ -60,6 +60,7 @@ OPERATION_UPDATE_SCHEDULE_REFRESH: Final[str] = "update.schedule.refresh"
 OPERATION_UPDATE_SKIP: Final[str] = "update.skip"
 OPERATION_UPDATE_DISMISS: Final[str] = "update.dismiss"
 OPERATION_UPDATE_SETTINGS_WRITE: Final[str] = "update.settings.write"
+OPERATION_UPDATE_CHECK: Final[str] = "update.check"
 OPERATION_SUGGESTIONS_READ: Final[str] = "suggestions.read"
 OPERATION_SUGGESTIONS_WRITE: Final[str] = "suggestions.write"
 OPERATION_CLOUD_CONNECTIONS_READ: Final[str] = "cloud_connections.read"
@@ -90,6 +91,7 @@ WORKSPACE_OPERATIONS: Final[tuple[str, ...]] = (
     OPERATION_UPDATE_SKIP,
     OPERATION_UPDATE_DISMISS,
     OPERATION_UPDATE_SETTINGS_WRITE,
+    OPERATION_UPDATE_CHECK,
     OPERATION_SUGGESTIONS_READ,
     OPERATION_SUGGESTIONS_WRITE,
     OPERATION_CLOUD_CONNECTIONS_READ,
@@ -709,7 +711,8 @@ class UpdateStateResponse(FrozenModel):
     )
     channel_version: UpdateChannelVersion | None = Field(
         description="The version the settings' channel is on, as the workspace last read it; null when it has read "
-        "nothing for that channel. The workspace reads it at most once an hour, and this read does not"
+        "nothing for that channel. The workspace reads it at most once an hour, or at once when a client checks for "
+        "an update (POST /api/workspace/update/check); this read does not read the feed"
     )
     activity: UpdateActivity = Field(
         description="What an update run is doing. IDLE: none is in flight. STARTING: a start was accepted and its "
@@ -751,12 +754,14 @@ class UpdateStateResponse(FrozenModel):
 
 
 class UpdateOutcomeResponse(FrozenModel):
-    """What starting an update or arming a schedule came to.
+    """What starting an update, arming a schedule or checking for an update came to.
 
     ``outcome`` is one of ``STARTING``, ``ARMED``, ``ALREADY_RUNNING``, ``NEEDS_SIGN_IN``, ``NO_CRON`` and
     ``TOO_OLD_TO_UPDATE``; a later template may add one. A request that left its version or its window to the
     workspace may also be answered ``NO_CHANNEL_VERSION`` (the workspace has read no version for its release
-    channel) or ``NO_UPDATE_SETTINGS`` (it holds no update settings).
+    channel) or ``NO_UPDATE_SETTINGS`` (it holds no update settings). A check answers ``CHECKED``,
+    ``CHANNEL_UNREADABLE`` (the feed could not be read; the version last read stands), ``NO_UPDATE_SETTINGS`` or
+    ``NO_RELEASE_FEED`` (the settings name no feed).
     """
 
     outcome: str = Field(description="What the request came to")

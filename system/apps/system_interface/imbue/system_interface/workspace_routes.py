@@ -88,6 +88,7 @@ from workspace_update_control.agents import read_observed_agents
 from workspace_update_control.control import AgentsReader
 from workspace_update_control.control import arm_schedule
 from workspace_update_control.control import cancel_schedule
+from workspace_update_control.control import check_channel_version
 from workspace_update_control.control import dismiss_start_failure
 from workspace_update_control.control import install_cron_entry
 from workspace_update_control.control import record_dismissals
@@ -202,6 +203,7 @@ from imbue.system_interface.workspace_api_models import OPERATION_SHARING_READ
 from imbue.system_interface.workspace_api_models import OPERATION_SUGGESTIONS_READ
 from imbue.system_interface.workspace_api_models import OPERATION_SUGGESTIONS_WRITE
 from imbue.system_interface.workspace_api_models import OPERATION_TIMEZONE_WRITE
+from imbue.system_interface.workspace_api_models import OPERATION_UPDATE_CHECK
 from imbue.system_interface.workspace_api_models import OPERATION_UPDATE_DISMISS
 from imbue.system_interface.workspace_api_models import OPERATION_UPDATE_READ
 from imbue.system_interface.workspace_api_models import OPERATION_UPDATE_SCHEDULE_CANCEL
@@ -265,6 +267,7 @@ UPDATE_SCHEDULE_ROUTE: Final[str] = f"{UPDATE_ROUTE}/schedule"
 UPDATE_SKIP_ROUTE: Final[str] = f"{UPDATE_ROUTE}/skip"
 UPDATE_DISMISSALS_ROUTE: Final[str] = f"{UPDATE_ROUTE}/dismissals"
 UPDATE_SETTINGS_ROUTE: Final[str] = f"{UPDATE_ROUTE}/settings"
+UPDATE_CHECK_ROUTE: Final[str] = f"{UPDATE_ROUTE}/check"
 SUGGESTIONS_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/suggestions"
 CLOUD_CONNECTIONS_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/cloud-connections"
 APPS_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/apps"
@@ -1089,6 +1092,24 @@ def dismiss_update() -> ResponseReturnValue:
     return model_response(UpdateDismissedResponse(state=_update_state()))
 
 
+def check_for_update() -> ResponseReturnValue:
+    """Read the version the workspace's release channel is on off the feed now, rather than at the dispatcher's
+    hourly read, which then comes an hour after this one.
+
+    Answers the outcome (CHECKED, or CHANNEL_UNREADABLE with why the feed could not be read, NO_UPDATE_SETTINGS
+    or NO_RELEASE_FEED) and the workspace's updates as the check left them, whose ``channel_version`` a client
+    compares with the installed version. A workspace that arms its own updates arms one for a newer version in
+    the dispatcher's next minute.
+    """
+    _admit(is_changing_the_workspace=True)
+    _require_workspace_root_as_working_directory()
+    answer = _changing_update_state(
+        lambda: check_channel_version(now=time.time(), fetch_channel_file=get_state().channel_file_fetcher)
+    )
+    logger.info("Asked to check for an update: {}", answer.get("outcome"))
+    return model_response(_outcome_response(answer))
+
+
 # Suggestions
 
 
@@ -1367,6 +1388,7 @@ WORKSPACE_ROUTE_TABLE: RouteTable = {
     ("POST", UPDATE_SKIP_ROUTE): _route(UpdateSkipRequest, UpdateSkippedResponse),
     ("POST", UPDATE_DISMISSALS_ROUTE): _route(UpdateDismissalsRequest, UpdateDismissedResponse),
     ("PUT", UPDATE_SETTINGS_ROUTE): _route(UpdateSettingsModel, UpdateSettingsWrittenResponse),
+    ("POST", UPDATE_CHECK_ROUTE): _route(None, UpdateOutcomeResponse),
     ("GET", SUGGESTIONS_ROUTE): _route(None, SuggestionSettingsResponse, other_answers=_SUGGESTIONS_FAILURES),
     ("PUT", SUGGESTIONS_ROUTE): _route(
         SuggestionSettingsRequest, SuggestionSettingsResponse, other_answers=_SUGGESTIONS_FAILURES
@@ -1415,6 +1437,7 @@ WORKSPACE_OPERATION_BY_ROUTE: Final[dict[tuple[str, str], str]] = {
     ("POST", UPDATE_SKIP_ROUTE): OPERATION_UPDATE_SKIP,
     ("POST", UPDATE_DISMISSALS_ROUTE): OPERATION_UPDATE_DISMISS,
     ("PUT", UPDATE_SETTINGS_ROUTE): OPERATION_UPDATE_SETTINGS_WRITE,
+    ("POST", UPDATE_CHECK_ROUTE): OPERATION_UPDATE_CHECK,
     ("GET", SUGGESTIONS_ROUTE): OPERATION_SUGGESTIONS_READ,
     ("PUT", SUGGESTIONS_ROUTE): OPERATION_SUGGESTIONS_WRITE,
     ("GET", CLOUD_CONNECTIONS_ROUTE): OPERATION_CLOUD_CONNECTIONS_READ,
@@ -1448,6 +1471,7 @@ _VIEW_BY_ROUTE: Final[dict[tuple[str, str], Callable[..., ResponseReturnValue]]]
     ("POST", UPDATE_SKIP_ROUTE): skip_update,
     ("POST", UPDATE_DISMISSALS_ROUTE): dismiss_update,
     ("PUT", UPDATE_SETTINGS_ROUTE): write_update_settings_of_workspace,
+    ("POST", UPDATE_CHECK_ROUTE): check_for_update,
     ("GET", SUGGESTIONS_ROUTE): read_suggestions,
     ("PUT", SUGGESTIONS_ROUTE): write_suggestions,
     ("GET", CLOUD_CONNECTIONS_ROUTE): read_cloud_connections_setting,

@@ -2,9 +2,10 @@
 
 The release feed publishes one file for each channel, ``<feed>/<channel>-workspace.json``, that names the template
 version (``templateRef``) a workspace on that channel updates to. The release a new workspace is created at from
-the web is a pin of its own, which this does not read. The workspace reads the file itself, at most once an hour,
-and keeps the last answer in ``channel-version.json`` with how the last read went, so a client shows what is
-available without reading the feed, and a read that fails leaves the last version on display.
+the web is a pin of its own, which this does not read. The workspace reads the file itself, at most once an hour
+or at once when a user checks for an update, and keeps the last answer in ``channel-version.json`` with how the
+last read went, so a client shows what is available without reading the feed, and a read that fails leaves the
+last version on display.
 
 A client from before the workspace read the feed names the newest version it knows (``ceiling``) when it arms,
 starts, or refreshes an armed schedule. While such a client keeps asking, its version bounds the channel's: that
@@ -198,6 +199,29 @@ def refresh_channel_version(
     state = read_channel_version(settings)
     if not _is_read_due(state, now, is_due_when_unread):
         return state
+    return _read_off_feed(settings, state, now, fetch)
+
+
+def read_channel_version_now(
+    settings: UpdateSettings, now: float, fetch: ChannelFileFetcher
+) -> dict[str, object] | None:
+    """The channel's version read off the feed now, however recent the last read: what a user asks for when they
+    check for an update. The dispatcher's next read is then an hour after this one.
+
+    A read that fails keeps the version the last one read and records why it failed. None where the settings
+    name no feed.
+    """
+    if not settings.feed_base_url:
+        return None
+    return _read_off_feed(settings, read_channel_version(settings), now, fetch)
+
+
+def _read_off_feed(
+    settings: UpdateSettings,
+    state: Mapping[str, object] | None,
+    now: float,
+    fetch: ChannelFileFetcher,
+) -> dict[str, object]:
     refreshed: dict[str, object] = {
         "schema": UPDATE_PROGRAM_SCHEMA,
         "channel": settings.channel,

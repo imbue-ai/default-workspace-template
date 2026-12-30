@@ -1503,7 +1503,7 @@
       },
       "UpdateOutcomeResponse": {
         "additionalProperties": false,
-        "description": "What starting an update or arming a schedule came to.\n\n``outcome`` is one of ``STARTING``, ``ARMED``, ``ALREADY_RUNNING``, ``NEEDS_SIGN_IN``, ``NO_CRON`` and\n``TOO_OLD_TO_UPDATE``; a later template may add one. A request that left its version or its window to the\nworkspace may also be answered ``NO_CHANNEL_VERSION`` (the workspace has read no version for its release\nchannel) or ``NO_UPDATE_SETTINGS`` (it holds no update settings).",
+        "description": "What starting an update, arming a schedule or checking for an update came to.\n\n``outcome`` is one of ``STARTING``, ``ARMED``, ``ALREADY_RUNNING``, ``NEEDS_SIGN_IN``, ``NO_CRON`` and\n``TOO_OLD_TO_UPDATE``; a later template may add one. A request that left its version or its window to the\nworkspace may also be answered ``NO_CHANNEL_VERSION`` (the workspace has read no version for its release\nchannel) or ``NO_UPDATE_SETTINGS`` (it holds no update settings). A check answers ``CHECKED``,\n``CHANNEL_UNREADABLE`` (the feed could not be read; the version last read stands), ``NO_UPDATE_SETTINGS`` or\n``NO_RELEASE_FEED`` (the settings name no feed).",
         "properties": {
           "attempt_id": {
             "default": "",
@@ -2254,7 +2254,7 @@
                 "type": "null"
               }
             ],
-            "description": "The version the settings' channel is on, as the workspace last read it; null when it has read nothing for that channel. The workspace reads it at most once an hour, and this read does not"
+            "description": "The version the settings' channel is on, as the workspace last read it; null when it has read nothing for that channel. The workspace reads it at most once an hour, or at once when a client checks for an update (POST /api/workspace/update/check); this read does not read the feed"
           },
           "installed_version": {
             "description": "The version of the workspace's checkout, as the status route answers it; '' when it names none",
@@ -4305,6 +4305,76 @@
         },
         "summary": "What the workspace's update is doing, and what a client compares to tell whether one is on offer.",
         "x-workspace-operation": "update.read"
+      }
+    },
+    "/api/workspace/update/check": {
+      "post": {
+        "description": "Read the version the workspace's release channel is on off the feed now, rather than at the dispatcher's\nhourly read, which then comes an hour after this one.\n\nAnswers the outcome (CHECKED, or CHANNEL_UNREADABLE with why the feed could not be read, NO_UPDATE_SETTINGS\nor NO_RELEASE_FEED) and the workspace's updates as the check left them, whose ``channel_version`` a client\ncompares with the installed version. A workspace that arms its own updates arms one for a newer version in\nthe dispatcher's next minute.",
+        "operationId": "post_api_workspace_update_check",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateOutcomeResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the version the workspace's release channel is on off the feed now, rather than at the dispatcher's hourly read, which then comes an hour after this one.",
+        "x-workspace-operation": "update.check"
       }
     },
     "/api/workspace/update/dismissals": {

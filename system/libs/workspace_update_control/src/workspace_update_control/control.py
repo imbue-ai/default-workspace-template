@@ -33,6 +33,7 @@ from workspace_update_control.channel import (
     channel_template_ref,
     is_channel_version_current,
     read_channel_version,
+    read_channel_version_now,
     read_fresh_client_ceiling,
     record_client_ceiling,
     refresh_channel_version,
@@ -75,11 +76,14 @@ from workspace_update_control.protocol import (
     OUTCOME_ALREADY_ARMED,
     OUTCOME_ALREADY_RUNNING,
     OUTCOME_ARMED,
+    OUTCOME_CHANNEL_UNREADABLE,
+    OUTCOME_CHECKED,
     OUTCOME_CREATE_FAILED,
     OUTCOME_NEEDS_SIGN_IN,
     OUTCOME_NO_ANSWER,
     OUTCOME_NO_CHANNEL_VERSION,
     OUTCOME_NO_CRON,
+    OUTCOME_NO_RELEASE_FEED,
     OUTCOME_NO_UPDATE_SETTINGS,
     OUTCOME_STARTING,
     OUTCOME_TOO_OLD_TO_UPDATE,
@@ -259,6 +263,42 @@ def _no_channel_version() -> CreateResult:
         OUTCOME_NO_CHANNEL_VERSION,
         "The request named no version to update to, and %s." % reason,
     )
+
+
+def check_channel_version(
+    *, now: float, fetch_channel_file: ChannelFileFetcher
+) -> dict[str, object]:
+    """Read the version the workspace's release channel is on off the feed now, without waiting out the hour
+    since the last read: a user's check for an update. The dispatcher reads it next an hour after this.
+
+    Answers CHECKED, CHANNEL_UNREADABLE (the last version read stands, and the detail says why the feed could not
+    be read), NO_UPDATE_SETTINGS or NO_RELEASE_FEED. Nothing is armed here: a workspace that arms its own updates
+    arms one for a newer version in the dispatcher's next minute.
+
+    A schedule the workspace armed for a channel it has left is cancelled first, as before every request's read
+    (``_channel_version_for_request``).
+    """
+    settings = read_update_settings()
+    if settings is None:
+        return {
+            "outcome": OUTCOME_NO_UPDATE_SETTINGS,
+            "detail": "This workspace holds no update settings, so it follows no release channel to check.",
+        }
+    if not settings.feed_base_url:
+        return {
+            "outcome": OUTCOME_NO_RELEASE_FEED,
+            "detail": "This workspace's update settings name no release feed to check.",
+        }
+    cancel_schedule_armed_for_a_channel_left(now)
+    state = read_channel_version_now(settings, now, fetch_channel_file)
+    error = str((state or {}).get("error") or "")
+    if error:
+        return {"outcome": OUTCOME_CHANNEL_UNREADABLE, "detail": error}
+    write_log_line(
+        "checked the %s channel: it is on %s"
+        % (settings.channel, channel_template_ref(state))
+    )
+    return {"outcome": OUTCOME_CHECKED, "detail": ""}
 
 
 def _settings_window_for_request(now: float) -> tuple[int, int] | None:
