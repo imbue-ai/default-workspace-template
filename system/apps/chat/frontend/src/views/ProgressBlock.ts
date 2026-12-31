@@ -23,6 +23,7 @@ import { STRETCH_PIECES_CLASS } from "./machine-bubbles";
 import type { StepNode, StepStatus, TimelineItem } from "./turn-grouping";
 import { renderHandoffNode } from "./handoff-node";
 import { renderGeneratedImagesItem } from "./tool-result-images";
+import { renderAnchoredCard, type AnchoredCard } from "./anchored-cards";
 import {
   TIMELINE_BODY_CLASS,
   TIMELINE_NODE_CLASS,
@@ -56,6 +57,9 @@ interface ProgressBlockAttrs {
    *  writing, read at draw time: the draft shows in that step as its latest words would. */
   liveStepId?: string | null;
   replyDraft?: () => AssistantMessageEvent | null;
+  /** Cards by the message each goes after (see anchored-cards): each stands right after the piece holding its
+   *  message, and one after a step ends that run of steps. */
+  cardsByEventId?: ReadonlyMap<string, readonly AnchoredCard[]>;
 }
 
 /* Styling.
@@ -186,7 +190,7 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
 
   return {
     view(vnode) {
-      const { items, trailing_reply, toolResults, chatId, id, liveStepId, replyDraft } = vnode.attrs;
+      const { items, trailing_reply, toolResults, chatId, id, liveStepId, replyDraft, cardsByEventId } = vnode.attrs;
       blockKeyPrefix = id ?? "";
       const isHead = (index: number): boolean => vnode.attrs.isStretchHead === true && index === 0;
       const draft = liveStepId != null && replyDraft !== undefined ? replyDraft() : null;
@@ -194,6 +198,8 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
       // Consecutive nodes on the timeline (steps and handoffs) stand together as one run of steps.
       const runs: { key: string; nodes: TimelineItem[] }[] = [];
       const pieces: (m.Vnode | { run: number })[] = [];
+      const cardsAfter = (eventIds: readonly string[]): m.Vnode[] =>
+        eventIds.flatMap((eventId) => cardsByEventId?.get(eventId) ?? []).map(renderAnchoredCard);
       items.forEach((item, index) => {
         if (item.kind === "step" || item.kind === "handoff") {
           const previous = pieces[pieces.length - 1];
@@ -203,6 +209,7 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
             runs.push({ key: `steps-${item.kind === "step" ? item.step.ticket_id : item.node.key}`, nodes: [item] });
             pieces.push({ run: runs.length - 1 });
           }
+          if (item.kind === "step") pieces.push(...cardsAfter(item.step.events.map((event) => event.event_id)));
           return;
         }
         if (item.kind === "ungrouped") {
@@ -215,6 +222,9 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
               // The whole ungrouped run at once, so its tool calls merge into one
               // chip row the way a step's revealed work does.
               renderAssistantRun(item.events, toolResults, chatId, new Map(), new Map(), stretchRun(isHead(index))),
+            ),
+            ...cardsAfter(
+              item.events.flatMap((event) => (event.type === "assistant_message" ? [event.event_id] : [])),
             ),
           );
           return;
@@ -237,6 +247,7 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
                 isHead(index),
               ),
             ),
+            ...cardsAfter([item.event.event_id]),
           );
           return;
         }
@@ -282,13 +293,14 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
         },
         [
           ...pieces.map((piece) => ("run" in piece ? renderRun(runs[piece.run]) : piece)),
-          ...trailing_reply.map((ev) =>
+          ...trailing_reply.flatMap((ev) => [
             m(
               "div",
               { class: `pv-final ${STRETCH_PIECES_CLASS}`, key: `final-${ev.event_id}` },
               renderAssistantRun([ev], toolResults, chatId, new Map(), new Map(), stretchRun()),
             ),
-          ),
+            ...cardsAfter([ev.event_id]),
+          ]),
         ],
       );
     },

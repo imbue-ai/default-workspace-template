@@ -15,8 +15,10 @@ import {
   isSubagentRunning,
   ESTIMATED_ASSISTANT_HEIGHT_PX,
   ESTIMATED_CHIP_ROW_HEIGHT_PX,
+  type ReplyFollowUp,
   type RowDescriptor,
 } from "./conversation-rows";
+import type { AnchoredCard } from "./anchored-cards";
 import { AutocompactNotice } from "./AutocompactNotice";
 import { recurrenceDividerWords } from "./recurrence-divider";
 import { ToolChipGroup, type ChipEntry } from "./ToolChipGroup";
@@ -703,6 +705,115 @@ describe("what stands under a reply from outside the transcript", () => {
     const events: TranscriptEvent[] = [userMsg("t1", "hello"), assistantText("t2", "hi there", "end_turn")];
 
     expect(layout(buildConversationRows("agent-1", events, true))).toEqual(["u-t1", ["a-t2"]]);
+  });
+});
+
+describe("a card anchored after an agent message", () => {
+  const card = (key: string, afterEventId: string): AnchoredCard => ({
+    key,
+    afterEventId,
+    render: () => m("div", { "data-card": key }),
+  });
+
+  /** The rows of a main chat that draws these cards, and these follow-ups under its replies. */
+  function rowsWithCards(
+    events: TranscriptEvent[],
+    cards: AnchoredCard[],
+    replyFollowUp: ReplyFollowUp | null = null,
+  ): RowDescriptor[] {
+    return buildConversationView("agent-1", events, true, null, null, null, null, replyFollowUp, null, cards).rows;
+  }
+
+  it("is a part of its own right after the part holding its message, in a turn with no steps", () => {
+    const rows = rowsWithCards(
+      [
+        userMsg("t1", "remember that I like tea"),
+        assistantText("t2", "Saving that."),
+        toolMsg("t3", "c1", "Write the note"),
+        assistantText("t4", "Saved.", "end_turn"),
+      ],
+      [card("k1", "a-c1")],
+    );
+
+    // The tool call is tucked onto the prose that introduces it, so the card comes after the two of them.
+    expect(layout(rows)).toEqual(["u-t1", ["a-t2", "card-k1", "a-t4"]]);
+    expect(vnodes(part(rows, "card-k1")).some((v) => v.attrs?.["data-card"] === "k1")).toBe(true);
+  });
+
+  // A card inside a chip row would split the one row of chips the run is drawn as.
+  it("comes after the whole run of tool calls its message is drawn in", () => {
+    const rows = rowsWithCards(
+      [
+        userMsg("t1", "remember that I like tea"),
+        toolMsg("t2", "c1", "Read the notes"),
+        toolMsg("t3", "c2", "Write the note"),
+        toolMsg("t4", "c3", "Update the index"),
+      ],
+      [card("k1", "a-c2")],
+    );
+
+    expect(layout(rows)).toEqual(["u-t1", ["a-c1", "card-k1"]]);
+  });
+
+  it("comes before the suggestions under the reply it follows", () => {
+    const rows = rowsWithCards(
+      [userMsg("t1", "remember that I like tea"), assistantText("t2", "Saved.", "end_turn")],
+      [card("k1", "a-t2")],
+      (eventIds) => m("div", { "data-follows": eventIds[0] }),
+    );
+
+    expect(layout(rows)).toEqual(["u-t1", ["a-t2", "card-k1", "follow-up-a-t2"]]);
+  });
+
+  it("follows a lone message in the middle of a turn, and a permission request's message", () => {
+    const permission: AssistantMessageEvent = {
+      ...toolMsg("t4", "c2", "Ask for the mailbox"),
+      tool_calls: [{ tool_call_id: "c2", tool_name: "Bash", input_chars: 96, display: "permission_request" }],
+    };
+    const rows = rowsWithCards(
+      [
+        userMsg("t1", "remember my mail rules"),
+        assistantText("t2", "Saving that first."),
+        agentMsg("t3", "c1", "Check the mail rules"),
+        permission,
+      ],
+      [card("k1", "a-t2"), card("k2", "a-c2")],
+    );
+
+    expect(layout(rows)).toEqual(["u-t1", ["a-t2", "card-k1", "a-c1", "a-c2", "card-k2"]]);
+  });
+
+  // The anchor is the step's closing command, which the page draws as no message of its own.
+  it("stands under the step its message is in, in a turn with steps, ahead of the reply's suggestions", () => {
+    const rows = rowsWithCards(
+      [
+        userMsg("t1", "remember that I like tea"),
+        tkMsg("t2", "tk start cod-step-aaa", "c1"),
+        result("c1", "Updated cod-step-aaa -> in_progress\ntk-step cod-step-aaa title: Save the note"),
+        toolMsg("t3", "c2", "Write the note"),
+        tkMsg("t4", 'tk close cod-step-aaa "Saved it"', "c3"),
+        result("c3", "Updated cod-step-aaa -> closed\ntk-step cod-step-aaa title: Save the note"),
+        tkMsg("t5", "tk start cod-step-bbb", "c4"),
+        result("c4", "Updated cod-step-bbb -> in_progress\ntk-step cod-step-bbb title: Tidy up"),
+        toolMsg("t6", "c5", "Tidy the folder"),
+        tkMsg("t7", 'tk close cod-step-bbb "Tidied"', "c6"),
+        result("c6", "Updated cod-step-bbb -> closed\ntk-step cod-step-bbb title: Tidy up"),
+        assistantText("t8", "Saved.", "end_turn"),
+      ],
+      [card("k1", "a-c3")],
+      (eventIds) => m("div", { "data-follows": eventIds[eventIds.length - 1] }),
+    );
+
+    expect(layout(rows)).toEqual(["u-t1", ["progress-section-u-t1", "follow-up-a-t8"]]);
+    const root = document.createElement("div");
+    m.render(root, rows[1].render());
+    // Each piece of the block: a card, or a run of steps by its steps' titles.
+    const blockPieces = [...root.querySelector(".progress-block")!.children].map((piece) =>
+      piece.querySelector("[data-card]") !== null
+        ? "card"
+        : [...piece.querySelectorAll(".pv-tl-node--step button")].map((title) => title.textContent).join(", "),
+    );
+    expect(blockPieces.slice(0, 3)).toEqual(["Save the note", "card", "Tidy up"]);
   });
 });
 

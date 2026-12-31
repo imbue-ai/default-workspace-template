@@ -8,8 +8,8 @@
  * the next person speaks or another agent takes over -- under the agent's name
  * and face, threaded by one line (see machine-bubbles). A stretch's parts are a
  * whole ProgressBlock for a turn that has tk steps, an ungrouped assistant
- * message, a system chip or notice, a handoff node, the images a call generated, a trailing wrap-up reply, or
- * the chip row of a compaction that followed it. Where a recurrence begins, its
+ * message, a system chip or notice, a handoff node, the images a call generated, a trailing wrap-up reply, a card
+ * anchored after a message, or the chip row of a compaction that followed it. Where a recurrence begins, its
  * divider is a row of its own between the two agents' stretches. Sharing it here
  * means a subagent's "View conversation" gets the real progress view -- step
  * timeline, statuses, summaries -- and the same windowed virtualization as the
@@ -46,6 +46,7 @@ import { renderFramedHandoffNode } from "./handoff-node";
 import { renderRecurrenceDivider } from "./recurrence-divider";
 import { renderAgentTurn, type StretchStaging } from "./machine-bubbles";
 import { renderGeneratedImagesItem } from "./tool-result-images";
+import { placeCards, renderAnchoredCard, type AnchoredCard } from "./anchored-cards";
 import type { ResentTurns } from "../models/ResentSends";
 
 // Per-type fallback row heights, used until a row has been measured (live or
@@ -199,6 +200,7 @@ function buildRows(
   liveTail: LiveTail | null,
   replyFollowUp: ReplyFollowUp | null,
   stager: StretchStager | null,
+  cardsByEventId: ReadonlyMap<string, readonly AnchoredCard[]>,
 ): RowDescriptor[] {
   const rows: RowDescriptor[] = [];
   // A stretch of the agent's output runs until a person speaks or another agent takes over; the system chips and
@@ -237,6 +239,18 @@ function buildRows(
   const addPart = (part: TurnPart): void => {
     parts.push(part);
     isLastTurnOpen = true;
+  };
+  // The cards after the messages of the part just added, each a part of its own like a follow-up, and ahead of it.
+  const addCards = (eventIds: readonly string[]): void => {
+    for (const card of eventIds.flatMap((eventId) => cardsByEventId.get(eventId) ?? [])) {
+      addPart({
+        key: `card-${card.key}`,
+        estimate: ESTIMATED_CHIP_ROW_HEIGHT_PX,
+        anchorEventId: null,
+        render: () => renderAnchoredCard(card),
+        chipCallIds: [],
+      });
+    }
   };
   // What follows the messages of the part just added, as a part of its own: outside the memoized message, so it
   // redraws with the state it is read from. It renders nothing, and takes no room, where there is nothing to follow.
@@ -328,6 +342,7 @@ function buildRows(
             isStretchHead,
             liveStepId: section.live_step_id,
             replyDraft: replyDraft ?? undefined,
+            cardsByEventId,
           }),
         // The calls on the timeline's own line: those of its ungrouped runs, its permission requests' messages and
         // its wrap-up, not a step's.
@@ -376,6 +391,7 @@ function buildRows(
                 renderAssistantMessage(head, toolResults, chatId, isStretchHead, stagedClass),
               chipCallIds: chipCallIdsOf(run, toolResults),
             });
+            addCards([head.event_id]);
             addFollowUp([head.event_id]);
             continue;
           }
@@ -388,6 +404,7 @@ function buildRows(
             render: (isStretchHead) => renderAssistantRunRow(run, toolResults, chatId, isStretchHead),
             chipCallIds: chipCallIdsOf(run, toolResults),
           });
+          addCards(assistantEventIdsOf(run));
           addFollowUp(assistantEventIdsOf(run));
         }
       } else if (item.kind === "permission") {
@@ -411,6 +428,7 @@ function buildRows(
             ),
           chipCallIds: chipCallIdsOf([permissionEvent], toolResults),
         });
+        addCards([permissionEvent.event_id]);
         addFollowUp([permissionEvent.event_id]);
       } else if (item.kind === "generated_images") {
         const { event: imagesEvent, results } = item;
@@ -453,6 +471,7 @@ function buildRows(
           renderAssistantMessage(event, toolResults, chatId, isStretchHead, stagedClass),
         chipCallIds: chipCallIdsOf([event], toolResults),
       });
+      addCards([event.event_id]);
       addFollowUp([event.event_id]);
     }
     addTrailingCompactions(section.trailing_status);
@@ -513,7 +532,9 @@ export interface ConversationView {
 }
 
 /** ``buildConversationRows`` for a chat that streams a reply draft (see models/ReplyDrafts). ``stager`` stages a
- *  stretch while something introduces it (the welcome chat's first-run welcome). */
+ *  stretch while something introduces it (the welcome chat's first-run welcome). ``cards`` stand right after the
+ *  part holding the agent message each names (see anchored-cards), inside a turn's progress block under the piece
+ *  that holds it, and ahead of that part's follow-up. */
 export function buildConversationView(
   chatId: string,
   events: TranscriptEvent[],
@@ -524,12 +545,15 @@ export function buildConversationView(
   liveTail: LiveTail | null = null,
   replyFollowUp: ReplyFollowUp | null = null,
   stager: StretchStager | null = null,
+  cards: readonly AnchoredCard[] = [],
 ): ConversationView {
   const toolResults = buildToolResultsWithSkillExpansions(events);
   const hiddenEventIds = computeResentFailureHiddenEventIds(events);
   for (const eventId of resentTurns?.foldedTurnIds ?? []) hiddenEventIds.add(eventId);
   const visibleEvents = hiddenEventIds.size > 0 ? events.filter((e) => !hiddenEventIds.has(e.event_id)) : events;
   const sections = buildSections(visibleEvents, toolResults, isTailSettled, liveCompaction);
+  const cardsByEventId: ReadonlyMap<string, readonly AnchoredCard[]> =
+    cards.length === 0 ? new Map() : placeCards(cards, events, new Set(sections.flatMap(assistantEventIdsOfSection)));
   return {
     rows: buildRows(
       chatId,
@@ -540,6 +564,7 @@ export function buildConversationView(
       liveTail,
       replyFollowUp,
       stager,
+      cardsByEventId,
     ),
     isReplyDraftInStep: sections.some((section) => section.live_step_id !== null),
   };
